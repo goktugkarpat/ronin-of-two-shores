@@ -1,0 +1,29 @@
+{
+  "name": "Ronin of Two Shores",
+  "short_name": "Ronin of Two Shores",
+  "description": "Cross the rooftops of New Bosphorus and open the last ferry gate in this story-driven action platformer.",
+  "lang": "en",
+  "id": "./",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "theme_color": "#081322",
+  "background_color": "#02070f",
+  "categories": [
+    "games",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "./rain/art/small.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./rain/art/icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

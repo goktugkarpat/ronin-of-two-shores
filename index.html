@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ronin of Two Shores</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#081322">
+<meta name="apple-mobile-web-app-title" content="Ronin of Two Shores">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="rain/art/icon.png">
+<link rel="apple-touch-icon" href="rain/art/apple.png">
+<script>
+if(location.protocol==='https:'||location.protocol==='http:'){
+  const manifest=document.createElement('link');
+  manifest.rel='manifest';manifest.href='manifest.webmanifest';document.head.append(manifest);
+}
+</script>
+<link rel="stylesheet" href="rain/style.css">
+</head>
+<body>
+<main id="stage" class="title" aria-label="Ronin of Two Shores">
+  <canvas id="city" aria-hidden="true"></canvas>
+  <canvas id="solids" aria-hidden="true"></canvas>
+  <canvas id="world" aria-label="Rain District"></canvas>
+  <div id="cover"></div>
+  <canvas id="weather" aria-hidden="true"></canvas>
+  <section id="ui" aria-live="polite">
+    <div class="load">RONIN OF TWO SHORES<div></div></div>
+  </section>
+  <div id="fade"></div>
+</main>
+<script src="rain/three.js"></script>
+<script src="rain/score.js"></script>
+<script src="rain/audio.js"></script>
+<script src="rain/levels.js"></script>
+<script src="rain/sim.js"></script>
+<script src="rain/hero.js"></script>
+<script src="rain/foes.js"></script>
+<script src="rain/cats.js"></script>
+<script src="rain/nocturne.js"></script>
+<script src="rain/city.js"></script>
+<script src="rain/impact.js"></script>
+<script src="rain/passage.js"></script>
+<script src="rain/scene.js"></script>
+<script src="rain/controls.js"></script>
+<script src="rain/atlas.js"></script>
+<script src="rain/main.js"></script>
+</body>
+</html>

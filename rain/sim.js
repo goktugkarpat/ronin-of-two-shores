@@ -1,0 +1,1726 @@
+/* Rain District: browser-independent game simulation. All times are seconds,
+   world units are 1280-wide logical screen pixels, positions are at the feet. */
+(() => {
+  'use strict';
+  const levels = window.RainLevels;
+  const {abs, min, max, sin, cos, atan2, PI} = Math;
+  const clamp = (x,lo,hi) => min(hi,max(lo,x));
+  const approach = (from,to,by) => from + clamp(to-from,-by,by);
+  const tick = (n,dt) => max(0,n-dt);
+  const unit = (n,fallback=1) => n < 0 ? -1 : n > 0 ? 1 : fallback;
+  const RUN = 430, GRAVITY = 2200, JUMP = 864, AIR_JUMP = 790;
+  const TIMER_KEYS = ['dashCd','parryCd','flash','invulnerable','coyote','regenWait','grip','comboWindow',
+    'inputJump','inputStrike','inputBow','inputHook','inputParry','inputDash'];
+  const actors = {
+    guard:     { hp:7,  height:140, r:30, speed:123, reach:136, wind:.60, duration:.26, wait:.76 },
+    viper:     { hp:6,  height:136, r:27, speed:210, reach:275, wind:.50, duration:.31, wait:.73 },
+    hunter:    { hp:5,  height:144, r:28, speed:100, reach:620, wind:.86, duration:.32, wait:1.15 },
+    drone:     { hp:4,  height:76,  r:31, speed:112, reach:475, wind:.83, duration:.32, wait:1.12 },
+    warden:    { hp:10, height:160, r:34, speed:129, reach:142, wind:.55, duration:.32, wait:.67 },
+    shade:     { hp:7,  height:134, r:26, speed:251, reach:298, wind:.45, duration:.36, wait:.62 },
+    reaper:    { hp:9,  height:157, r:31, speed:147, reach:302, wind:.67, duration:.46, wait:.75 },
+    ronin:     { hp:11, height:150, r:29, speed:203, reach:235, wind:.49, duration:.28, wait:.63 },
+    engineer:  { hp:7,  height:146, r:29, speed:118, reach:583, wind:.74, duration:.33, wait:.93 },
+    heavy:     { hp:16, height:186, r:47, speed:106, reach:178, wind:.81, duration:.52, wait:.88 },
+    collector: { hp:72, height:190, r:45, speed:185, reach:172, wind:.66, duration:.42, wait:.68 },
+    ferryman:  { hp:126,height:238, r:60, speed:170, reach:214, wind:.78, duration:.47, wait:.74 }
+  };
+  const combos = [
+    {duration:.345, contact:.07125, reach:143, damage:2, push:136, drive:72},
+    {duration:.385, contact:.07875, reach:149, damage:2, push:183, drive:104},
+    {duration:.500, contact:.166, reach:159, damage:3, push:428, drive:184}
+  ];
+
+  const passCut={duration:.39,contact:.081,reach:154,damage:2,push:236,drive:254};
+  // The same surface chooses the strike sound, debris and coat on the blade.
+  const surfacesByKind={
+    heavy:'machine',engineer:'machine',hunter:'machine',drone:'machine',ferryman:'machine',
+    collector:'armor',warden:'armor',guard:'armor',ronin:'armor',
+    viper:'flesh',shade:'flesh',reaper:'flesh'
+  };
+  const cutOf=p=>p.passSwing===p.swingId?passCut:combos[p.combo-1];
+  // The downward impulse survives a buffered follow-up until landing.
+  // A fresh spring, dodge, guard or second leap cancels that commitment.
+  const canopyDive=p=>p.canopy&&p.plungeSwing>p.canopyStart;
+  // Fixed vertical origin per street. Keep the lower decks above the prompt
+  // strip and draw the ronin, his targets and the street at the same native size.
+  const streetOrigin=[144,112,134,144,116,108,72];
+  // A common 6000-unit promenade. The incoming end overlaps the previous
+  // street so the camera and the player can change origin in the same tick.
+  const length=6000, handoff=1064;
+  function create(index, upgrades={}, emit=()=>{}, arriving=false) {
+    const source = levels[index];
+    const level = {...source, pickups:source.pickups.map(p=>({...p}))};
+    const first=source.platforms[0];
+    if(arriving){
+      const apron=Array.from({length:5},(_,i)=>({...first,x:(i-5)*600,w:600}));
+      level.platforms=source.platforms.concat(apron);
+    }
+    if(index+1<levels.length){
+      const last=source.platforms.at(-1),next=levels[index+1];
+      const origin=source.width+length;
+      const spans=Array.from({length:10},(_,i)=>({...last,x:source.width+i*600,w:600,kind:i>=6?next.platforms[0].kind:last.kind}));
+      level.link={origin,start:source.width,floor:last.y,arrival:next.platforms[0].y};
+      level.width=origin;
+      level.exit={x:origin-handoff+24,y:last.y};
+      level.platforms=level.platforms.concat(spans);
+    }
+    const power = clamp(upgrades.power|0,0,2);
+    const focus = clamp(upgrades.focus|0,0,2);
+    const maxHp = 5+clamp(upgrades.heart|0,0,2);
+    const maxEnergy = 100+focus*10;
+    const p = {
+      ...level.spawn, vx:0, vy:0, face:1, aim:0, hp:maxHp, maxHp, energy:maxEnergy, maxEnergy,
+      power, focus, riposte:clamp(upgrades.riposte|0,0,2), flow:clamp(upgrades.flow|0,0,2),
+      wind:clamp(upgrades.wind|0,0,1), extraDashUsed:false, ground:true, surface:level.platforms[0], coyote:.112, airJump:true, airDash:true,
+      action:'idle', actionTime:0, duration:0, progress:0, combo:1, comboWindow:0, chainBonus:0, swingId:0, passSwing:-1, plungeSwing:-1,
+      frameLift:streetOrigin[index], frameScale:1, stridePx:0, gait:0, stepDir:0, stepAt:0, turnBrake:0,
+      landTime:10, landingSpeed:0, jumpTime:10, secondJump:false, roll:1, rollFace:1, rollExit:0,
+      deflected:false, braceFace:1, counterAt:-5, counterFace:1, riposteSwing:-1, aerialSwing:-1, aerialHigh:false, riposteUntil:-1,
+      hitDir:0, hitAt:-5, contactAt:-5, contactPhase:0, stepCooldown:0,
+      contactSwing:-1, contactDistance:180, contactHeight:82, contactMetal:false, sheathing:false, bladeBlood:0, bloodCoat:0, liftScale:1,
+      dashCd:0, parryCd:0, flash:0, invulnerable:0, regenWait:0, grip:0, wall:0,
+      inputJump:0, inputStrike:0, strikeMode:'', inputDash:0, inputHook:0, inputParry:0, inputBow:0,
+      hook:null, fromRail:-1, canopy:false, canopyStart:-1, safe:{...level.spawn, surface:level.platforms[0]}
+    };
+    const enemies = level.encounters.map((spot,i)=>{
+      const base=actors[spot.kind];
+      // Faster pursuits and shorter recovery in the later streets. Keep
+      // the tells, active windows and damage identical for learned parries.
+      const pressure=spot.kind===level.bossKind?.075:[.095,.125,.155,.165,.18,.20,.215][index];
+      const stats={...base,speed:base.speed*(1+pressure),
+        wind:base.wind*(spot.kind===level.bossKind?.965:1-.042-.005*index),
+        wait:base.wait*(spot.elite?.81:1)*(1-pressure)};
+      if(spot.elite){stats.hp+=9;stats.height+=14}
+      return {...spot, stats, hp:stats.hp, maxHp:stats.hp, face:-1, phase:1, aim:PI, vx:0,vy:0,
+        originX:spot.x, originY:spot.y, seed:i*2.96, action:'idle', progress:0, duration:0, actionTime:0,
+        flash:0, push:0, stridePx:0, hitAt:-5, hitCombo:0, hitSource:'', cooldown:spot.entryDelay??.22, attackNumber:0, lastSwing:-1,
+        boss:spot.kind===level.bossKind, move:'', range:stats.reach, hit:false, awake:false
+      };
+    });
+    const rides=level.crossings.map(b=>({...b,startX:b.x,startY:b.y,
+      age:0,vx:0,vy:0,active:false,docked:false,dir:1,ride:true}));
+    const bridge=rides.find(b=>b.kind==='bridge');
+    if(bridge){bridge.goneUntil=Infinity;bridge.openAt=null}
+    const s = {
+      arriving, rides, surfaces:level.platforms.concat(rides),
+      rails:level.rails.map(r=>({...r,carX:r.x,carY:r.y,endSide:-1})),nearRail:null,
+      cargo:level.cargo.map(c=>({...c,openAt:null,spent:false})),bridge,
+      post:level.manifest?{...level.manifest,open:false,unsealed:-10}:null,
+      level, index, emit, p, enemies, shots:[], time:0, done:false, nearHook:null,
+      flair:false, slingOrigin:null,
+      boss:null, cleared:!level.bossKind, lockX:null, bossLinger:0, finishDelay:0,
+      gridPower:level.bossKind&&index!==6?.15:.1, restoreTime:-1
+    };
+    s.knots=s.cargo.map(c=>({x:c.x,y:c.y,load:c}));
+    if(bridge)s.knots.push({x:bridge.switchX,y:bridge.switchY,load:bridge});
+    for(const c of s.cargo){
+      const guard=enemies.find(e=>abs(e.x-c.x)<128&&abs(e.y-c.baseY)<34&&!e.boss);
+      if(guard)guard.sentry=c;
+    }
+    updateLocks(s);
+    return s;
+  }
+  function updateLocks(s) {
+    const marks=s.enemies.filter(e=>e.marked && e.hp>0);
+    s.targetsLeft=marks.length;
+    s.nextTarget=marks[0]||null;
+    if(!s.level.bossKind)s.cleared=!marks.length;
+    if(!s.nextTarget){s.gate=null;return}
+    const edge=s.nextTarget.surface;
+    s.gate={
+      x:min(edge.x+edge.w-24,levels[s.index].exit.x-60),
+      y:edge.y,target:s.nextTarget,notified:false
+    };
+  }
+
+  function action(a,name,duration=0) {
+    a.action=name; a.duration=duration; a.actionTime=0; a.progress=0;
+    if(a.backstepPx){a.backstepPx=0;a.backstep=0}
+  }
+  function advance(a,dt) {
+    a.actionTime+=dt;
+    if(!a.duration)return;
+    a.progress=min(1,a.actionTime/a.duration);
+    // The added time belongs to the recovery, not input latency. Keep the
+    // original first impact instant, then let the blade complete its return.
+    if(a.action==='attack'&&a.swingId){
+      const hit=cutOf(a).contact;
+      a.progress=a.actionTime<hit?.275*a.actionTime/hit:
+        .275+.725*min(1,(a.actionTime-hit)/(a.duration-hit));
+    }
+    // Compress the first portion of the follow-through on real blade contact.
+    // The clock, movement, input windows and total combo duration never stop.
+    if(a.action==='attack'&&a.swingId&&a.contactSwing===a.swingId){
+      const f=a.progress, u=clamp((f-a.contactPhase)/(1-a.contactPhase),0,1);
+      const weight=a.combo===3?.92:a.combo===2?.8:.64;
+      a.progress=f-(1-a.contactPhase)*weight*u*(1-u)**3;
+    }
+  }
+  function points(a) {return {x:a.x, y:a.y, face:a.face}}
+  // One optional signature move per street. The normal token ledger also
+  // remembers the street ID on retries, independently of patrol rewards.
+  const signatures=['boost','canopy','rail','seal','glass','sling','echo'];
+  function flair(s,kind){
+    if(s.flair||s.p.hp<=0||signatures[s.index]!==kind)return;
+    s.flair=true;
+    s.emit('coin',{id:s.level.id+'-flair',flair:kind,amount:1,x:s.p.x,y:s.p.y-105});
+  }
+  function trick(s,kind,x,y,face,count=0) {
+    s.emit('trick',{kind,x,y,face,count});
+    if(kind==='boost'||(kind==='canopy'||kind==='glass')&&count)flair(s,kind);
+  }
+  const prompts={
+    boost:{action:'dash',text:'Boost the tram'},
+    spring:{action:'jump',text:'Spring, then dive'},
+    canopy:{action:'dive',text:'Dive onto a guard'},
+    sentry:{action:'parry',text:'Parry his counter'},
+    seal:{action:'parry',text:'Parry his seal',ready:false},
+    cascade:{action:'attack',text:'Shatter the row'},
+    lift:{action:'jump',text:'Leap from the rising platform'},
+    sling:{action:'jump',text:'Leap to the next pallet'},
+    stopEcho:{action:'parry',text:'Parry the first wave',ready:false},
+    echo:{action:'jump',text:'Jump the echo'}
+  };
+  const sealNow={...prompts.seal,ready:true},waveNow={...prompts.stopEcho,ready:true};
+  const guardLead=.25, guardPace=.21, groundAccel=3600;
+  function guardDrift(p,dir){
+    // The prompt must still work when a runner brakes on the button.
+    // Approaching, use stopping distance under the normal ground step.
+    // Retreating, allow for continuing to back away at the guard pace.
+    if(!p.ground||!p.vx)return 0;
+    const v=p.vx*dir;
+    if(v<0)return v*max(0,-v-groundAccel/120)/(2*groundAccel);
+    const pace=RUN*guardPace;
+    return pace*guardLead+max(0,v-pace)**2/(2*groundAccel);
+  }
+  // Leave enough time to read the move, then cue the approach to impact.
+  // A bolt may take another second to arrive, or spawn at the player's feet.
+  function guardTime(s,e,seal,preparing){
+    const p=s.p;
+    if(preparing&&e.move===(seal?'volley':'slam')){
+      const contact=(e.action==='windup'?e.duration:0)-e.actionTime+.28*e.stats.duration;
+      const gap=(p.x-e.x)*e.face;
+      if(seal){
+        if(gap< -6&&(e.action==='attack'||e.progress>=.63))return Infinity;
+        return contact+max(0,gap-70+guardDrift(p,e.face))/410;
+      }
+      const d=abs(gap-98)+guardDrift(p,e.face*unit(gap-98));
+      return contact+(d<=64?0:(d-44)/(342+34*e.phase));
+    }
+    let soon=Infinity;
+    for(const q of s.shots){
+      if(q.source!==e||q.friendly||!q.vx)continue;
+      // The first wave can still be approaching a distant player
+      // after its rebound has already left the point of impact.
+      if(seal?q.kind!=='bolt':q.kind!=='wave'||!q.echo||q.echo.guarded)continue;
+      const front=(p.x-q.x)/q.vx;
+      if(front<0)continue;
+      const drift=guardDrift(p,unit(q.vx));
+      const t=max(0,front+(drift-30-q.r)/abs(q.vx));
+      if(seal){
+        // A fan can leave several spent bolts below a jumping player.
+        // Do not flash the prompt again as those pass harmlessly by.
+        const feet=min(e.y,p.y+p.vy*t+GRAVITY*.5*t*t*(p.vy<0?p.liftScale:1));
+        const dy=q.y+q.vy*t-feet;
+        if(dy< -130-q.r||dy>q.r)continue;
+      }
+      soon=min(soon,t);
+    }
+    return soon;
+  }
+  const reboundSpeed=365;
+  function echoApproaching(s,e){
+    if(!s.p.ground)return false;
+    // A normal jump clears a whole wave if made about half a second
+    // before arrival. Jumping at the distant flash can land on it.
+    const lead=.49,x=s.p.x;
+    if(e.echo){
+      const travel=max(0,abs(x-e.echo.x)-44)/reboundSpeed;
+      if(e.echo.at-s.time+travel<=lead)return true;
+    }
+    return s.shots.some(q=>q.rebound&&q.source===e&&!q.friendly&&
+      (x-q.x)*q.vx>0&&abs(x-q.x)<=44+lead*reboundSpeed);
+  }
+  // Only surface the local opportunity while it is available. The main
+  // HUD still prioritises ropes, bells, gates, and the dispatch lantern.
+  function trickHint(s){
+    const p=s.p,b=p.surface;
+    if(p.hp<=0||p.action==='hurt'||p.action==='dash'||p.hook)return null;
+    // Keep the first ride free for the dispatch lantern. A player who
+    // already recovered it can try the surge on either train.
+    if(b?.kind==='tram'&&b.active&&!b.docked&&!b.boostAt&&!p.dashCd&&p.face===b.dir&&
+       !s.flair&&(!s.post||s.post.open||b.startX>s.post.x||b.dir<0)&&
+       (b.dir===1?b.startX+b.travel-b.x:b.x-b.startX)>395)return prompts.boost;
+    // Not every awning has a patrol beneath it. The long market gap
+    // needs a midair dash there, never an invitation to dive into it.
+    if(!s.flair&&(b?.kind==='awning'||p.canopy)&&s.enemies.some(e=>
+       e.hp>0&&e.kind!=='drone'&&e.y>p.y+20&&(e.x-p.x)*p.face>=-185&&(e.x-p.x)*p.face<425)){
+      if(b?.kind==='awning')return prompts.spring;
+      if(!p.ground&&!p.duration&&!canopyDive(p))return prompts.canopy;
+    }
+    if(s.nextTarget?.watch&&abs(p.x-s.nextTarget.x)<380)return prompts.sentry;
+    if(b?.linked&&b.stress&&s.rides.some(a=>a.linked&&(a.x-b.x)*p.face>0&&!a.stress&&!a.goneUntil&&!a.chainAt))
+      return prompts.cascade;
+    if(b?.lift&&b.vy<-20)return prompts.lift;
+    if(!s.flair&&b?.kind==='sling'&&s.rides.some(a=>a.kind==='sling'&&(a.x-b.x)*p.face>0&&abs(a.x-b.x)<840))
+      return prompts.sling;
+    if(s.boss?.hp>0){
+      const e=s.boss,preparing=e.action==='windup'||e.action==='attack'&&!e.launched;
+      // The useful moment to parry is after release. Wait until the
+      // projectile actually passes before switching to a jump warning.
+      const seal=e.kind==='collector';
+      if(seal||e.phase>=2){
+        if(p.action==='parry'&&p.deflected)return null;
+        const until=guardTime(s,e,seal,preparing);
+        if(until<Infinity){
+          // The guard lasts 265ms. Keep the earlier tell visible but
+          // light the key only once an immediate press can catch it.
+          const ready=until<=guardLead&&(!p.parryCd||p.action==='parry'&&s.trick?.ready===true);
+          return seal?(ready?sealNow:prompts.seal):(ready?waveNow:prompts.stopEcho);
+        }
+        if(!seal&&echoApproaching(s,e))return prompts.echo;
+      }
+    }
+    if(p.face>0)for(const h of s.level.approaches){
+      // The springboard follows another jump. Asking for a dash on the
+      // inbound arc would spend it before the longer outbound crossing.
+      if(h.boardFirst&&!p.ground&&p.safe.x<h.x)continue;
+      if(h.action==='dash'&&(p.dashCd||!p.airDash))continue;
+      if(p.x>=h.x&&p.x<h.until&&p.y<h.y+70)return h;
+    }
+    return null;
+  }
+  function shot(s,x,y,angle,speed,friendly,source,damage=1,kind='bolt',rebound=false) {
+    s.shots.push({x,y,vx:cos(angle)*speed,vy:sin(angle)*speed,friendly,source,
+      damage,kind,life:friendly?1.22:2.8,r:kind==='wave'?14:8,
+      echo:kind==='wave'?source.echo:null,rebound});
+  }
+  function take(s,amount,id,x,y) {
+    s.emit('coin',{x,y,amount,id});
+  }
+  function heal(s,x,y) {
+    const p=s.p;
+    if(p.hp>=p.maxHp) return false;
+    p.hp++;
+    s.emit('heal',{x,y,amount:1});
+    return true;
+  }
+  function reward(s,e) {
+    const amount=e.boss?5:e.elite?2:1;
+    take(s,amount,e.id,e.x,e.y-50);
+    s.emit('break',{...points(e),kind:e.kind,boss:e.boss});
+    if(e.marked){
+      const gate=s.gate;
+      s.oldGate={x:gate.x,y:gate.y,at:s.time};
+      updateLocks(s);
+      s.emit('seal',{...points(e),gateX:gate.x,gateY:gate.y,left:s.targetsLeft,id:e.id});
+    }
+    if(e.boss){
+      s.cleared=true; s.clearedAt=s.time; s.finishDelay=s.index===6?3.5:2.4; s.bossLinger=.62;
+      if(s.index===6)s.restoreTime=0;
+      s.shots.length=0;
+      s.emit('victory',{...points(e),kind:e.kind});
+    }
+  }
+  function wound(s,e,amount,dir,push,source) {
+    if(e.hp<=0) return;
+    const p=s.p;
+    const stagger=source==='parry';
+    const combo=p.combo;
+    // A frontal guard has a visible recharge. A plunge, a counter or a
+    // finishing swing bypasses it. The duellist answers a light cut in kind.
+    const duel=e.kind==='ronin'&&source==='blade';
+    if((e.kind==='warden'||duel)&&!stagger&&dir===-e.face&&
+       s.time>=(e.guardUntil||0)&&e.action!=='stunned'&&e.action!=='recover'&&
+       e.action!=='hurt'&&e.action!=='attack'&&!(source==='blade'&&(combo===3||p.riposteSwing===p.swingId||!p.ground))){
+      e.guardAt=s.time;
+      e.guardUntil=s.time+(e.elite?1.85:2.6);
+      e.pin=null;
+      s.emit('guard',{...points(e),kind:e.kind});
+      if(duel){
+        e.move='slash';e.range=144;e.attackNumber++;e.vx=0;
+        // The answer never lands on the same beat as another patrol's
+        // blow: hold the tell until 0.26 s after a blade already raised.
+        let tell=.32;
+        for(const o of s.enemies){
+          if(o===e||o.boss||o.hp<=0||o.action!=='windup'||o.move==='shot')continue;
+          const left=o.duration-o.actionTime;
+          if(abs(tell-left)<.26)tell=left+.26;
+        }
+        action(e,'windup',tell);
+        s.emit('windup',{...points(e),kind:e.kind,move:e.move});
+      }
+      return;
+    }
+    amount=min(e.hp,amount);
+    e.hpBefore=e.hp;
+    e.hp-=amount;
+    e.flash=.098;
+    e.hitDir=dir;e.hitPower=push;
+    e.hitCombo=source==='blade'?combo:0;e.hitAt=s.time;e.hitSource=source;
+    e.hitCrossCut=source==='blade'&&!!p.crossCut;
+    e.hitRiposte=source==='blade'&&p.riposteSwing===p.swingId;
+    e.hitPassCut=source==='blade'&&p.passSwing===p.swingId;
+    e.hitPlunge=source==='blade'&&p.plungeSwing===p.swingId;
+    e.hitAir=source==='blade'&&p.aerialSwing===p.swingId;
+    e.hitHigh=e.hitAir&&p.aerialHigh;
+    e.push=dir*push*(e.boss?.30:e.kind==='heavy'?.38:e.elite?.6:1);
+    s.emit('hit',{material:surfacesByKind[e.kind],crossCut:e.hitCrossCut,
+      riposte:e.hitRiposte,passCut:e.hitPassCut,plunge:e.hitPlunge,air:e.hitAir,x:e.x+(source==='bow'&&e.pin?e.pin.x:0),y:e.y+(source==='bow'&&e.pin?e.pin.y:-e.stats.height*.55),face:dir,kind:e.kind,amount,source,combo,lethal:e.hp<=0,boss:e.boss});
+    if(e.hp<=0){
+      e.vx=0;
+      action(e,'dead',.79);
+      reward(s,e);
+      return;
+    }
+    const phase=e.hp<=e.maxHp*.333?3:e.hp<=e.maxHp*.67?2:1;
+    if(e.boss && phase>e.phase){
+      e.phase=phase;
+      e.echo=null;
+      // Yield ground at each phase, then lead with a ranged counter. The
+      // dropped heart sits in reach of either build but still needs a detour.
+      const dir=s.p.x<e.surface.x+640?1:-1;
+      e.shiftTo=e.surface.x+(dir>0?1110:170);
+      e.shiftFrom=e.x;
+      e.attackNumber=1;
+      e.cooldown=0;
+      e.move='';
+      e.hit=true;
+      action(e,'run',.66);
+      if(phase===3)s.level.pickups.push({kind:'heart',x:e.surface.x+(dir>0?95:1185),y:e.surface.y-54,
+        id:e.id+'-phase-'+phase,taken:false});
+      s.emit('phase',{...points(e),kind:e.kind,phase});
+      return;
+    }
+    if(e.action==='stunned'&&(!stagger||e.duration-e.actionTime>.64))return;
+    const commit=e.kind==='heavy'?.12:e.elite?.35:e.kind==='shade'?.41:.58;
+    if(e.shiftTo==null && (stagger || (!e.boss && !(e.action==='attack' || (e.action==='windup' && e.progress>commit))))) {
+      action(e,'hurt',stagger?.64:e.hitCombo===3?.27:.165);
+      e.vx=0;
+      e.cooldown=max(e.cooldown,stagger?.35:.15);
+    }
+  }
+  // A retreat still braces towards the incoming hit. This is a pose
+  // choice on button-down only. Never steer, turn mid-guard, or change
+  // the facing used by the player's next command.
+  function braceSide(s){
+    const p=s.p;
+    let soon=p.duration,side=p.face;
+    for(const q of s.shots){
+      if(q.friendly||!q.vx)continue;
+      const front=(p.x-q.x)/q.vx;
+      const t=max(0,front-(30+q.r)/abs(q.vx)),dy=q.y+q.vy*t-p.y;
+      if(front<0||t>soon||dy< -130-q.r||dy>q.r)continue;
+      soon=t;side=unit(-q.vx);
+    }
+    for(const e of s.enemies){
+      if(e.hp<=0||e.action!=='windup'&&!(e.action==='attack'&&!e.hit))continue;
+      const release=(e.move==='slam'||e.move==='volley')?.28:.18;
+      const wait=e.action==='windup'?e.duration-e.actionTime:-e.actionTime;
+      const ranged=e.move==='shot'||e.move==='volley',d=(p.x-e.x)*e.face;
+      if(ranged&&e.action==='attack'&&e.launched)continue;
+      const t=max(0,wait+release*e.stats.duration)+(ranged?max(0,d-70)/410:0);
+      if(t>soon||d< -12||d>e.range+20||abs(p.y-e.y)>e.stats.height)continue;
+      soon=t;side=unit(e.x-p.x,p.face);
+    }
+    return side;
+  }
+  function counter(s,source,side) {
+    const p=s.p;
+    // A single guard can turn several projectiles from the same slam.
+    // Each returns independently. Feedback and recovery belong to the guard.
+    if(p.deflected)return;
+    p.deflected=true;
+    p.counterAt=s.time;p.counterFace=side;
+    p.riposteUntil=s.time+.65;
+    if(p.inputStrike)p.inputStrike=max(p.inputStrike,p.duration-p.actionTime+.04);
+    p.energy=min(p.maxEnergy,p.energy+28+p.flow*10);
+    p.invulnerable=max(p.invulnerable,.32);
+    p.dashCd=0; p.parryCd=.14;
+    s.emit('parry',{x:p.x+side*51, y:p.y-90, face:side, kind:source?.kind});
+  }
+  function hurt(s,dir) {
+    const p=s.p;
+    if(p.hp<=0 || p.invulnerable>0 || p.hook || p.action==='dash') return;
+    p.hp--; p.flash=.14;p.hitAt=s.time;p.hitDir=dir;
+    p.invulnerable=1.2;
+    p.vx=dir*285; p.vy=-238; p.ground=false; p.surface=null;p.liftScale=1;
+    p.comboWindow=0;p.riposteUntil=-1;p.canopy=false;s.slingOrigin=null;
+    p.inputStrike=0; p.inputBow=0;
+    s.emit('hurt',{x:p.x, y:p.y-84, face:dir, amount:1, lethal:!p.hp});
+    action(p,p.hp?'hurt':'dead',p.hp?.185:.8);
+  }
+  function nearestHook(s,dir) {
+    const p=s.p;
+    let result=null, best=Infinity;
+    if(p.hook || s.lockX!==null) return null;
+    for(const hook of s.level.hooks){
+      if(s.gate && hook.x>s.gate.x)continue;
+      const forward=(hook.x-p.x)*dir, rise=p.y-hook.y;
+      if(forward < -55 || forward>514 || rise < -130 || rise>472) continue;
+      const d=abs(forward)+abs(rise-190)*.38;
+      if(d<best){result=hook;best=d}
+    }
+    return result;
+  }
+  function startRide(s,hook,dir) {
+    const p=s.p;
+    const dest=dir>0?hook.right:hook.left;
+    const endX=dir>0?dest.x+92:dest.x+dest.w-92;
+    const height=min(p.y,dest.y)-hook.y;
+    p.drift=0;p.canopy=false;s.slingOrigin=null;
+    p.hook={x:hook.x,y:hook.y,startX:p.x,startY:p.y,endX,endY:dest.y-16,
+      lift:min(clamp(height-104,78,205),max(0,p.y-165))};
+    p.ground=false;p.surface=null;p.face=dir;p.vx=0;p.vy=0;p.coyote=0;p.airJump=true;p.airDash=true;p.extraDashUsed=false;
+    p.inputHook=0;p.inputJump=0;s.nearHook=null;
+    const rail=s.nearRail;
+    if(rail){
+      // A pulley picks up the ronin at either end. Re-grabbing in
+      // midair uses the stationary safety hook, even after jumping off.
+      const h=p.hook;
+      h.rail=rail;h.x=rail.carX;h.y=rail.carY;
+      // An earlier queued melee follow-up is not a tap on the carriage.
+      p.inputStrike=0;p.strikeMode='';
+      h.carStart=h.x;h.carEnd=dir>0?rail.x2:rail.x;
+      h.endX=h.carEnd-dir*30;h.endY=dest.y-12;
+      rail.endSide=dir;s.nearRail=null;
+      action(p,'grapple',1.136);
+    }else action(p,'grapple',clamp(abs(endX-p.x)/990,.36,.88));
+    s.emit('hook',{...points(p),targetX:p.hook.x,targetY:p.hook.y,rail:!!rail});
+  }
+  function ride(s,dt) {
+    const p=s.p, h=p.hook, t=p.progress;
+    // Hermite easing keeps the release velocity continuous with the run.
+    const v=RUN*p.duration/abs(h.endX-h.startX);
+    const k=t*t*(3-v+(v-2)*t);
+    let nextX=h.startX+(h.endX-h.startX)*k;
+    const lift=sin(PI*t);
+    let nextY=h.startY+(h.endY-h.startY)*t*t*(3-2*t)-h.lift*lift*lift;
+    if(h.rail){
+      const r=h.rail;
+      // A fresh press on the trolley loads the dismount. Riding normally
+      // or jumping off early keeps the ordinary land / jump behaviour.
+      if(p.inputStrike){h.armed=true;p.inputStrike=0}
+      const c=clamp(t/.235,0,1),gather=c*c*(3-2*c);
+      const drop=clamp((t-.77)/.23,0,1);
+      h.x=r.carX=h.carStart+(h.carEnd-h.carStart)*k;
+      h.y=r.carY=r.y+(r.y2-r.y)*(h.x-r.x)/(r.x2-r.x);
+      nextX=h.startX+(h.x-p.face*30-h.startX)*gather;
+      const hang=h.y+200+6*sin(PI*t*2.6);
+      nextY=h.startY+(hang-h.startY)*gather+(h.endY-hang)*drop*drop*(3-2*drop);
+    }
+    p.vx=(nextX-p.x)/dt; p.vy=(nextY-p.y)/dt;
+    p.x=nextX; p.y=nextY;
+    p.aim=atan2(h.y-(p.y-106),h.x-p.x);
+    if(t>=1 || (t>(h.rail?.49:.38) && p.inputJump>0)){
+      p.hook=null; p.vx=p.face*RUN;
+      if(t>=1){
+        p.vy=24;
+        if(h.armed){
+          p.inputStrike=.22;p.strikeMode='pass';
+          p.fromRail=s.time;
+        }
+      }
+      else {
+        // A deliberate dismount is a new takeoff, even if the player
+        // caught the cable after a double jump. Keep the air jump spare.
+        p.jumpTime=0;p.secondJump=false;
+        launch(p,AIR_JUMP);
+        s.emit('jump',{...points(p),second:false,wall:false,release:true,surface:'steel'});
+      }
+      p.grip=.09;p.invulnerable=max(p.invulnerable,.13);
+      p.inputJump=0;
+      action(p,p.vy<0?'jump':'fall');
+    }
+  }
+  function target(s) {
+    const p=s.p;
+    let found=null,best=Infinity;
+    for(const e of s.enemies) {
+      if(e.hp<=0 || (e.boss&&!e.awake)) continue;
+      const dx=e.x-p.x, dy=e.y-e.stats.height*.52-(p.y-84);
+      if(abs(dx)>870 || abs(dy)>435) continue;
+      const d=abs(dx)+abs(dy)*.58+(dx*p.face<0?295:0);
+      if(d<best){best=d;found=e}
+    }
+    return found;
+  }
+  // A direct pointer or stick angle always wins. Automatic fire can be
+  // redirected for one shot by holding up, even in enemies-first mode.
+  function fixtureAhead(s,boarding=false){
+    const p=s.p;
+    let found=null,best=Infinity;
+    function consider(o){
+      const dx=(o.x-p.x)*p.face,dy=abs(o.y-p.y+114);
+      // Transit moves before input. Keep a fixture offered last frame
+      // targetable for that press, even if the tram just passed under it.
+      const give=boarding&&p.surface?.ride&&(o===s.nearKnot||o===s.post&&o.near)
+        ?(p.surface.kind==='tram'?32:16):0;
+      if(dx< -give||dx>685+give||dy>=400+give||s.shots.some(q=>q.fixture===o))return;
+      const score=dx+dy*.35;
+      if(score<best){found=o;best=score}
+    }
+    for(const k of s.knots)if(k.load.openAt==null)consider(k);
+    if(s.post&&!s.post.open)consider(s.post);
+    return found;
+  }
+  function clickedFixture(s,input){
+    const x=input.aimX,y=input.aimY;
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(input.aim))return null;
+    // Preserve the exact clicked world point while the rider moves.
+    // Never snap a manual shot to a centre or pass through a patrol.
+    const inside=(o,r)=>(o.x-x)**2+(o.y-y)**2<r*r;
+    if((s.post&&!s.post.open&&inside(s.post,35))||s.knots.some(k=>k.load.openAt==null&&inside(k,30)))return {x,y};
+    return null;
+  }
+  function prepareBow(s,input,high) {
+    const p=s.p;
+    p.clicked=p.inputBow?p.queuedClick:clickedFixture(s,input);
+    let aim=p.clicked?atan2(p.clicked.y-p.y+114,p.clicked.x-p.x):input.aim;
+    const auto=!Number.isFinite(aim);
+    const fixture=auto&&fixtureAhead(s,true);
+    const e=auto&&(!fixture||s.enemiesFirst&&!high)?target(s):null;
+    const goal=e?null:fixture;
+    const postal=!!goal&&goal===s.post;
+    p.knotAim=goal&&!postal?goal:null;
+    if(goal)aim=atan2(goal.y-p.y+114,goal.x-p.x);
+    p.aim=Number.isFinite(aim)?aim:e?atan2(e.y-e.stats.height*.52-p.y+114,e.x-p.x):p.face<0?PI:0;
+    p.face=unit(cos(p.aim),p.face);
+    p.inputBow=0;
+    p.postAim=postal;p.drawTarget=postal?null:e;p.fired=false;
+    s.emit('nock',points(p));
+    action(p,'bow',.34);
+  }
+  function releaseBow(s) {
+    const p=s.p;
+    p.fired=true;p.energy=max(0,p.energy-21);p.regenWait=.46;
+    const x=p.x+cos(p.aim)*63, y=p.y-114+sin(p.aim)*63;
+    shot(s,x,y,p.aim,1050,true,null,2,'arrow');
+    const arrow=s.shots[s.shots.length-1];
+    arrow.trail=0;arrow.a=p.aim;
+    arrow.fixture=p.knotAim||(p.postAim?s.post:null);
+    s.emit('bow',{x,y,face:p.face,aim:p.aim});
+  }
+  function bladeHeight(p,e) {
+    // The sweep can meet a torso, a hanging drone or the head of a lower
+    // opponent during a jump. Avoid invisible hits on a different storey.
+    const h=p.y-e.y;
+    return clamp(h+e.stats.height*.55, max(h+9,14), min(h+e.stats.height-6,166));
+  }
+  function inSweep(p,e) {
+    return e.hp>0&&(!e.boss||e.awake)&&e.y>=p.y-157&&e.y-e.stats.height<=p.y-20;
+  }
+  function knotInReach(p,k,cut){
+    const dx=(k.x-p.x)*p.face,dy=p.y-k.y;
+    return k.load.openAt==null&&dx>=-10&&dx<cut.reach+22&&dy>12&&dy<(p.combo===3?214:176);
+  }
+  function reachBell(p){
+    const b=p.surface;
+    if(!b?.waiting)return 0;
+    return Math.abs(b.x+b.w*.5-p.x)<=169 ? unit(b.x+b.w*.5-p.x,p.face):0;
+  }
+  function depart(s,b){
+    b.active=true;b.waiting=false;b.docked=false;b.age=0;b.boostAt=0;
+    s.emit('departure',{x:b.x,y:b.y,kind:b.kind});
+  }
+  function startAttack(s,dir,mode='') {
+    const p=s.p;
+    const reply=s.time<=p.riposteUntil;
+    const passing=mode==='pass'&&p.ground&&!reply;
+    const plunge=mode==='plunge'&&!p.ground&&!reply;
+    const bell=reachBell(p);
+    const crown=mode==='crown'&&p.ground&&!reply&&!bell;
+    p.combo=passing||reply?1:crown||plunge?3:p.comboWindow>0?p.combo%3+1:1;
+    // Only linked cuts earn Folded steel. An isolated overhead or dive
+    // also uses animation 3 but is not a completed combo.
+    p.chainBonus=(!crown&&!plunge&&((p.combo===3&&p.power>=1)||(p.combo===2&&p.power>=2)))?1:0;
+    // Alternate the two cross-body accents without changing combo windows.
+    const ordinary=p.ground&&!reply&&!passing&&!crown&&!plunge;
+    if(ordinary&&p.combo===1)p.cutCycle=(p.cutCycle||0)+1;
+    p.crossCut=ordinary&&p.combo===((p.cutCycle&1)?2:1);
+    p.swingId++;p.inputStrike=0;p.strikeMode='';
+    if(passing&&s.time-p.fromRail<=.23){
+      p.railSwing=p.swingId;
+      trick(s,'rail',p.x,p.y,p.face);
+    }
+    if(!p.ground)p.aerialSwing=p.swingId;
+    if(reply){p.riposteSwing=p.swingId;p.riposteUntil=-1}
+    if(passing){
+      p.passSwing=p.swingId;
+      p.vx=clamp(p.vx,-520,520);
+    }
+    if(plunge){
+      p.plungeSwing=p.swingId;p.liftScale=1;
+      // More distance under the boots after a second jump or an awning.
+      // Build downward speed while the body folds, never warp to a target.
+      let drop=Infinity;
+      for(const deck of s.surfaces)if(!deck.goneUntil&&deck.y>p.y&&p.x>=deck.x-18&&p.x<=deck.x+deck.w+18)
+        drop=min(drop,deck.y-p.y);
+      p.deepDive=clamp((drop-158+max(0,-p.vy)*.10)/102,0,1);
+    }
+    const cut=cutOf(p);
+    p.comboWindow=cut.duration+.25;
+    // A runner can cross the exact centre of a lift between the input
+    // and the contact frame. Remember the bell already inside this cut.
+    p.bellTarget=bell?p.surface:null;
+    if(bell)p.face=bell;
+    else if(dir) p.face=dir;
+    else {
+      const e=target(s);
+      if(e && abs(e.x-p.x)<159) p.face=unit(e.x-p.x,p.face);
+    }
+    p.contactDistance=180;p.contactHeight=82;p.sheathing=false;p.tracked=null;
+    for(const e of s.enemies){
+      // Anticipate the subject below a dive before the first valid
+      // overlap. The damage window remains subject to inSweep in strike().
+      const below=plunge&&e.hp>0&&(!e.boss||e.awake)&&e.y>=p.y&&e.y-p.y<=360;
+      if(!below&&!inSweep(p,e))continue;
+      const d=(e.x-p.x)*p.face;
+      if(d>=0 && d<p.contactDistance){
+        p.tracked=e;
+        p.contactDistance=d;
+        p.contactHeight=max(14,bladeHeight(p,e));
+      }
+    }
+    if(!p.tracked){
+      for(const k of s.knots)if(knotInReach(p,k,cut)){
+        p.contactDistance=abs(k.x-p.x);p.contactHeight=p.y-k.y;
+        break;
+      }
+    }
+    action(p,'attack',cut.duration);
+    p.aim=p.face===1?0:PI;
+    p.aerialHigh=!p.ground&&!plunge&&p.contactHeight>115;
+    s.emit('swing',{crossCut:p.crossCut,riposte:p.riposteSwing===p.swingId,plunge,passCut:passing,air:p.aerialSwing===p.swingId,x:p.x,y:p.y-82,face:p.face,combo:p.combo,duration:cut.duration,contactAt:cut.contact/cut.duration});
+  }
+  function strike(s) {
+    const p=s.p, c=cutOf(p);
+    const pane=p.surface;
+    if(pane?.linked&&pane.lastSwing!==p.swingId){
+      pane.lastSwing=p.swingId;
+      // Strike along the nursery gallery to send a travelling fracture
+      // ahead of you. The ground route remains open when the glass falls.
+      for(const b of s.rides){
+        const d=(b.x-pane.x)*p.face;
+        if(!b.linked||d<=0||b.stress||b.goneUntil)continue;
+        b.chainAt=min(b.chainAt||Infinity,s.time+d/1560);
+        b.contactX=b.x+(p.face>0?22:b.w-22);
+      }
+    }
+    for(const k of s.knots){
+      if(!knotInReach(p,k,c))continue;
+      if(!p.tracked&&p.contactSwing!==p.swingId){
+        p.contactAt=s.time;p.contactPhase=p.progress;p.contactSwing=p.swingId;
+        p.contactDistance=abs(k.x-p.x);p.contactHeight=p.y-k.y;p.contactMetal=true;
+      }
+      releaseKnot(s,k);
+    }
+    if(reachBell(p)===p.face||(p.surface?.waiting&&p.surface===p.bellTarget)){
+      const b=p.surface;
+      b.rungAt=s.time;
+      p.contactAt=s.time;p.contactPhase=p.progress;p.contactSwing=p.swingId;
+      p.contactDistance=abs(b.x+b.w*.5-p.x);p.contactHeight=103;p.contactMetal=true;
+      s.emit('bell',{x:b.x+b.w*.5,y:b.y-103,face:p.face});
+      depart(s,b);
+    }
+    for(const e of s.enemies) {
+      if(e.lastSwing===p.swingId || !inSweep(p,e)) continue;
+      const dx=(e.x-p.x)*p.face;
+      // Quantize only the final overlap, never the motion of either actor.
+      if(dx<0 || Math.round(dx)>c.reach+e.stats.r)continue;
+      e.lastSwing=p.swingId;
+      const metal=surfacesByKind[e.kind]==='machine';
+      if(p.contactSwing!==p.swingId){
+        p.contactAt=s.time;p.contactPhase=p.progress;p.contactSwing=p.swingId;
+        p.contactDistance=abs(dx);p.contactHeight=bladeHeight(p,e);
+        p.contactMetal=metal;
+      }
+      const before=e.hp;
+      const bonus=p.riposteSwing===p.swingId?p.riposte*2:p.railSwing===p.swingId?2:0;
+      // The counter cut answers a caught blow, so it drives the foe back harder.
+      wound(s,e,c.damage+p.chainBonus+bonus,p.face,p.riposteSwing===p.swingId?c.push*1.6:c.push,'blade');
+      if(e.hp===before){p.contactMetal=true;continue}
+      if(p.railSwing===p.swingId)flair(s,'rail');
+      if(p.plungeSwing===p.swingId&&canopyDive(p))flair(s,'canopy');
+      if(!metal){
+        p.bladeBlood=1;
+        p.bloodCoat=min(1,p.bloodCoat+.29);
+      }
+      p.energy=min(p.maxEnergy,p.energy+7);
+    }
+  }
+  function brakeForContact(s) {
+    // Ease the attacking step into blade range. Dashes, jumps and deliberate
+    // cross-throughs outside the combo remain free.
+    const p=s.p;
+    for(const e of s.enemies){
+      if(e.hp<=0 || e.kind==='drone' || abs(e.y-p.y)>40 || e.shiftTo!=null)continue;
+      const d=(e.x-p.x)*p.face;
+      if(d<0 || d>155)continue;
+      const reach=54+e.stats.r;
+      // If a dash ended inside a target, shift weight to the rear foot
+      // during the draw only. Leave room to plant it before an edge.
+      let speedLimit=max(0,d-reach)*12;
+      if(d<56 && p.progress<.275 && p.surface) {
+        const space=p.face>0?p.x-p.surface.x:p.surface.x+p.surface.w-p.x;
+        speedLimit=-min((56-d)*12,205,max(0,space-23)*11);
+      }
+      p.vx=p.face*min(p.vx*p.face,speedLimit);
+    }
+  }
+  function launch(p,speed) {
+    // Raised routes have less headroom. Shorten the arc, keeping its time to apex.
+    const apex = speed*speed/(2*GRAVITY);
+    const ceiling=p.skyline?180-p.frameLift:155;
+    p.liftScale=clamp((p.y-ceiling)/apex,.025,1);
+    p.vy=-speed*p.liftScale;
+  }
+  function leap(s,wallDir=0) {
+    const p=s.p;
+    const second=!p.ground && !p.coyote && !wallDir;
+    const surface=p.surface?.kind??p.safe.surface.kind;
+    const spring=p.surface?.kind==='awning'&&!wallDir;
+    const sling=p.surface?.kind==='sling'&&!wallDir;
+    if(!second||canopyDive(p))p.canopy=spring;
+    if(spring)p.canopyStart=p.swingId;
+    if(!second)p.skyline=spring||!!(p.surface?.thin&&(!p.surface.travel||p.surface.docked||p.surface.waiting)&&p.y<345);
+    if(p.surface?.ride)p.drift=p.surface.vx;
+    // A clean transfer always earns the route mark. Timing the leap
+    // with the swing also grants extra reach and refreshes the dash.
+    if(sling)s.slingOrigin=p.surface;
+    if(sling&&p.surface.vx*p.face>18){
+      p.drift+=p.face*255;
+      p.dashCd=0;
+      trick(s,'sling',p.x,p.y,p.face);
+    }
+    p.jumpTime=0;p.secondJump=second;
+    p.roll=second&&(!p.duration||p.action==='dash')?0:1;
+    p.rollFace=p.face;p.rollExit=0;
+    if(second) p.airJump=false;
+    // Carry a rising hoist's velocity into the leap. Descending decks
+    // never weaken a normal jump, and the skyline still limits headroom.
+    const hoist=p.surface?.lift&&!wallDir?max(0,-p.surface.vy):0;
+    launch(p,spring?1210:second?AIR_JUMP:JUMP+hoist);
+    if(spring){
+      p.surface.springV=-174;
+      p.launchAt=s.time;
+      s.emit('spring',{...points(p),surface:p.surface.kind});
+    }
+    if(wallDir){p.vx=-wallDir*342;p.face=-wallDir;p.grip=.17;p.airJump=true}
+    p.ground=false; p.surface=null; p.wall=0; p.inputJump=0;p.coyote=0;
+    if(p.action==='dash')action(p,'jump');
+    s.emit('jump',{...points(p),second,wall:!!wallDir,surface});
+  }
+  function inputStep(s,input,dt) {
+    const p=s.p;
+    for(const key of TIMER_KEYS) p[key]=tick(p[key],dt);
+    p.bladeBlood=tick(p.bladeBlood,dt/.45);
+    // The bright wet trace drains first, then the rain washes off the stain.
+    if(!p.bladeBlood)p.bloodCoat=tick(p.bloodCoat,dt/16);
+    if(!p.regenWait && p.action!=='bow') p.energy=min(p.maxEnergy,p.energy+dt*(21+p.focus*2));
+    if(input.jump) p.inputJump=.148;
+    if(input.dash) p.inputDash=.16;
+    if(input.parry) p.inputParry=.15;
+    if(input.grapple) p.inputHook=.165;
+    // A deliberate second tap during a cut queues exactly one follow-up.
+    // Treat an attack held through the seated pose as a queued strike.
+    // A release on the final display frame must not drop beat three at 60 Hz.
+    if(input.attack && p.action==='attack' && p.progress>=.96)p.inputStrike=max(p.inputStrike,.05);
+    if(!p.inputStrike)p.strikeMode='';
+    if(input.attack && !p.lastAttack) {
+      p.strikeMode=input.up?'crown':input.down?'plunge':'';
+      const canChain=p.action==='attack'||(p.action==='parry'&&s.time<=p.riposteUntil);
+      p.inputStrike=canChain?max(.15,p.duration-p.actionTime+.04):.15;
+    }
+    if(input.bow&&!p.lastBow){
+      p.inputBow=.14;p.highBow=input.up;p.queuedClick=clickedFixture(s,input);
+    }
+    p.lastAttack=!!input.attack;p.lastBow=!!input.bow;
+  }
+  function controls(s,input,dt) {
+    const p=s.p;
+    advance(p,dt);
+    inputStep(s,input,dt);
+    if(p.hp<=0) return;
+    if(p.hook){ride(s,dt);return}
+    if(!p.sheathing && (p.action==='attack'||p.action==='parry') && p.progress>=.72){
+      p.sheathing=true;
+      const linked=p.action==='attack'&&p.ground&&(p.lastAttack||p.inputStrike>0);
+      s.emit('sheathe',{...points(p),linked,combo:p.combo,source:p.action==='attack'?'blade':'parry',remaining:max(0,p.duration-p.actionTime)});
+    }
+    if(p.duration && p.progress>=1) action(p,p.ground?'idle':'fall');
+    const ax=clamp(input.move||0,-1,1), dir=abs(ax)>.08?unit(ax):0;
+    if(p.action==='hurt')return;
+    if(dir && !p.duration && !p.grip)p.face=dir;
+    s.nearHook=nearestHook(s,dir||p.face);
+    const rail=s.rails[s.nearHook?.track];
+    const forward=(dir||p.face)>0;
+    s.nearRail=rail&&p.ground&&p.surface===(forward?rail.left:rail.right)&&
+      abs(rail.carX-(forward?rail.x:rail.x2))<100?rail:null;
+    if(p.inputHook && s.nearHook){startRide(s,s.nearHook,dir||p.face);return}
+    if(p.inputJump){
+      if(input.down && p.ground && p.surface?.thin){
+        p.inputJump=0;p.coyote=0;p.ground=false;p.surface=null;
+        p.y+=8;p.vy=180;
+      } else if(p.ground || p.coyote || p.wall || p.airJump) leap(s,p.wall);
+    }
+    const canCancel=p.action!=='dash'||p.progress>.60;
+    if(p.inputParry && !p.parryCd && canCancel){
+      if(canopyDive(p))p.canopy=false;
+      p.inputParry=0; p.inputStrike=0; p.parryCd=.48;
+      if(dir)p.face=dir;
+      p.sheathing=false;p.deflected=false;
+      action(p,'parry',.265);
+      p.braceFace=braceSide(s);
+      s.emit('guard',{...points(p),face:p.braceFace});
+    } else if(p.inputDash && !p.dashCd && (p.airDash||p.ground||p.wind&&!p.extraDashUsed)) {
+      if(canopyDive(p))p.canopy=false;
+      p.inputDash=0;
+      p.inputStrike=input.attack&&p.ground?.18:0;p.strikeMode='';
+      if(dir)p.face=dir;
+      const tram=p.surface;
+      if(tram?.kind==='tram'&&tram.active&&!tram.docked&&!tram.boostAt&&p.face===tram.dir){
+        tram.boostAt=s.time;
+        trick(s,'boost',p.x,p.y,p.face);
+      }
+      const chainDash=!p.ground&&p.airDash&&p.wind;
+      if(!p.ground){p.extraDashUsed=!p.airDash;p.airDash=false}
+      p.dashCd=chainDash?.22:.56;p.vx=1100*p.face;p.vy=0;
+      action(p,'dash',.162);
+      s.emit('dash',{...points(p),air:!p.ground});
+    } else if(p.action==='dash'&&p.ground&&p.progress>.48&&p.inputStrike>0){
+      // A fresh press during the dash commits to the low passing cut.
+      // Keeping attack held from an earlier combo must not trigger it.
+      // The cut inherits what was left of the dash's cover, so answering a
+      // blow with dash-then-strike is as safe as the dash alone.
+      const cover=p.duration-p.actionTime;
+      startAttack(s,p.face,'pass');
+      p.invulnerable=max(p.invulnerable,cover);
+    } else if(!p.duration) {
+      if(p.inputBow && p.energy>=21)prepareBow(s,input,input.up||p.highBow);
+      else if(p.strikeMode==='pass'&&!p.ground&&s.time-p.fromRail<.22)return;
+      else if(p.inputStrike || input.attack)startAttack(s,dir,p.strikeMode||(input.up?'crown':input.down?'plunge':''));
+      else if(input.bow && p.energy>=21) prepareBow(s,input,input.up);
+    }
+    if(p.action==='dash') return;
+    if(p.action==='attack' && p.contactSwing!==p.swingId && p.tracked?.hp>0 && p.progress<.335){
+      p.contactHeight=max(14,bladeHeight(p,p.tracked));
+      p.contactDistance=abs(p.tracked.x-p.x);
+    }
+    if(p.action==='attack'){
+      const diving=p.plungeSwing===p.swingId;
+      if(diving&&!p.ground&&p.progress<.54)
+        p.vy=approach(p.vy,840+320*p.deepDive,dt*(p.vy<0?8700+4400*p.deepDive:3300+5300*p.deepDive));
+      if(p.progress>=.275&&p.progress<=(diving?.48:p.combo===2?.318:.332))strike(s);
+    }
+    if(p.action==='bow'&&!p.fired){
+      const e=p.drawTarget;
+      if(p.clicked||p.knotAim||p.postAim||(e?.hp>0&&(e.x-p.x)*p.face>=24)){
+        const goal=p.clicked||p.knotAim||(p.postAim?s.post:e);
+        const angle=atan2(goal.y-(goal===e?e.stats.height*.52:0)-p.y+114,goal.x-p.x);
+        // Keep the actor's turn continuous until the release frame.
+        p.aim+=clamp(atan2(sin(angle-p.aim),cos(angle-p.aim)),-dt*6,dt*6);
+      }
+      if(p.progress>=.30)releaseBow(s);
+    }
+    if(!p.grip){
+      let speed=RUN;
+      if(p.ground){
+        if(p.action==='parry')speed*=guardPace;
+        if(p.action==='bow')speed*=.51;
+        if(p.action==='attack')speed*=.64;
+      }
+      // The step into the swing crests just before contact. Keep standing
+      // finishers from carrying the player over a roof edge.
+      const runout=p.ground && p.surface && (p.face>0?p.surface.x+p.surface.w-p.x:p.x-p.surface.x);
+      const drive=p.action==='attack'&&p.progress<.42&&runout>20
+        ? cutOf(p).drive*p.face*sin(PI*p.progress/.42):0;
+      // Rapid equal left/right taps must not ratchet the hero off a roof.
+      // Brake the outgoing slide, fading into a normal turn for inputs
+      // held for 200–300 ms. Air, attacks and dash exits keep their arcs.
+      if(!p.ground||p.duration||p.grip||p.comboWindow||abs(p.vx)>RUN){
+        p.stepDir=0;p.turnBrake=0;
+      }else if(dir&&dir!==p.stepDir){
+        const u=p.stepDir?clamp((.30-(s.time-p.stepAt))/.10,0,1):0;
+        p.turnBrake=u*u*(3-2*u);p.stepDir=dir;p.stepAt=s.time;
+      }
+      const brake=p.turnBrake&&dir*p.vx<0?abs(p.vx)*p.turnBrake*10:0;
+      p.vx=approach(p.vx,dir?ax*speed+drive:drive,(p.ground?groundAccel+brake:2300)*dt);
+      if(p.ground && p.action==='attack')brakeForContact(s);
+    }
+  }
+  function fallBack(s) {
+    const p=s.p, a=p.safe;
+    s.slingOrigin=null;
+    p.x=a.x; p.y=a.y;p.surface=a.surface;
+    p.vx=0;p.vy=0;p.ground=true;p.airJump=true;p.airDash=true;p.extraDashUsed=false;p.wall=0;p.hook=null;p.drift=0;
+    p.roll=1;p.skyline=false;p.canopy=false;p.invulnerable=1.1;p.dashCd=0;p.grip=0;p.face=1;
+    action(p,'idle');
+    s.emit('rescue',points(p));
+  }
+  // Platforms advance in simulation time. Their deck and every passenger
+  // share exactly the same displacement, even on the last step of a trip.
+  function releaseKnot(s,knot){
+    const b=knot.load;
+    if(b.openAt!=null)return;
+    b.openAt=s.time;
+    const bridge=b===s.bridge;
+    if(bridge)b.goneUntil=s.time+.74;
+    s.emit(bridge?'bridge':'rope',{x:knot.x,y:knot.y,face:s.p.face});
+  }
+  // Environmental impacts only interrupt patrols. They neither grant a
+  // kill nor overwrite a longer stun already earned from the freight.
+  function stunPatrol(s,x,y,radius,seconds,source){
+    let count=0;
+    for(const e of s.enemies){
+      if(e.boss||e.hp<=0||abs(e.x-x)>radius)continue;
+      if(source==='glass'?e.y<y+20||e.y>y+365:abs(e.y-y)>=34)continue;
+      if(e.action==='stunned'&&e.duration-e.actionTime>=seconds)continue;
+      e.hitAt=s.time;e.hitDir=unit(e.x-x,-e.face);e.hitPower=185;e.hitSource=source;
+      e.hitCombo=0;e.hitCrossCut=e.hitPlunge=e.hitPassCut=e.hitRiposte=e.hitAir=e.hitHigh=false;
+      e.flash=.085;e.push=e.hitDir*185;e.vx=0;e.sentry=null;
+      action(e,'stunned',seconds);
+      count++;
+    }
+    return count;
+  }
+  function transitStep(s,dt){
+    if(s.bridge&&s.time>=s.bridge.goneUntil&&s.bridge.goneUntil){
+      s.bridge.goneUntil=0;
+      s.emit('latch',{x:s.bridge.x+s.bridge.w,y:s.bridge.y});
+    }
+    for(const c of s.cargo){
+      if(c.spent||c.openAt==null||s.time-c.openAt<.44)continue;
+      c.spent=true;
+      const count=stunPatrol(s,c.x,c.baseY,155,1.30,'cargo');
+      s.emit('cargo',{x:c.x,y:c.baseY,variant:c.variant,count});
+    }
+    const p=s.p;
+    for(const r of s.rails){
+      if(p.hook?.rail===r)continue;
+      // Keep the empty carriage running after an early dismount.
+      if(p.ground&&p.surface===r.left)r.endSide=-1;
+      if(p.ground&&p.surface===r.right)r.endSide=1;
+      r.carX=approach(r.carX,r.endSide===1?r.x2:r.x,825*dt);
+      r.carY=r.y+(r.y2-r.y)*(r.carX-r.x)/(r.x2-r.x);
+    }
+    for(const b of s.rides){
+      b.prevY=b.y;
+      if(b.lift){
+        b.y=b.startY+b.lift.span*sin(s.time*b.lift.tempo);
+        b.vy=(b.y-b.prevY)/dt;
+        if(p.surface===b)p.y=b.y;
+        if(p.safe.surface===b)p.safe.y=b.y;
+        continue;
+      }
+      if(b.kind==='skiff'||b.kind==='sling'){
+        const oldX=b.x,weight=p.surface===b,skiff=b.kind==='skiff';
+        // Follow the swell without quantizing deck or passenger coordinates.
+        // Damp the local kick from a landing separately from the tide.
+        const phase=s.time*(skiff?1.84:1.32)+b.phase;
+        const dy=(weight?(skiff?6:3):0)-(b.load||0);
+        b.loadV=((b.loadV||0)+dy*142*dt)*Math.exp(-7.9*dt);
+        b.load=(b.load||0)+b.loadV*dt;
+        b.x=b.startX+(skiff?18:33)*sin(phase);
+        b.y=b.startY+b.load+(skiff?12*cos(phase*1.08)+3*sin(phase*2.3):22*cos(phase)+3*sin(phase*1.6));
+        b.vx=(b.x-oldX)/dt;b.vy=(b.y-b.prevY)/dt;
+        if(weight){p.x+=b.x-oldX;p.y=b.y}
+        if(p.safe.surface===b){p.safe.x+=b.x-oldX;p.safe.y=b.y}
+        continue;
+      }
+      if(b.kind==='glass'){
+        if(b.chainAt&&s.time>=b.chainAt){
+          b.chainAt=0;
+          if(!b.stress&&!b.goneUntil){
+            b.stress=s.time;
+            s.emit('crack',{x:b.contactX,y:b.y,face:p.face});
+          }
+        }
+        if(b.goneUntil){
+          if(s.time>=b.goneUntil)b.goneUntil=0;
+        }else if(b.stress&&s.time-b.stress>=.69){
+          b.stress=0;b.goneUntil=s.time+2.18;
+          if(p.surface===b)p.coyote=.154;
+          s.emit('shatter',{x:b.contactX,y:b.y});
+          const count=stunPatrol(s,b.x+b.w*.5,b.y,b.w*.5+15,.92,'glass');
+          if(count)trick(s,'glass',b.x+b.w*.5,b.y,p.face,count);
+        }
+        continue;
+      }
+      if(b.kind==='awning'){
+        const loaded=p.surface===b;
+        const dy=(loaded?11:0)-(b.y-b.startY);
+        b.springV=((b.springV||0)+dy*414*dt)*Math.exp(-15*dt);
+        b.y=clamp(b.y+dt*b.springV,b.startY-6,b.startY+19);
+        b.vy=(b.y-b.prevY)/dt;
+        if(loaded)p.y=b.y;
+        if(p.safe.surface===b)p.safe.y=b.y;
+      }
+      if(!b.travel)continue;
+      // If the player took the high line, the car still has to meet them on
+      // the return trip. The same rule also recovers a missed boarding.
+      if(!b.active || b.docked){
+        let dir=0;
+        if(p.ground && !p.surface?.ride && !p.surface?.thin){
+          if(b.x===b.startX&&p.x>=b.startX+b.travel+b.w-18)dir=1;
+          if(b.x===b.startX+b.travel&&p.x<=b.startX+18)dir=-1;
+        }
+        if(!dir)continue;
+        b.dir=dir;b.active=true;b.waiting=false;b.docked=false;b.age=0;b.boostAt=0;
+      }
+      const x=b.x,y=b.y;
+      // One surge per departure, introduced and released continuously so
+      // feet, dispatch lantern and camera stay in their original spaces.
+      const pulse=b.boostAt?clamp((s.time-b.boostAt)/1.52,0,1):0;
+      b.age+=dt*(1+.78*sin(PI*pulse)**2);
+      const u=clamp(b.age/(b.travel/(b.kind==='winch'?407:550)+.32),0,1);
+      const arrival=u*u*(3-2*u),progress=b.dir===1?arrival:1-arrival;
+      b.x=b.startX+progress*b.travel;
+      b.y=b.startY-progress*b.rise;
+      b.vx=(b.x-x)/dt;b.vy=(b.y-y)/dt;
+      if(p.surface===b){p.x+=b.x-x;p.y+=b.y-y}
+      if(p.safe.surface===b){p.safe.x+=b.x-x;p.safe.y+=b.y-y}
+      if(u===1){
+        b.docked=true;b.vx=b.vy=0;
+        s.emit('arrival',{x:b.x,y:b.y,kind:b.kind});
+      }
+    }
+  }
+  function walk(s,input,dt) {
+    const p=s.p;
+    if(p.hook) return;
+    const prevX=p.x, prevY=p.y, wasGround=p.ground;
+    if(p.action!=='dash') p.vy=min(1210,p.vy+GRAVITY*dt*(p.vy<0?p.liftScale:1));
+    if(p.drift){
+      p.x+=p.drift*dt;
+      p.drift=approach(p.drift,0,dt*920);
+    }
+    p.x+=p.vx*dt;p.y+=p.vy*dt;
+    if(wasGround&&p.surface?.travel&&!p.surface.docked){
+      const b=p.surface;
+      // When the leading roof is still beyond jumping distance, let the
+      // passenger lean into the ride instead of running off the moving car.
+      if(b.dir>0&&b.startX+b.travel-b.x>172&&p.x>b.x+b.w-38){
+        p.x=b.x+b.w-38;p.vx=0;
+      }else if(b.dir<0&&b.x-b.startX>172&&p.x<b.x+38){p.x=b.x+38;p.vx=0}
+    }
+    const lock=s.lockX;
+    p.x=clamp(p.x,lock===null?(s.arriving?-2010:22):lock+27,lock===null?((s.level.link&&!s.cleared?levels[s.index].width:s.level.width)-21):lock+1253);
+    if(s.gate && p.x>s.gate.x-23) {
+      p.x=s.gate.x-23;
+      p.vx=min(p.vx,0);
+      if(!s.gate.notified){
+        s.gate.notified=true;
+        s.emit('blocked',{...points(p),left:s.targetsLeft,targetX:s.nextTarget.x,kind:s.nextTarget.kind});
+      }
+    }
+    let floor=null;
+    p.wall=0;
+    const diving=canopyDive(p);
+    for(const b of s.surfaces){
+      // A deliberate canopy dive breaks through the thin shop galleries.
+      // A normal jump still lands on them for the upper route.
+      if(diving&&b.thin)continue;
+      if(b.goneUntil || p.x+18<b.x || p.x-18>b.x+b.w) continue;
+      if((p.vy>=0||b.ride&&p.vy>=b.vy) && prevY<=(b.ride&&p.surface!==b?b.prevY:b.y)+2 && p.y>=b.y && (!floor||b.y<floor.y)){
+        floor=b;
+      } else if(!b.thin && p.y>b.y+2 && prevY>b.y+2 && prevY<b.y+258){
+        const side=prevX<=b.x-17.9?1:prevX>=b.x+b.w+17.9?-1:0;
+        if(side && side*p.vx>=0){
+          p.x=side>0?b.x-18:b.x+b.w+18;
+          p.vx=0;
+          if((input.move||0)*side>0 && p.hp>0) {p.wall=side;p.vy=min(185,p.vy)}
+        }
+      }
+    }
+    p.ground=!!floor;p.surface=floor;
+    if(floor) {
+      p.y=floor.y;p.drift=0;
+      if(s.slingOrigin){
+        if(floor.kind==='sling'&&floor!==s.slingOrigin)flair(s,'sling');
+        s.slingOrigin=null;
+      }
+      if(p.canopy&&!wasGround){
+        if(diving&&p.vy>200){
+          const count=stunPatrol(s,p.x,p.y,245,1.12,'canopy');
+          trick(s,'canopy',p.x,p.y,p.face,count);
+        }
+        p.canopy=false;
+      }
+      if(floor.ride && floor===s.rides[s.level.niche] && !floor.discovered){
+        floor.discovered=true;
+        s.emit('passage',{id:s.level.id+'-passage'});
+      }
+      if(floor.ride&&floor.kind==='glass'&&!floor.stress){
+        floor.stress=s.time;floor.contactX=clamp(p.x,floor.x+10,floor.x+floor.w-10);
+        p.dashCd=0;
+        s.emit('crack',{...points(p)});
+      }
+      if(floor.ride&&floor.travel&&(!floor.active||floor.docked)&&!wasGround){
+        const nextDir=floor.x===floor.startX?1:-1;
+        if(nextDir*(p.safe.x-(floor.x+floor.w/2))<0 && p.safe.surface!==floor){
+          floor.dir=nextDir;
+          if(floor.kind==='winch'){
+            floor.waiting=true;floor.active=false;floor.docked=false;
+          }else depart(s,floor);
+        }
+      }
+      if(!wasGround && p.vy>130 && p.hp>0){
+        if(floor.kind==='skiff'||floor.kind==='sling'){
+          floor.loadV=min(floor.kind==='skiff'?157:86,p.vy*.182);floor.splash=s.time;
+        }
+        if(floor.kind==='awning')floor.springV=min(249,p.vy*.31);
+        // The same forward boot that touches down starts the following
+        // stride. Do not resume an arbitrary pre-jump step in midair.
+        p.gait=0;p.landTime=0;p.landingSpeed=p.vy;p.stepCooldown=.11;
+        s.emit('land',{...points(p),velocity:p.vy,surface:floor.kind,plunge:diving||p.action==='attack'&&p.plungeSwing===p.swingId});
+      }
+      // Anchor the foot cycle and material sounds to distance travelled.
+      if(wasGround&&abs(p.vx)>22&&p.action!=='dash'&&p.action!=='hurt'&&p.hp>0){
+        const dx=abs(p.x-prevX),speed=abs(p.vx),old=p.gait;
+        p.stridePx+=dx;
+        const stride=126+98*clamp((speed-110)/320,0,1);
+        p.gait=(p.gait+dx/stride)%1;
+        if((p.gait>=.5)!==(old>=.5)&&!p.stepCooldown&&p.action!=='attack'){
+          p.stepCooldown=.1;
+          s.emit('step',{...points(p),surface:floor.kind,speed,foot:p.gait<.5?0:1});
+        }
+      }
+      p.vy=0;p.coyote=.112;p.airJump=true;p.airDash=true;p.extraDashUsed=false;p.wall=0;
+      if(!(floor.ride&&floor.kind==='glass')&&p.x>floor.x+22 && p.x<floor.x+floor.w-22){
+        p.safe.x=clamp(p.x,floor.x+96,floor.x+floor.w-96);
+        p.safe.y=floor.y;p.safe.surface=floor;
+      }
+    }
+    if(p.y>837 && p.hp>0)fallBack(s);
+    if(!p.duration){
+      const name=p.ground?(abs(p.vx)>22?'run':'idle'):(p.vy<0?'jump':'fall');
+      if(p.action!==name)action(p,name);
+    }
+  }
+
+  function spawnVolley(s,e) {
+    const x=e.x+e.face*32, y=e.y-e.stats.height*.58;
+    const n=e.phase>=2?2:1;
+    for(let i=-n;i<=n;i++){
+      const speed=e.kind==='collector'?410:378;
+      shot(s,x,y,e.aim+i*.17,speed,false,e);
+    }
+    s.emit('fire',{x,y,kind:e.kind,face:e.face});
+  }
+  function parryWave(s,e,wave){
+    // The first impact and both travelling halves share one guard.
+    // A rebound already released at long range cannot be called back.
+    wave.guarded=true;
+    if(e.echo===wave)e.echo=null;
+    flair(s,'echo');
+  }
+  function strikeGround(s,e) {
+    const x=e.x+e.face*98, y=e.y-24;
+    // A later tide rebounds at the original contact, never at a new target.
+    // Both waves reference this specific echo, so returning an old wave
+    // cannot cancel the next one.
+    if(e.kind==='ferryman'&&e.phase>=2)
+      e.echo={x,y,at:s.time+(e.phase===2?.86:.76),face:e.face};
+    for(const dir of [-1,1]){
+      shot(s,x,y,dir===1?0:PI,342+e.phase*34,false,e,1,'wave');
+    }
+    s.emit('slam',{x,y:e.y,kind:e.kind,face:e.face});
+  }
+  function rushSpeed(e) {
+    return e.move==='rush' ? 885+46*e.phase : 681;
+  }
+  function planAttack(s,e,dx) {
+    const a=e.stats;
+    e.face=unit(dx,e.face);
+    if(e.boss){
+      // Different rhythms give the two guardians different tells, even at low HP.
+      const pattern=e.kind==='collector'
+        ? ['rush','volley','rush','slam']
+        : ['slam','volley','rush','slam','rush','volley'];
+      e.move=pattern[e.attackNumber%pattern.length];
+      if(e.move==='slam' && abs(dx)>a.reach+90) e.move='rush';
+      if(e.move==='rush' && abs(dx)<132) e.move='slam';
+      if(e.phase===3&&e.attackNumber%3===2)e.move=abs(dx)<168?'slam':'rush';
+    } else if(e.kind==='guard'||e.kind==='warden') e.move='slash';
+    else if(e.kind==='viper'||e.kind==='shade') e.move='lunge';
+    else if(e.kind==='ronin') e.move=abs(dx)>145?'lunge':'slash';
+    else if(e.kind==='reaper') e.move=abs(dx)<120?'slash':'chain';
+    else if(e.kind==='heavy') e.move=e.attackNumber%2?'slash':'slam';
+    else e.move='shot';
+    e.range=e.move==='slash'?min(155,a.reach):a.reach;
+    if(e.move==='rush' || e.move==='lunge'){
+      // Integrate the sine-shaped lunge so the danger line matches contact.
+      const edge=e.face>0?e.surface.x+e.surface.w-e.x:e.x-e.surface.x;
+      const travel=rushSpeed(e)*a.duration*1.37*2/(PI*1.10);
+      e.range=(e.move==='rush'?113:80)+max(0,min(travel,edge-a.r));
+    }
+    e.aim=atan2(s.p.y-76-(e.y-a.height*.58),dx);
+    e.vx=0;
+    e.attackNumber++;
+    if(!e.boss&&e.move!=='shot'){s.turnBy=e;s.turnAt=s.time}
+    const extra=e.move==='volley'?.08:e.move==='rush'?.06:0;
+    action(e,'windup',a.wind+extra-.062*(e.phase-1));
+    s.emit('windup',{...points(e),kind:e.kind,move:e.move});
+  }
+  // Feet relative to the attacker at the upper and lower extent of
+  // each running cut. Use the animated strike, not the actor's height.
+  const chargeBand={
+    collector:[-118,44],ferryman:[-126,60],ronin:[-100,65],
+    viper:[-91,65],shade:[-91,65]
+  };
+  function attackEnemy(s,e) {
+    const p=s.p, a=e.stats;
+    const rush=e.move==='rush', charge=rush||e.move==='lunge';
+    if(charge){
+      e.vx=e.face*rushSpeed(e)*sin(PI*min(1,e.progress*1.10))*1.37;
+    }
+    const slam=e.move==='slam',release=(slam||e.move==='volley')?.28:.18;
+    const launching=e.progress>=release&&!e.launched;
+    if(launching){
+      e.launched=true;
+      if(e.move==='shot') {
+        const x=e.x+e.face*29,y=e.y-a.height*.58;
+        shot(s,x,y,e.aim,(e.kind==='hunter'?407:338)*(1.055+.012*s.index),false,e);
+        s.emit('fire',{x,y,face:e.face,kind:e.kind});
+      } else if(e.move==='volley') spawnVolley(s,e);
+      else if(e.move==='slam') strikeGround(s,e);
+      else s.emit('swipe',{...points(e),kind:e.kind});
+    }
+    if(!e.hit && e.progress>=release && e.progress<=(charge?.9:.59) && e.move!=='shot' && e.move!=='volley'){
+      const gap=(p.x-e.x)*e.face;
+      const reach=charge?(rush?113:80):e.range;
+      // The ground strike lands once on the marked point. After that
+      // only the two moving waves can catch a landing or a cross-over.
+      const band=charge&&chargeBand[e.kind],dy=p.y-e.y;
+      const contact=slam
+        ? launching&&abs(gap-98)<=64&&dy> -64&&dy<72
+        : gap>=-12&&gap<=reach&&(band?dy>=band[0]&&dy<=band[1]:dy> -a.height*.88&&dy<114);
+      if(contact){
+        e.hit=true;
+        if(p.action==='parry'){
+          counter(s,e,unit(e.x-p.x,p.braceFace));
+          // A guard on the outer edge may expire before the wave
+          // arrives. A lethal counter also clears shots immediately.
+          if(slam&&e.echo)parryWave(s,e,e.echo);
+          wound(s,e,e.boss?3:2,-e.face,290,'parry');
+        } else {
+          const hp=p.hp;
+          hurt(s,unit(p.x-e.x,e.face)*(e.move==='chain'?-1:1));
+          e.connected=p.hp<hp;
+        }
+      }
+    }
+    // The Viper's blade reaches the player before the body does. Once it
+    // connects, decelerate into the stagger instead of skating through it.
+    // A dodge or a deliberate cross-over still goes through freely.
+    if(e.move==='lunge'&&e.connected&&e.action==='attack'&&p.action!=='dash'){
+      const space=(p.x-e.x)*e.face;
+      if(space>=0 && abs(p.y-e.y)<114)
+        e.vx=e.face*min(e.vx*e.face,max(0,space-50)*18);
+    }
+    if(e.progress>=1 && e.action==='attack'){
+      e.vx=0;
+      action(e,'recover',a.wait-(e.phase-1)*.10);
+      // A lunge may end inside the player's silhouette. Step back on the
+      // same deck, within normal recovery. A new hit interrupts the step.
+      if(e.move==='lunge' && abs(p.x-e.x)<77 && abs(p.y-e.y)<105){
+        e.face=unit(p.x-e.x,e.face);
+        const room=e.face>0?e.x-e.surface.x-a.r:e.surface.x+e.surface.w-a.r-e.x;
+        e.backstepPx=max(0,min(60,77-abs(p.x-e.x),room));
+        e.backstep=0;
+      }
+    }
+  }
+  // Distance to a melee patrol on the same deck that stands nearer the
+  // player than this one, when the two are close enough to overlap.
+  function crowded(s,e,d){
+    for(const o of s.enemies){
+      if(o===e||o.hp<=0||o.boss||o.surface!==e.surface||
+         o.kind==='drone'||o.kind==='hunter'||o.kind==='engineer')continue;
+      const gap=abs(o.x-e.x), od=abs(s.p.x-o.x);
+      if(gap<64&&(od<d||od===d&&o.seed<e.seed))return gap;
+    }
+    return Infinity;
+  }
+  function chase(s,e,dx,dy,dt) {
+    const a=e.stats, d=abs(dx);
+    const far=e.kind==='hunter'||e.kind==='drone'||e.kind==='engineer';
+    const targetY=abs(dy);
+    const within=e.boss?d<660:far?d<a.reach&&targetY<390:d<a.reach-5&&targetY<133;
+    if(e.sentry){
+      if(d>385&&e.hp===e.maxHp&&!e.sentry.spent){e.face=unit(dx,e.face);e.vx=0;return}
+      e.sentry=null;
+    }
+    // Melee patrols take turns: a second blade waits a beat after another
+    // patrol's tell instead of starting on the same frame.
+    let turn=e.boss||far||s.turnBy===e||!(s.turnBy?.hp>0)||s.time-(s.turnAt??-9)>=.26;
+    // Tells differ in length, so spacing the starts is not enough: a short
+    // tell begun after a long one could land on the same beat. Keep this
+    // blow at least 0.26 s behind every blade that is already winding up.
+    if(turn&&!e.boss&&!far&&e.cooldown===0&&within){
+      for(const o of s.enemies){
+        if(o===e||o.boss||o.hp<=0||o.action!=='windup'||o.move==='shot')continue;
+        if(a.wind<o.duration-o.actionTime+.26){turn=false;break}
+      }
+    }
+    if(e.cooldown===0 && within && turn){
+      // A visible service pulse replaces a shot. Each mechanic carries two
+      // cells, so there is no infinite healing loop between patrols.
+      if(e.kind==='engineer'&&(e.repairs||0)<2){
+        for(const ally of s.enemies){
+          if(ally.hp<=0||ally.hp>=ally.maxHp||!['drone','hunter','heavy'].includes(ally.kind))continue;
+          if(abs(e.x-ally.x)>410||abs(e.y-ally.y)>255)continue;
+          ally.hp=min(ally.hp+2,ally.maxHp);
+          e.repairs=(e.repairs||0)+1;e.repairAt=s.time;e.patient=ally;
+          e.face=unit(ally.x-e.x,e.face);e.vx=0;e.cooldown=1.35;
+          action(e,'idle');return;
+        }
+      }
+      planAttack(s,e,dx);
+      return;
+    }
+    e.face=unit(dx,e.face);
+    const spacing=far?330:e.boss?105:62;
+    let speed=(d>spacing?e.face:0)*a.speed;
+    if(far && d<170) speed=-e.face*a.speed;
+    if(!far && targetY>240 && !e.boss) speed=0;
+    // Two blades never stand inside each other. The patrol further from
+    // the player holds a pace behind the nearer one, and eases back if a
+    // lunge or a ledge has left them overlapping. Reach covers the gap.
+    if(!far && !e.boss){
+      // Stop at 46 units and stay stopped until 64, so a rear patrol
+      // does not stutter while the one in front shuffles.
+      const gap=crowded(s,e,d);
+      if(gap<46)e.held=true;
+      else if(gap>=64)e.held=false;
+      if(gap<30)e.parting=true;
+      else if(gap>=40)e.parting=false;
+      if(e.parting)speed=-e.face*a.speed*.55;
+      else if(e.held&&speed*e.face>0)speed=0;
+    }
+    e.vx=approach(e.vx,speed,dt*1100);
+  }
+  function enemyStep(s,e,dt) {
+    const p=s.p, a=e.stats;
+    e.flash=tick(e.flash,dt);
+    if(e.hp<=0){
+      e.echo=null;
+      advance(e,dt);
+      // Carry the impact through the collapse, including the killing blow.
+      const side=e.kind==='drone'?85:-a.r;
+      e.x=clamp(e.x+e.push*dt,e.surface.x-side,e.surface.x+e.surface.w+side);
+      e.push=approach(e.push,0,dt*1510);
+      if(e.progress>=1)e.removed=true;
+      return;
+    }
+    const dx=p.x-e.x, dy=p.y-e.y;
+    if(e.echo&&s.time>=e.echo.at){
+      const {x,y,face}=e.echo;
+      e.echo=null;
+      for(const dir of [-1,1])shot(s,x,y,dir===1?0:PI,reboundSpeed,false,e,1,'wave',true);
+      trick(s,'echo',x,y+24,face);
+    }
+    // The last swordsman seals the crossing as he comes into view. A
+    // player who already beat him from a balcony never gets locked out.
+    if(e.watch&&!e.marked&&p.x>=e.originX-660&&p.x<=e.surface.x+e.surface.w-47){
+      e.marked=true;
+      updateLocks(s);
+    }
+    if(e.boss && !e.awake) {
+      if(p.x<s.level.arenaX+35||!p.ground)return;
+      e.awake=true;s.boss=e;s.lockX=s.level.arenaX;
+      p.safe={x:e.surface.x+112,y:e.surface.y,surface:e.surface};
+      s.emit('boss',{...points(e),kind:e.kind});
+    }
+    if(!e.boss && (abs(dx)>965 || s.lockX!==null)){
+      e.vx=0;
+      if(e.action!=='idle')action(e,'idle');
+      return;
+    }
+    advance(e,dt);
+    if(e.shiftTo!=null){
+      const t=e.progress;
+      const next=e.shiftFrom+(e.shiftTo-e.shiftFrom)*t*t*(3-2*t);
+      e.vx=(next-e.x)/dt;
+      e.face=unit(e.vx,e.face);
+      e.stridePx+=abs(next-e.x);
+      e.x=next;
+      if(t===1){
+        e.vx=0;e.shiftTo=null;
+        action(e,'idle');
+      }
+      return;
+    }
+    e.cooldown=tick(e.cooldown,dt);
+    const flying=e.kind==='drone';
+    if(flying){
+      const height=e.originY+sin(s.time*2.6+e.seed)*19;
+      e.vy=(height-e.y)/dt;
+      e.y=height;
+    }
+    if(e.action==='windup'){
+      if(e.progress<.63 && e.move!=='rush' && e.move!=='lunge'&&e.move!=='chain'){
+        e.face=unit(dx,e.face);
+        // Lead a runner only during the visible aiming window. Freeze before release.
+        const lead=e.move==='shot'&&p.ground&&abs(dx)>240?clamp(p.vx*(.11+.014*s.index),-75,75):0;
+        e.aim=atan2(p.y-76-(e.y-a.height*.58),dx+lead);
+      }
+      if(e.progress>=1){
+        // A marksman never looses a bolt at a target that has left the
+        // screen during the tell. He lowers the weapon and aims afresh.
+        if(e.move==='shot'&&abs(dx)>700){
+          e.vx=0;e.cooldown=max(e.cooldown,.4);
+          action(e,'idle');
+        }else{
+          e.launched=false;e.hit=false;e.connected=false;
+          action(e,'attack',a.duration);
+        }
+      }
+    } else if(e.action==='attack') {
+      attackEnemy(s,e);
+      // A contact parry can start a phase change inside this step.
+      // The slide owns its clock now. Ordinary gait would see zero
+      // velocity, reset it to idle and leave the boss pinned in place.
+      if(e.shiftTo!=null)return;
+    }
+    else if(e.action==='recover'||e.action==='hurt'||e.action==='stunned'){
+      if(e.backstepPx && e.backstep<1){
+        const t=min(1,e.actionTime/.31), u=t*t*(3-2*t);
+        e.x-=e.face*e.backstepPx*(u-e.backstep);
+        e.backstep=u;
+      }
+      // Patrols that attack in place never reach the chase. Ease the rear
+      // one back during its own recovery so the pair reads as two figures.
+      if(!e.boss&&!flying&&e.move!=='shot'){
+        const back=e.action==='recover'&&!(e.backstepPx&&e.backstep<1)&&crowded(s,e,abs(dx))<30;
+        if(back)e.vx=approach(e.vx,-unit(dx,e.face)*a.speed*.55,dt*1100);
+        else if(e.easing)e.vx=0;
+        e.easing=back;
+      }
+      if(e.progress>=1)action(e,'idle');
+    } else if(abs(dx)<750 || e.boss) chase(s,e,dx,dy,dt);
+    else e.vx=0;
+    e.push=approach(e.push,0,dt*830);
+    const side=flying?85:-a.r;
+    const low=e.surface.x-side, high=e.surface.x+e.surface.w+side;
+    const next=e.x+(e.vx+e.push)*dt;
+    const lastX=e.x;
+    e.x=clamp(next,low,high);
+    // Decide gait after the world has constrained movement. At an edge,
+    // pressing forward cannot restart the idle animation every frame.
+    if(e.action==='run'||e.action==='idle'){
+      const moving=abs(e.vx)>8&&e.x!==lastX;
+      if(moving!==(e.action==='run'))action(e,moving?'run':'idle');
+      if(moving)e.stridePx+=abs(e.x-lastX);
+    }
+    if(next!==e.x){e.vx=0;e.push=0;if(e.action==='run')action(e,'idle')}
+  }
+  function shotsStep(s,dt) {
+    const p=s.p;
+    for(let i=s.shots.length-1;i>=0;i--){
+      const q=s.shots[i];
+      if(!q)continue;
+      q.life-=dt;
+      q.x+=q.vx*dt;q.y+=q.vy*dt;
+      if(q.kind==='arrow'){
+        // Include the first stretch from the hero out to the drawn point. Find
+        // the nearest intersection even when two silhouettes overlap.
+        const span=dt+(q.trail===0?63/1050:0);
+        q.trail=min(1,q.trail+dt*11);
+        let near=span,enemy=null;
+        // The highlighted rigging hangs in front of the patrol.
+        if(!q.fixture)for(const e of s.enemies){
+          if(e.hp<=0 || (e.boss&&!e.awake))continue;
+          const r=e.stats.r+5;
+          if(abs(e.x-q.x)>r+abs(q.vx)*span)continue;
+          const x0=(q.x-e.x-r)/(q.vx||1e-9),x1=(q.x-e.x+r)/(q.vx||1e-9);
+          const y0=(q.y-e.y-5)/(q.vy||1e-9),y1=(q.y-e.y+e.stats.height+5)/(q.vy||1e-9);
+          const entry=max(0,min(x0,x1),min(y0,y1)),leave=min(span,max(x0,x1),max(y0,y1));
+          if(entry<=leave&&span-leave<=near){near=span-leave;enemy=e}
+        }
+        for(const k of s.knots){
+          if(k.load.openAt!=null||(q.fixture&&q.fixture!==k))continue;
+          const dx=k.x-q.x,dy=k.y-q.y;
+          const back=clamp(-(dx*q.vx+dy*q.vy)/(1050*1050),0,span);
+          if(back>=span-near&&(dx+back*q.vx)**2+(dy+back*q.vy)**2<30**2){
+            releaseKnot(s,k);q.life=0;enemy=null;break;
+          }
+        }
+        if(q.life>0&&s.post&&!s.post.open&&(!q.fixture||q.fixture===s.post)){
+          const m=s.post,dx=m.x-q.x,dy=m.y-q.y;
+          const back=clamp(-(dx*q.vx+dy*q.vy)/(1050*1050),0,span);
+          if(back>=span-near&&(dx+back*q.vx)**2+(dy+back*q.vy)**2<35**2){
+            m.unsealed=s.time;m.open=true;q.life=0;enemy=null;
+            take(s,4,m.id,m.x,m.y);
+            s.emit('manifest',{x:m.x,y:m.y,face:p.face});
+          }
+        }
+        if(enemy){
+          const e=enemy;q.life=0;
+          const offX=(q.x-q.vx*(span-near)-e.x)*.55,offY=clamp(q.y-q.vy*(span-near)-e.y,-e.stats.height+8,-14);
+          e.pin={x:offX,y:offY,angle:q.a,at:s.time};
+          wound(s,e,q.damage,unit(q.vx),174,'bow');
+        }
+      }else if(q.friendly){
+        for(const e of s.enemies){
+          if(e.hp<=0 || (e.boss&&!e.awake) || abs(e.x-q.x)>e.stats.r+q.r) continue;
+          if(q.y>e.y+q.r || q.y<e.y-e.stats.height-q.r) continue;
+          q.life=0;
+          wound(s,e,q.damage,unit(q.vx),174,'parry');
+          const seal=q.source===e&&e.kind==='collector'&&q.returnOf==='bolt';
+          if(seal)flair(s,'seal');
+          if(seal&&e.hp>0&&e.shiftTo==null&&s.time-(e.sealAt??-2)>1.1){
+            e.sealAt=s.time;e.vx=0;
+            action(e,'stunned',1.14);
+            trick(s,'seal',e.x,e.y-e.stats.height*.55,e.face);
+          }
+          break;
+        }
+      } else if(abs(q.x-p.x)<30+q.r && q.y>p.y-130-q.r && q.y<p.y+q.r){
+        // Reflect every half caught by the same guard. A later contact
+        // with the already guarded wave can neither hurt nor pay twice.
+        if(p.action==='parry'&&(!q.echo?.guarded||p.deflected)){
+          if(q.kind==='wave'&&q.echo&&!q.echo.guarded)parryWave(s,q.source,q.echo);
+          counter(s,q.source,unit(-q.vx,p.braceFace));
+          const dest=q.source;
+          const angle=dest?atan2(dest.y-dest.stats.height*.56-q.y,dest.x-q.x):atan2(-q.vy,-q.vx);
+          q.friendly=true;q.vx=cos(angle)*870;q.vy=sin(angle)*870;
+          q.returnOf=q.kind;q.kind='return';q.life=1.7;q.damage=3;
+          if(dest?.boss && abs(dest.x-q.x)<135) dest.hit=true;
+        } else {
+          if(!q.echo?.guarded)hurt(s,unit(q.vx));
+          q.life=0;
+        }
+      }
+      if(q.life<=0 || q.y>775 || q.y< -300 || abs(q.x-p.x)>1420)s.shots.splice(i,1);
+    }
+  }
+  function interact(s) {
+    const p=s.p, level=s.level;
+    for(const item of level.pickups){
+      if(item.taken || abs(item.x-p.x)>53 || item.y<p.y-156 || item.y>p.y+11)continue;
+      if(item.kind==='heart' && !heal(s,item.x,item.y))continue;
+      item.taken=true;
+      if(item.kind==='coin')take(s,1,item.id,item.x,item.y);
+      else if(item.kind==='relic')s.emit('relic',{x:item.x,y:item.y,id:item.id,amount:5});
+    }
+    if(s.cleared && !s.finishDelay && p.x>=level.exit.x-24 && (level.link || (p.ground && abs(p.y-level.exit.y)<4))){
+      s.done=true;
+      s.emit('exit',{index:s.index,x:p.x,y:p.y});
+    }
+  }
+  function update(s,input,dt) {
+    if(s.done||dt<=0)return;
+    const p=s.p;
+    s.time+=dt;
+    p.jumpTime+=dt;p.landTime+=dt;p.stepCooldown=tick(p.stepCooldown,dt);
+    s.finishDelay=tick(s.finishDelay,dt);
+    // Power creeps back along the line with each sealed district. The ferry
+    // has a deliberate, frame-rate independent progression after victory.
+    if(s.restoreTime>=0){
+      s.restoreTime+=dt;
+      const u=min(1,s.restoreTime/2.6);
+      s.gridPower=.10+.90*u*u*(3-2*u);
+    }else{
+      const goal=s.cleared?1:s.index===6?.10:s.level.bossKind?
+        (s.boss?.phase===3?.50:s.boss?.phase===2?.32:.15):s.targetsLeft===1?.5:.1;
+      s.gridPower+=(goal-s.gridPower)*(1-Math.exp(-dt*2.7));
+    }
+    if(s.bossLinger){
+      s.bossLinger=tick(s.bossLinger,dt);
+      if(!s.bossLinger){s.boss=null;if(s.index!==6)s.lockX=null}
+    }
+    transitStep(s,dt);
+    if(s.index===5)for(const item of s.level.pickups){
+      if(item.carrier!=null&&!item.taken){
+        const deck=s.rides[item.carrier];
+        item.x=deck.x+item.dx;item.y=deck.y+item.dy;
+      }
+    }
+    controls(s,input,dt);
+    walk(s,input,dt);
+    // A visual somersault cannot postpone a command or change a jump arc.
+    // Keep turning in the launch direction even when steering back in the air.
+    if(p.roll<1){
+      if(p.ground)p.roll=1;
+      else {
+        if(!p.rollExit && (p.duration || p.wall || p.hook))
+          p.rollExit=(p.roll<.18?-p.roll:1-p.roll)/.049;
+        const next=p.roll+dt*(p.rollExit||1/.397);
+        p.roll=next<=0?1:min(1,next);
+      }
+    }
+    if(p.hp<=0) {
+      if(p.progress>=1){s.done=true;s.emit('death',points(p))}
+      return;
+    }
+    for(let i=s.enemies.length-1;i>=0;i--){
+      const e=s.enemies[i];
+      enemyStep(s,e,dt);
+      if(e.removed)s.enemies.splice(i,1);
+    }
+    shotsStep(s,dt);
+    if(p.hp>0)interact(s);
+    const fixture=(s.knots.length||s.post)?fixtureAhead(s):null;
+    s.nearKnot=fixture&&fixture!==s.post?fixture:null;
+    if(s.post)s.post.near=fixture===s.post;
+    s.bowMark=fixture&&(!s.enemiesFirst||!target(s))?fixture:null;
+    s.trick=trickHint(s);
+  }
+
+  // At the end of a rush the two figures can share the last metre of
+  // the arena. Keep a little room on that side without moving a collider.
+  // Ease back towards the centre before a phase change splits the pair.
+  function edgeWeight(gap){
+    const u=clamp((215-gap)/165,0,1);
+    return u*u*(3-2*u);
+  }
+  function camera(s,cam,dt){
+    const link=s.level.link;
+    if(link){
+      const u=clamp((s.p.x-link.start-1200)/3000,0,1);
+      const lift=streetOrigin[s.index];
+      s.p.frameLift=lift+(streetOrigin[s.index+1]+link.arrival-link.floor-lift)*u*u*(3-2*u);
+    }
+    if(s.arriving&&cam>=0&&s.p.x>510)s.arriving=false;
+    const edge=link?s.level.width:s.level.width-1280;
+    if(s.level.bossKind&&s.cleared&&s.p.x>=edge+920){
+      const offset=clamp((s.p.x-edge-994)/220,0,1);
+      return cam+(edge+offset*offset*(3-2*offset)*100-cam)*(1-Math.exp(-dt*7));
+    }
+    if(s.lockX==null){
+      const extra=640/s.p.frameScale-640;
+      return clamp(cam+(s.p.x-416-cam)*(1-Math.exp(-8*dt)),s.arriving?-2500:extra,edge-extra);
+    }
+    const x=s.p.x-s.lockX,enemy=s.boss;
+    let side=0;
+    if(enemy&&enemy.hp>0){
+      const other=enemy.x-s.lockX, left=min(x,other),right=max(x,other);
+      const pad=100;
+      // Competing edges cancel out. Never trim a warning at the far wall.
+      const lean=pad*(edgeWeight(1280-right)-edgeWeight(left));
+      side=clamp(lean,min(0,right-1280+pad),max(0,left-pad));
+    }
+    return cam+(s.lockX+side-cam)*(1-Math.exp(-dt*9));
+  }
+
+  function cross(old,upgrades,emit){
+    const {origin,arrival,floor}=old.level.link,p=old.p,dy=arrival-floor;
+    const s=create(old.index+1,upgrades,emit,true);
+    s.p=p;s.time=old.time;
+    p.travelOrigin=(p.travelOrigin||0)+origin;
+    p.x-=origin;p.y+=dy;p.frameLift=streetOrigin[s.index];
+    const apron=s.level.platforms.find(b=>b.x<=p.x&&b.x+b.w>p.x&&!b.thin);
+    p.surface=p.ground?apron:null;
+    p.safe={x:p.x,y:arrival,surface:apron};
+    if(p.hook){
+      const h=p.hook;
+      h.x-=origin;h.startX-=origin;h.endX-=origin;
+      h.y+=dy;h.startY+=dy;h.endY+=dy;
+    }
+    return s;
+  }
+  window.RainSim={levels,create,cross,update,camera};
+})();
