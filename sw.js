@@ -1,7 +1,7 @@
 /* Ronin of Two Shores. Bump VERSION whenever a shipped file changes.
    Never share caches between games or between live and preview scopes. */
 'use strict';
-const VERSION = '2.8.3-tulip';
+const VERSION = '2.8.4-cover';
 const ASSETS = [
   "index.html",
   "manifest.webmanifest",
