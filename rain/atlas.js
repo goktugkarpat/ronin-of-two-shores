@@ -1,7 +1,53 @@
 // Rendered only on opening the map or changing the inspected street.
 (() => {
   'use strict';
-  const stops=[[103,374],[233,260],[415,286],[542,148],[741,205],[785,365],[925,429]];
+  // Local equirectangular projection near 41°N. Coordinates in thousandths
+  // of a degree east of 28°E and north of 41°N. Shorelines simplified for scale.
+  const project=([u,v])=>[Math.round((u-955)*9),Math.round((56-v)*11.94)];
+  const pins=[[59,370,1],[112,286,1],[246,202,1],[540,71,-1],[927,158,-1],[769,263,1],[649,389,1]];
+  const names=['Eminönü','Karaköy','Kabataş','Ortaköy','Beylerbeyi','Kuzguncuk','Üsküdar'];
+  const stops=[[970.5,18.6],[976.7,21.9],[994,33],[1026.6,47.5],[1044.1,44.3],[1029.8,36.8],[1016.5,28.7]].map(project);
+  const path=pts=>'M'+pts.map(p=>p.join(' ')).join('L');
+  // Independent polylines for each playable street and each connecting
+  // passage. This keeps both crossings in their own playable time windows.
+  const legs=[
+    [[966,20],[967,19.3],[970.5,18.6],[972,17.7]],
+    [[972,17.7],[974.1,22.3]],
+    [[974.1,22.3],[976.7,21.9],[979.7,22.7],[982,24],[983,25.4],[985,26.4]],
+    [[985,26.4],[987.7,28.2],[991.2,30.4]],
+    [[991.2,30.4],[993.1,31.4],[994,33],[993.9,34.3],[995.8,36.3],[998.7,38.3],[1002,39.8]],
+    [[1002,39.8],[1004,40.5],[1005.4,40.3],[1008,41.4],[1010,41.6],[1013,43.1],[1016.5,44.2]],
+    [[1016.5,44.2],[1019,45.4],[1023,47],[1026.6,47.5],[1028.1,48.3]],
+    [[1028.1,48.3],[1040.8,42.25]],
+    [[1040.8,42.25],[1043,43.3],[1044.1,44.3],[1045.2,43.1],[1041.9,42.3],[1038.4,40.6],[1034,39.8]],
+    [[1034,39.8],[1032.4,39.3],[1031,38]],
+    [[1031,38],[1029.8,36.8],[1028.1,36.5],[1026.6,35.4],[1024.8,34.9],[1023,33.6],[1021.7,31.5]],
+    [[1021.7,31.5],[1020.1,30.7],[1018,30.3]],
+    [[1018,30.3],[1016.5,28.7],[1015.8,27.2],[1013.3,26.5],[1012.9,25.3],[1011.4,24.8]]
+  ].map(leg=>leg.map(project));
+  function itinerary(state){
+    let i=2*state.index,x=state.p.x,start=RainLevels[state.index].width;
+    let t=x/start;
+    if(x<0&&i){i--;t=1+x/6000}
+    else if(x>start&&state.level.link){i++;t=(x-start)/(state.level.link.origin-start)}
+    const points=legs[i],d=[0];
+    for(let j=1;j<points.length;j++)d.push(d[j-1]+Math.hypot(points[j][0]-points[j-1][0],points[j][1]-points[j-1][1]));
+    const dist=Math.max(0,Math.min(1,t))*d.at(-1);
+    let j=1;
+    while(d[j]<dist)j++;
+    const tip=points[j].map((z,k)=>points[j-1][k]+(z-points[j-1][k])*(dist-d[j-1])/(d[j]-d[j-1]));
+    const crossing=['Galata Bridge','Tophane','Beşiktaş','Bosphorus Bridge','Nakkaştepe','Paşalimanı'];
+    return {tip,location:i%2?crossing[(i-1)/2]:names[i/2],done:path([...legs.slice(0,i).flat(),...points.slice(0,j),tip])}
+  }
+  const land=[
+    // Galata bank and European shore
+    [[948,28],[952,26.5],[958,25.7],[962,24.8],[966,23.4],[970,22.6],[972,22],[974,21.9],[976.6,21.55],[979.5,22.1],[982.4,23.7],[983.7,25.1],[986,26.3],[988.8,28.3],[992.4,30.4],[994.35,32.1],[994.4,33.1],[994.1,34],[996.2,36.05],[999,38.1],[1003.1,39.65],[1005.7,39.8],[1008.7,41.1],[1010.4,41.3],[1013.5,42.8],[1017.1,43.95],[1021.1,46.1],[1024.8,46.95],[1026.8,47.3],[1028.5,48.3],[1031,49],[1032.7,50.8],[1034.3,53.3],[1039,55.2],[1041,60],[948,60]],
+    // Peninsula south of Golden Horn and Sarayburnu
+    [[948,25.9],[953,23.7],[958,21.6],[962,20.9],[966,20.3],[970.4,18.95],[972,18],[975,17.55],[978,16.45],[982.5,16.8],[985,17.25],[986.3,16.9],[986.5,14.1],[985.9,12.8],[983.3,9.1],[981,7.8],[975,5.1],[965,4],[948,3]],
+    // Asian shore, south from Çengelköy
+    [[1053,60],[1052,53.5],[1051,51.7],[1047.3,48.5],[1046.9,46.3],[1044,44.35],[1040,42.6],[1037.6,40.9],[1033,40.1],[1031.6,39],[1029.6,36.95],[1026.7,36.2],[1025.6,35.6],[1022.2,34.2],[1021.3,32],[1019.8,31],[1017,30.7],[1015.8,29.9],[1016,28.8],[1015.25,27.3],[1013,26.9],[1012,25.1],[1010.2,24.9],[1008.1,23.4],[1008,21.4],[1010,19],[1010.2,17],[1012,14.8],[1016,11],[1016,6],[1075,6],[1075,60]]
+  ].map(bank=>bank.map(project));
+
   const gold='#ffcd83',red='#ff5245',ice='#88ebee',milk='#fff2da',muted='#9aafbf';
   const photos=stops.map((_,i)=>{
     const name='map'+i+'.jpg';
@@ -32,7 +78,7 @@
   function chart(){
     let seed=1917;
     const rand=()=> (seed=seed*16807%2147483647)/2147483647;
-    let blocks='',lights='',wakes='',coast='M680 -40L665 44L621 73L619 99L587 129L576 189L551 215L550 242L502 267L466 351L435 369L435 394L361 423L336 472L268 490L211 575H-50V-40Z M835 -40L820 68L769 117L740 145L696 224L692 266L634 327L622 393L550 456L497 565H1050V-40Z';
+    let blocks='',lights='',wakes='',coast=land.map(p=>path(p)+'Z').join('');
     for(let y=-120;y<720;y+=32){
       for(let x=-200;x<1240;){
         const w=10+rand()*39,h=10+rand()*18;
@@ -46,7 +92,9 @@
     for(const d of ['M-40 303Q180 323 295 127T540 89L703 120','M55 510Q177 366 363 380L624 80','M110 0L296 175L509 236','M583 535L942 206L1040 48','M1000 510Q845 364 922 98L950 0','M-20 482L256 169L240 0','M710 305Q870 220 1040 384','M0 204Q204 188 402 300L458 465']){
       roads+=line(d,'#091720',11)+line(d,'#43505b',3)+line(d,'#c49259',1,'stroke-dasharray="1 9"')
     }
-    const bridge='M562 151L733 204';
+    const bridge=path(legs[1])+path(legs[7]);
+    const landmarks=[ [960,22.3,962,25.2],[965.6,20.6,967.4,23.2] ].map(b=>path([project(b.slice(0,2)),project(b.slice(2))])).join('');
+
     return `<defs>
       <clipPath id="shore"><path d="${coast}"/></clipPath>
       <clipPath id="mapbox"><path d="M0 0H1018V550H0Z"/></clipPath>
@@ -57,10 +105,15 @@
       </defs><g clip-path="url(#mapbox)"><rect width="1020" height="550" fill="url(#water)"/><g opacity=".23">${wakes}</g>
       ${[10,28,47].map(w=>line(coast,'#59bac6',w,'opacity=".08"')).join('')}
       <g clip-path="url(#shore)"><rect width="1020" height="550" fill="#0a1927"/><g transform="rotate(-23 500 270)">${blocks}<g opacity=".5">${lights}</g></g>${roads}</g>
-      ${line(coast,'#53929b',2)}${line(bridge,'#06101b',27)}${line(bridge,'#8b8080',21)}${line(bridge,'#16222c',18)}
-      ${line('M593 144l-10 33M690 174l-10 33','#d18266',5)}
+      ${line(coast,'#53929b',2)}
+      ${line(landmarks,'#8096a2',4)}${line(bridge,'#06101b',16)}${line(bridge,'#ccac8c',12)}${line(bridge,'#16222c',9)}
+      ${line('M680 95l-12 20M765 148l-12 20','#fb774f',5)}
       <rect width="1020" height="550" fill="url(#shade)"/>
-      <g transform="translate(541 345) rotate(-52)">${textAt(0,0,'THE STRAIT',16,'#93d5db','middle','letter-spacing:5px;font-family:Georgia')}</g>
+      <g transform="translate(513 229) rotate(-32)">${textAt(0,0,'BOSPHORUS',18,'#9beaf1','middle','letter-spacing:4px;font-family:Georgia')}</g>
+      <path d="M164 423L196 445H227" stroke="#aae2ee" stroke-width="1.4" fill="none"/><g transform="translate(292 450)">${textAt(0,0,'GOLDEN HORN',13,'#aae2ee','middle','letter-spacing:1.4px;font-family:Georgia')}</g>
+      <g transform="translate(442 417)"><path d="M-6 6H6L4 -9H-4ZM-8 -9H8L0 -18Z" fill="#ffcc82"/><circle cy="-5" r="2" fill="#fff5ca"/>${line('M-14 9h28M-8 13H8',ice,1.4)}${textAt(0,34,'Maiden’s Tower',15,ice,'middle')}</g>
+      ${micro(113,157,'EUROPE','#adc3c9')}${micro(874,363,'ASIA','#adc3c9')}
+      ${line('M848 500v7h107v-7',gold,2)}${micro(902,495,'1 KM',gold,'middle')}
       <g transform="translate(950 68)">${micro(0,-26,'N',gold,'middle')}<circle r="21" stroke="#b69767" fill="none"/><path d="M0-21L7 12L0 6L-7 12Z" fill="#edb674"/>${line('M-28 0H-14M14 0H28M0 14V27',gold)}</g>
       ${line('M48 46h33',red,3)}${micro(94,51,'NEW BOSPHORUS    /    01')}${titleAt(46,108,'Rain District',53)}
       </g>`;
@@ -114,24 +167,33 @@
     let s=atlasBase??=chart();
     const keep=!!ui.firstElementChild?.dataset?.atlas;
 
-    for(let i=1;i<7;i++){
-      const [x,y]=stops[i], [a,b]=stops[i-1];
-      const d='M'+a+' '+b+['','l56 0L','l50 26L','l50 -51L','L','l0 115L','l50 0L'][i]+x+' '+y;
-      s+=line(d,'#040b16',10)+(i<=cur?line(d,'#ff9632',10,'filter="url(#bloom)" opacity=".6"')+line(d,gold,4,'class="ink" pathLength="1" style="animation-delay:'+(i*.09).toFixed(2)+'s"'):line(d,'#bbd4d8',3,'stroke-dasharray="7 9"'))
-    }
+    const {tip,done,location}=itinerary(state);
+    const course=path(legs.flat());
+    s+=line(course,'#051522',9)+line(course,'#c1e6f0',3.4,'stroke-dasharray="5 7"');
+    s+=line(done,'#ff9632',9,'filter="url(#bloom)" opacity=".65"')+line(done,gold,4.5,'class="ink" pathLength="1"');
+    // Labels and the selectable street emblems sit inland on leader lines.
+    // Only the small port rings denote geographic locations.
+
     stops.forEach(([x,y],i)=>{
-      const on=i===selected,now=i===cur,c=now?milk:i<cur?gold:'#bfd4df',label=RainLevels[i].name;
-      const ly=[54,-50,54,-50,-50,54,54][i],dx=i===6?-10:0;
-      s+='<g class="pin" data-pin="'+i+'" transform="translate('+x+' '+y+')" role="button" aria-label="'+label+'">'+
-       (now?'<circle class="pulse" r="24" fill="none" stroke="'+red+'" stroke-width="2.6"/><circle class="pulse b" r="24" fill="none" stroke="#ffb07a" stroke-width="1.2"/>':'')+
-       (on?'<g class="sel"><circle r="34" fill="none" stroke="'+(now?red:gold)+'" stroke-width="2"/><circle class="spin" r="30" fill="none" stroke="'+milk+'" stroke-dasharray="1 7"/></g>':'')+
+      const [px,py,dir]=pins[i],on=i===selected,now=i===cur,c=now?milk:i<cur?gold:'#bfd4df',label=RainLevels[i].name;
+      const anchor=dir<0?'end':'start',lx=dir*39;
+      const leader='M'+px+' '+py+'L'+x+' '+y;
+      s+=line(leader,'#041323',4)+line(leader,now?'#ff6c59':c,1.5)+
+       '<circle cx="'+x+'" cy="'+y+'" r="6" fill="#071820" stroke="'+c+'" stroke-width="3"/>';
+      const letters='font-weight:700;paint-order:stroke;stroke:#061321;stroke-width:6px';
+      s+='<g class="pin" data-pin="'+i+'" transform="translate('+px+' '+py+')" role="button" aria-label="'+label+' · '+names[i]+'">'+
+       '<rect x="'+(dir>0?20:-198)+'" y="-27" width="178" height="54" rx="7" fill="#061425" opacity=".81"/>'+
+       (on?'<g class="sel"><circle r="33" fill="none" stroke="'+(now?red:gold)+'" stroke-width="2"/><circle class="spin" r="29" fill="none" stroke="'+milk+'" stroke-dasharray="1 7"/></g>':'')+
        '<circle class="rim" r="23" fill="'+(now?'#ba202d':'#081624')+'" stroke="'+c+'" stroke-width="2" style="animation-delay:'+(i*.07).toFixed(2)+'s"/>'+line(routeIcons[i],c,2,'class="ink" pathLength="1" style="animation-delay:'+(.12+i*.07).toFixed(2)+'s"')+
-       all[i].map((m,j)=>badge(m.kind,(j-(all[i].length-1)/2)*33,ly<0?56:-56,m.label)).join('')+
-       textAt(dx,ly,label,20,on?milk:c,'middle','font-weight:700;paint-order:stroke;stroke:#07121e;stroke-width:6px')+
-       (now?'<path d="M-41 -7V7L-32 0Z" fill="#ff5847"/>'+cat:'')+'</g>'
+       all[i].map((m,j)=>badge(m.kind,dir*(53+j*33),i===1||i===2?-42:42,m.label)).join('')+
+       textAt(lx,-4,label,19,on?milk:c,anchor,letters)+
+       textAt(lx,17,names[i].toLocaleUpperCase('tr-TR'),14,on?gold:ice,anchor,'letter-spacing:1.5px;font-weight:600')+
+       (now?'<g transform="translate(-38 -58)">'+cat+'</g>':'')+'</g>'
     });
+    s+='<g transform="translate('+tip.join(' ')+')" pointer-events="none"><title>YOU ARE HERE</title><circle class="pulse" r="13" fill="none" stroke="#ff6144" stroke-width="3"/><circle r="11" fill="#e5372d" stroke="#fff7cf" stroke-width="2.7"/><circle r="4" fill="#fff8db"/></g>';
+    s+='<circle cx="467" cy="509" r="7" fill="#e5372d" stroke="#fff7cf" stroke-width="2"/>'+micro(486,515,'NOW',milk)+textAt(534,515,location,20,gold,'start','font-weight:bold');
     s+=line('M48 510h38',gold,4)+micro(98,515,'TRAVELLED',milk)+line('M261 510h40',muted,3,'stroke-dasharray="6 6"')+micro(312,515,'AHEAD',muted);
-    s+='<image x="1018" y="-76" width="422" height="344" preserveAspectRatio="xMidYMid slice" href="'+photos[selected]+'"/><rect x="1018" width="422" height="268" fill="url(#shadeR)"/>'+line('M1018 0V550','#6c6457')+
+    s+='<image x="1018" y="0" width="422" height="268" preserveAspectRatio="xMidYMid slice" href="'+photos[selected]+'"/><rect x="1018" width="422" height="268" fill="url(#shadeR)"/>'+line('M1018 0V550','#6c6457')+
      micro(1054,267,'STREET  0'+(selected+1)+'   /   07')+titleAt(1051,316,l.name,41)+textAt(1054,350,l.subtitle,20,'#c9d9df')+line('M1054 370H1404','#3a4856')+
      '<circle cx="1062" cy="396" r="6" fill="'+(here?red:seen?gold:muted)+'"/>'+micro(1082,402,here?'YOU ARE HERE':seen?'CLEARED':'UP AHEAD',here?'#ff7965':seen?gold:muted);
     const goal=state.cleared?'Next  /  Street exit':state.targetsLeft?'Seals left  /  '+state.targetsLeft:'Next  /  Boss arena';
@@ -180,8 +242,8 @@
       if(!keep)svg.classList.add('intro');
       const ring=svg.querySelector('.sel');
       if(ring&&was>=0&&was!==selected){
-        ring.style.setProperty('--gx',(stops[was][0]-stops[selected][0])+'px');
-        ring.style.setProperty('--gy',(stops[was][1]-stops[selected][1])+'px');
+        ring.style.setProperty('--gx',(pins[was][0]-pins[selected][0])+'px');
+        ring.style.setProperty('--gy',(pins[was][1]-pins[selected][1])+'px');
       }
       svg.dataset.atlas='1';opened=svg.parentNode;
     }

@@ -7,7 +7,7 @@
     return gain*(e.kind==='viper'||e.kind==='collector' ? .76 : .86);
   }
   const images={};
-  const ready=Promise.all(['strait','quarter','station','glass','harbor','facades','railcar','houses','cover'].map(name=>{
+  const ready=Promise.all(['strait','quarter','station','glass','harbor','facades','railcar','houses','cover',"shore0","shore1","shore2","shore3","shore4","shore5","shore6"].map(name=>{
     const image=images[name]=new Image();
     image.src=window.RainTextures?.[name+'.webp']||'rain/art/'+name+'.webp';
     return image.decode();
@@ -4243,13 +4243,6 @@
     if(zone===2)switchyard(cam,t,dx,gridPower(s));
     if(zone===3)tollhouse(cam,t,dx);
     if(zone===4)garden(cam,t);
-    if(zone===5||zone===6){
-      shaft(1412+dx,180,Math.PI-.98+.27*Math.cos(.34*t),830,77,'#9fd2fb',.37);
-      // These warning lamps sit on the painted crane jibs and clock tower.
-      glow(bg,dx+282,141,22,'#ff503d',.16+.69*Math.max(0,Math.cos(t*2))**8);
-      glow(bg,dx+1412,180,15,'#ff6958',.29+.63*Math.max(0,Math.sin(t*2))**6);
-      glow(bg,dx+1523,149,24,'#ff4631',.21+.62*Math.max(0,Math.sin(t*2+.7))**8);
-    }
   }
   // Keep the station dial in the gap between the two rail anchors. Its gold
   // rim should never merge with the gold handle when boarding either end.
@@ -4258,7 +4251,7 @@
     const turn=Math.max(0,Math.min(1,cam/Math.max(1,(s.level.link?.start??s.level.width)-1280)));
     // Frame the first grapple between the lit greeting and the beacon.
     if(s.index===0)return .16+turn*.84;
-    if(s.index===2&&s.rails?.length)return turn*.31;
+
     return s.index===3?1-turn:turn;
   }
   // Landmarks are measured on the source panoramas, not in level units.
@@ -4455,12 +4448,10 @@
       if(cam<-2980)return 0;
       s=nextView(s);
     }
-    const name=skies[s.index],image=images[name];
-    if(!image?.height)return 0;
-    const k=720/image.height,dx=-(image.width*k-1280)*skylineTravel(s,cam);
-    let amount=0;
-    for(const m of mosques[name])amount=Math.max(amount,sightline(s,cam,dx,k,m));
-    return amount;
+    const mark=[null,.375,null,.28,.55,null,.11][s.index];
+    if(!mark)return 0;
+    const x=mark*1640-360*skylineTravel(s,cam);
+    return ease(Math.max(0,Math.min(1,(640-Math.abs(x-640))/410)));
   }
   // A narrow opening in the rain clouds behind the old neighbourhoods.
   // Geometry is in the same source pixels as the panorama. Cut the light out
@@ -4872,53 +4863,68 @@
     }
     bg.globalAlpha=1;
   }
+  // One painted shore per viewpoint. Heights specified at the actual
+  // waterline of each plate. The landmarks drift faster on the near bank.
+  const horizon=[.72,.662,.65,.66,.708,.673,.599];
+  const sights=[null,null,['maiden',1170,82],['ortakoy',660,183],null,null,['maiden',1260,178]];
+
+  function sight(kind,h){
+    return cutout('island-'+kind+h,Math.ceil(h*1.55),h+6,(c)=>{
+      ShoreArt.draw(c,kind,Math.ceil(h*1.55)/2,h+3,h);
+    },2);
+  }
+  function shoreView(s,cam,t){
+    const i=s.index,img=images['shore'+i],travel=skylineTravel(s,cam);
+    const dx=-360*travel,y=i===0?480:i===6?388:410,H=i===0?720:810,top=y-horizon[i]*H;
+    bg.drawImage(img,dx,top,1640,H);
+    if(top+H<720)bg.drawImage(img,0,img.height*.8,img.width,img.height*.2,dx,top+H-1,1640,721-top-H);
+    // Keep the water's lighting attached to the moving shore.
+    const power=gridPower(s);
+    bg.save();
+    if(wetLight){
+      bg.globalAlpha=.45;
+      for(let j=0;j<24;j++){
+        const q=j*j*.41,span=1+j*.82;
+        bg.drawImage(img,0,(y+q-top)*img.height/H,img.width,span*img.height/H,
+          dx+Math.sin(t*(1.3+j*.037)+j*2.1)*(.6+j*.12),y+q,1640,span);
+      }
+    }
+    bg.fillStyle='#041632';bg.globalAlpha=.29-.12*power;bg.fillRect(0,0,1280,720);bg.restore();
+    if(i===1){
+      bg.save();bg.translate(dx+395*1640/1254,182);bg.scale(1.33,1.1);
+      bg.drawImage(mahyaArt('strait'),-10,-10,171,59);bg.restore();
+    }
+    if(i===0||i===5)gulls(t,cam,i);
+    if(i!==2&&i!==4)courier(t,dx);
+    wheel(i,t,dx);
+    const marks=sights[i];
+    if(marks){
+      const [kind,start,h]=marks,art=sight(kind,h),x=start-490*travel,w=Math.ceil(h*1.55);
+      const base=y+(i===6?69:i===2?28:31);
+      bg.save();bg.translate(x-w/2,base);
+      bg.drawImage(art,0,-h-3,w,h+6);
+      bg.scale(1,-.34);bg.globalAlpha=.27;
+      bg.drawImage(art,Math.sin(t*2)*1.6,-h-3,w,h+6);bg.restore();
+      if(kind==='maiden')glow(bg,x,base-h*.78,23,'#ffab49',.56+.25*Math.sin(t*2.4));
+    }
+    ferry(wrap(620+24*t-cam*.055,1680)-195,y+100,t,.81,1,0);
+    ferry(1470-wrap(196+16*t+cam*.033,1740),y+61,t+3,.49,-1,1);
+    return dx;
+  }
   function panorama(s,cam,t){
-    const image=images[skies[s.index]],w=720*image.width/image.height;
-    const dx=-(w-1280)*skylineTravel(s,cam);
-    bg.drawImage(image,dx,0,w,721);
-    backlight(skies[s.index],dx,t,gridPower(s));
-    if(wetLight)waterlight(skies[s.index],dx,t,gridPower(s));
-    current(s,dx,t);
-    mahya(skies[s.index],dx,w/image.width,t,gridPower(s));
-    // The station and winter garden are roofed. A distant helicopter
-    // crossing the near glass and iron arches would read as indoors.
-    if(window.Nocturne?.active&&(s.index<2||s.index>4))courier(t,dx);
-    if(s.index===2||s.index===3||s.index>=5)districtClock(s,dx);
-    const road=bridges[skies[s.index]];
-    if(road){
-      const k=w/image.width;
-      traffic(road,t,dx,k);
-      if(s.index===0)straitBeacon(dx,t);
-      if(s.index===6){gridSurge(s,t,dx);ferryGate(s,cam,t)}
-      shipping(s,t,cam,dx,k);
-      if(s.index===0||s.index===5)gulls(t,cam,s.index);
-      wheel(s.index,t,dx);
+    const dx=shoreView(s,cam,t);
+    if(s.index===6)ferryGate(s,cam,t);
+    if(s.index===2||s.index===3){
+      // Suspension chains keep the customs clock anchored above the quay.
+      const x=dx+953.3*720/images.station.height;
+      bg.fillStyle='#16172b';bg.fillRect(x-5,0,10,226);bg.fillStyle='#966845';bg.fillRect(x-3,0,2,212);
+      districtClock(s,dx);
     }
-    bg.globalAlpha=1-.42*gridPower(s);
-    // The piers and the ferry gate share one painted plate. Cool the
-    // working docks and let the plum sky emerge behind the final crossing.
-    bg.fillStyle=s.index===0?'#09173029':s.index===5?'#03182964':s.index===6?'#1e112d5e':'#06152c63';
-    bg.fillRect(0,0,1280,720);bg.globalAlpha=1;
-    if(s.index===0){
-      shaft(dx+w*.272,181,Math.PI+.72+.25*Math.sin(.21*t),420,56,'#ffbd71',.53);
-      shaft(dx+w*.789,315,Math.PI-.9+.27*Math.sin(.27*t),515,62,'#87cfff',.45);
-    }else if(wetLight&&s.index>=2&&s.index<=4){
-      vaultedHall(s.index,t,dx,gridPower(s));
-    }else if(s.index===6){
-      shaft(240+dx*.19,-105,-.79+.13*Math.sin(.37*t),810,114,'#adbfff',.29);
-      shaft(1126,-106,.79+.13*Math.sin(.23*t),760,121,'#e69e79',.25);
-    }else{
-      shaft(330+dx*.38,-30,-.49+.13*Math.sin(.37*t),740,117,'#a0dfff',.34);
-      shaft(1150+dx*.52,-22,.45+.14*Math.cos(.31*t),660,94,'#ffd58f',.31);
-    }
-    // The plum wash over the ferry gate already lifts the far shore, so
-    // its mist stays thin. Under the station roofs only a low breath of
-    // steam drifts along the tracks.
+    if(wetLight&&s.index>=2&&s.index<=4)vaultedHall(s.index,t,dx,gridPower(s));
     if(s.index===5)mist(cam,t);
     else if(s.index===6)mist(cam,t,.3);
     else if(s.index===2||s.index===3)mist(cam,t,.42,1);
     details(s,cam,t,dx);
-    strays(s,t,dx);
     if(s.index===6)farewell(s,cam,t);
     if(s.index>=2)return;
     mist(cam,t);
@@ -5223,8 +5229,8 @@
     if(wetLight){
       const incoming=s.level.link&&x>=s.level.link.origin-2400;
       const scenery=incoming?nextView(s):s;
-      const sky=images[skies[scenery.index]];
-      const k=720/sky.height;
+      const sky=images["shore"+scenery.index];
+      const k=1640/sky.width;
       const dx=(k*sky.width-1280)*skylineTravel(scenery,incoming?cam-s.level.link.origin:cam);
       bg.save();bg.globalCompositeOperation='lighter';
       for(let i=0;i<6;i++){
@@ -5686,6 +5692,7 @@
   let left0=0;
   function arcade(left,t,floor,route){
     if(left>1280||left+6000<0)return;
+    if(route===0||route===3){RainPassage.crossing(bg,left,t,floor,route);return}
     const tt=stillAir?4.1:t;left0=left;
     bg.save();bg.translate(left,floor-650);
     // Only the central 1400 units are enclosed. The rest frames the live skyline.
@@ -5755,6 +5762,12 @@
     if(!incoming&&local>-3698&&local<-3582){
       bg.fillStyle='#101728';bg.fillRect(0,0,1280,720);
     }else panorama(vista,beyond?local:cam,t);
+    // On the crossing look south, away from the bridge itself.
+    if(((s.index===3&&!incoming&&s.cleared)||(s.index===4&&incoming))&&local>-7300&&local<0){
+      const fade=ease(Math.min((local+7300)/1300,-local/1050));
+      bg.save();bg.globalAlpha=fade;bg.drawImage(images.shore5,-(local+7300)*.04,0,1580,720);
+      bg.globalAlpha=.34*fade;bg.fillStyle='#06172e';bg.fillRect(0,0,1280,720);bg.restore();
+    }
     if(incoming)arcade(-6000-local,t,s.level.platforms[0].y+shift,s.index-1);
     else if(link)arcade(-6000-local,t,link.floor+shift,s.index);
     bg.save();bg.translate(640,0);bg.scale(z,z);bg.translate(-cam-640,shift);

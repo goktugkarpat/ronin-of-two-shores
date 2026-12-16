@@ -1,7 +1,7 @@
 /* Ronin of Two Shores. Bump VERSION whenever a shipped file changes.
    Never share caches between games or between live and preview scopes. */
 'use strict';
-const VERSION = '2.8.4-cover';
+const VERSION = '2.9.0-strait';
 const ASSETS = [
   "index.html",
   "manifest.webmanifest",
@@ -33,6 +33,14 @@ const ASSETS = [
   "rain/audio.js",
   "rain/score.js",
   "rain/nocturne.js",
+  "rain/art/shore0.webp",
+  "rain/art/shore1.webp",
+  "rain/art/shore2.webp",
+  "rain/art/shore3.webp",
+  "rain/art/shore4.webp",
+  "rain/art/shore5.webp",
+  "rain/art/shore6.webp",
+  "rain/landmarks.js",
   "rain/city.js",
   "rain/controls.js",
   "rain/foes.js",
