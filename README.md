@@ -62,3 +62,8 @@ Each street has its own techno theme, from the syncopated drums of Lantern Marke
 Run `node tests/workshop.cjs` for upgrade effects and `node tests/check.cjs` for the routes and combat checks. Run `node tests/motion.cjs` to check 29 articulation points, foot contact, running turns and overhead strikes across seven refresh rates, including on moving decks. Run `node tests/encore.cjs` for directional attacks, a melee-only run through the Switchyard, rail transfers, cargo, the bridge, boss framing and parry feedback.
 
 To make a self-contained offline copy run `node build.cjs`. The game uses local Three.js r170 under the [MIT license](THREE-LICENSE.txt) and an original Web Audio score.
+
+## Credits
+
+Made by Göktuğ Karpat (@goktugkarpat) together with the AI assistants **Claude Code** (Anthropic) and **Codex** (OpenAI).
+On GitHub both assistants appear as commit co-authors: [Claude](https://github.com/claude) and [Codex](https://github.com/codex).
