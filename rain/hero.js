@@ -78,7 +78,7 @@
     // The loaded boot pivots around the same deck point. Foreshorten the
     // instep as it turns towards camera. The knee follows the plane swept by
     // the thigh, rather than snapping when the side profile swaps.
-    const front=ground?turn:0, side=1-.985*front;
+    const front=turn, side=1-.985*front;
     if(front){
       foot.x=mix(sole.x,foot.x,side);
       foot.ball.x=mix(sole.x,foot.ball.x,side);
@@ -138,7 +138,9 @@
     segment(ctx,hip,knee,42);
     if(hemScale<1)ctx.scale(1,hemScale);
     ctx.drawImage(cloth,263,123,273,396,-20.7,-7,40.6,62);
-    if(near){
+    if(near||front>.12){
+      ctx.save();
+      if(!near)ctx.globalAlpha*=smooth((front-.12)/.72);
       ctx.save();ctx.globalAlpha*=.75;tide(ctx);ctx.restore();
       // Indigo pleats are silk on the outer edge and matte on the inside.
       shape(ctx,'M-9 1 L-15 46 -10 48 -5 6Z M1 12 L-3 50 1 51Z','#3e4d749e');
@@ -147,17 +149,20 @@
       shape(ctx,'M-16 44 Q-5 51 7 46 M-15 42 Q-11 45 -7 45',null,'#c88245b3',.85);
       shape(ctx,'M-12 46 L-9 44 -7 48 -6 45 -3 49 M6 46 L8 43 L11 43',null,'#f7c573c4',.77);
       shape(ctx,'M11 31 Q13 28 17 30 M6 34 Q8 38 11 39',null,'#839fcdd9',.77);
-    }else{
+      ctx.restore();
+    }
+    if(!near&&front<.84){
+      ctx.save();ctx.globalAlpha*=1-smooth((front-.12)/.72);
       shape(ctx,'M-8 0 L7 0 L17 30 10 45 Q7 53 -18 46Z','#03091c62');
-      shape(ctx,'M-16 44 Q-8 49 5 47 M12 30 L16 29',null,'#b6936ea0',.9);
+      shape(ctx,'M-16 44 Q-8 49 5 47 M12 30 L16 29',null,'#b6936ea0',.9);ctx.restore();
     }
     ctx.restore();
     return {hip,knee,ankle:foot,ball:foot.ball,toe:foot.toe,hemScale};
   }
   // Lacquered saya. The mouth, the guard, and the two hands share an anchor.
-  function sheath(ctx,m,turn=0) {
+  function sheath(ctx,m,turn=0,coil=0) {
     ctx.save();ctx.translate(m.x,m.y);ctx.rotate(m.a);
-    if(turn>0)ctx.scale(1-.66*turn-.246*smooth((turn-.67)/.32),1);
+    if(turn>0)ctx.scale(m.profile||(1-.66*turn-.246*smooth((turn-.67)/.32)),1);
     shape(ctx,'M.8 -3.6 Q-45 -4 -90 3 L-91 9 Q-46 2 1 3.5Z','#141529','#040712',1.25);
     shape(ctx,'M-2 -2.1 Q-43 -3.8 -88 4 M-75 4 L-82 5',null,'#5d607e',1.05);
     shape(ctx,'M-36 -1.7 Q-57 -1.3 -81 2.1 M-23 -2.6 L-6 -2.1',null,'#8fbee5cb',.75);
@@ -171,7 +176,22 @@
     shape(ctx,'M-51 -1L-50 4M-48 -1L-47 4M-13 -3L-13 3M-8 -3L-8 3',null,'#99222a',1.58);
     shape(ctx,'M-3 -4.4 L.9 -4.1 L1 4 L-3 4.4Z','#996037','#180e19',1.2);
     conduit(ctx);
+    if(coil>.005){
+      ctx.save();ctx.globalAlpha*=coil;
+      shape(ctx,'M-79 3Q-41 -1 -9 -.2 L-12 .7Q-57 2 -79 3Z','#fff6cc');
+      shape(ctx,'M-12 0L-2 -2 0 -10 2 -2 13 0 2 2 0 10 -2 2Z','#48ffff74');
+      shape(ctx,'M-7 0L-1.2 -1 0 -7 1 -1 8 0 1 1 0 7 -1.2 1Z','#ecffff');
+      ctx.restore();
+    }
     line(ctx,-.4,-3.4,-.4,3.3,'#ffd887',1.3);
+    if(m.profile&&m.profile<.86){
+      ctx.scale(1/m.profile,1);
+      // The round throat end and lashing show as the saya points away.
+      const rim=smooth((.86-m.profile)/.55);
+      dot(ctx,-.9,0,4.4*rim,'#361d24');dot(ctx,-.9,0,3.7*rim,'#d39a52');
+      dot(ctx,-.9,0,2.6*rim,'#0c1a2d');
+      dot(ctx,-1.81,-1.6,1.18*rim,'#ffe1a0');
+    }
     ctx.restore();
   }
   // Keep each part of the chest piece on its own bony attachment. The
@@ -404,6 +424,10 @@
       layer(.13,.85,.37,-.14,'#701332');
       layer(.6,1,.16,0,'#270d23');
       layer(.84,.98,-.05,.02,'#5f1733');
+      // A cold edge to the undersilk, separated from the gold face of the cloak.
+      layer(.82,.91,-.01,.034,'#140f28');
+      layer(.845,.9,.013,.012,wet?'#488698':'#5f5272');
+      layer(.93,1,-.046,-.061,'#de4545');
       ctx.restore();return;
     }
     layer(.0,.28,0,.21,'#6c0a27');
@@ -650,6 +674,14 @@
     if(body)shoulderPlate(ctx,body,shoulder,elbow);
     if(!upperOnly)forearm(ctx,limb);
   }
+  // A lacquer splint bound with red silk, opposite the powered arm.
+  // Paint once at sprite resolution so turns do not alias the cord.
+  const wristLace=embroidery(-8,3,16,19,c=>{
+    shape(c,'M-6 7L-2 9 3 7 5 11 4 16 0 18 -5 16Z','#19132a',ink,.86);
+    shape(c,'M-5 8L1 11 5 8 5 10 -3 15 4 15 4 17 -5 16 -5 14 0 12 -5 10Z','#ae1832');
+    shape(c,'M-4 8L1 11 4 9 M-4 15L1 12M-3 17L1 18 4 17',null,'#ff8352',.91);
+    shape(c,'M1 10L3 12 1 14 -1 12Z','#ffe3a5','#603327',.51);
+  });
   function forearm(ctx,{elbow,wrist,palm,cyber}) {
     segment(ctx,elbow,wrist,21.25);
     ctx.drawImage(cloth,1090,109,156,290,-7.3,-4,14.4,27.41);
@@ -657,7 +689,7 @@
     shape(ctx,'M-4 8 L0 10 3 6 M-4 18 Q0 19 5 16 M-4 20 Q1 21 5 18',null,'#e8b477',.95);
     lacquer(ctx);
     shape(ctx,'M4 5 L4 10 M4 13 L5 18',null,'#7cb9e4d2',.78);
-    if(cyber)gauntlet(ctx);
+    if(cyber)gauntlet(ctx);else wristLace(ctx);
     ctx.restore();
     segment(ctx,wrist,palm,6.17);
     shape(ctx,'M-5 -2 Q-2 .1 5 -2 L4 5 -4 6Z','#392538','#10142a',.93);
@@ -682,6 +714,29 @@
     if(cyber){knuckles(ctx);ctx.restore();return}
     ctx.drawImage(cloth,1127,428,124,99,-7.25,-5.5,14.5,11.5);
     shape(ctx,'M-5 -2 Q-4 -3 -1 -3 L3 -4 M-3 0 L-2 2 M1 -1 L2 2',null,'#ffdaaa83',.71);
+    ctx.restore();
+  }
+  // Spread the fingers over the rising knee. The palm remains the same
+  // size, with the fingers gradually curling as the shoulder falls back.
+  function flyingHand(ctx,hand,roll,reach){
+    if(reach>.031){
+      ctx.save();ctx.translate(hand.x,hand.y);ctx.rotate(roll);
+      ctx.translate(2,0);ctx.scale(reach,1);
+      shape(ctx,'M-2 -4L3 -4 7 -8 9 -8 7 -4 15 -3 16 -2 15 -.5 12 0 14 1 14 3 11 3 12 4 11 5 8 5 4 4 -1 4Z','#a75b42',ink,1.24);
+      shape(ctx,'M4 -3L13 -2 M7 1L12 2 M5 3L9 4 M5 -5L7 -7',null,'#ffca8a',1.23);
+      ctx.restore();
+    }
+    fist(ctx,hand,roll);
+  }
+  // A counterbalancing hand has a different outline from a sword fist.
+  // The thumb stays above the knuckle guard as the fingers unfurl.
+  function balanceHand(ctx,hand,roll,spread){
+    ctx.save();ctx.translate(hand.x,hand.y);ctx.rotate(roll);
+    ctx.scale(1,.65+.35*spread);
+    shape(ctx,'M-7 -3 Q-1 -7 4 -5 L9 -4 L14 -2 L15 -.4 L11 0 L15 2 L14 3.6 L9 3 L11 6 L8 6 L3 4 L-1 5 L-7 3Z','#a75c41',ink,1.7);
+    shape(ctx,'M-6 -3L2 -5L5 -1L2 4L-6 3Z','#24374c','#100f21',.8);
+    shape(ctx,'M-3 -3Q3 -4 7 -9 L9 -8 Q7 -4 3 -2Z','#e49d62',ink,1);
+    shape(ctx,'M6 -3L13 -1M6 .5L13 2M4 3L8 5M-5 0L-1 -2L1 0',null,'#ffd19a',1);
     ctx.restore();
   }
   function katana(ctx,blade,parry,wet,coat,arc,answer) {
@@ -788,7 +843,7 @@
     const start=state.volley;
     const repeat=p.energy>=21&&(p.lastBow||p.inputBow>0)&&!p.lastAttack;
     const hold=mix(previous?.hold||0,repeat?1:0,1-Math.exp(-40*state.dt));
-    const lift=smooth(u/.213), draw=smooth((u-.014)/.243);
+    const lift=smooth(u/.259), draw=smooth((u-.014)/.243);
     const age=max(0,u-.30);
     const snap=sin(PI*smooth(age/.182)), recoil=smooth(age/.143);
     const fall=smooth((u-.541)/.394), rest=smooth((u-.535)/.446);
@@ -796,7 +851,9 @@
       fall*(mix(.47,.141+.45*aim,hold)-aim);
     const c=cos(pitch),s=sin(pitch);
     const reach=47+3.6*snap-5.5*fall;
-    const from=state.from;
+    // The torso's interruption blend can finish before the lifted hand.
+    // Retain its incoming palm for the last centimetres of the draw.
+    const from=state.bowOrigin||state.from;
     const fx=mix(start?.fx??from?.fx??24,reach*c-4*s,lift)-fall*(13-5*hold);
     const fy=mix(start?.fy??from?.fy??-80,-114+reach*s+4*c,lift)+fall*(9-4*hold);
     const tail=-15-38*draw;
@@ -1233,6 +1290,20 @@
     for(let i=samples;i>=0;i--)ctx.lineTo(tipX[i]-inner*offsetX[i],tipY[i]-inner*offsetY[i]);
     ctx.closePath();ctx.fillStyle=color;ctx.globalAlpha=opacity;ctx.fill();
   }
+  // The broken nib rides the measured edge. Short tapered sections leave
+  // windows through the wake for the guard, target and collision sparks.
+  function nib(ctx,start,end,bias,width,color,alpha){
+    ctx.beginPath();
+    for(let i=start;i<=end;i++){
+      const v=(i-start)/(end-start),k=bias+v*.33;
+      ctx.lineTo(tipX[i]-k*offsetX[i],tipY[i]-k*offsetY[i]);
+    }
+    for(let i=end;i>=start;i--){
+      const v=(i-start)/(end-start),k=bias+v*.33+4*width*v*(1-v);
+      ctx.lineTo(tipX[i]-k*offsetX[i],tipY[i]-k*offsetY[i]);
+    }
+    ctx.closePath();ctx.fillStyle=color;ctx.globalAlpha=alpha;ctx.fill();
+  }
   // Trace the blade point in character space. Sampling the actual gesture means the
   // edge and its wake meet at 60 Hz, 200 Hz, and even inside a brief hit-stop.
   function sweep(ctx,track,u,blade,hit,metal,plunge,p) {
@@ -1302,6 +1373,22 @@
       ribbon(ctx,metal?'#278cf9':'#b70822',alpha*impact*.91,.61,1.05);
       ribbon(ctx,metal?'#58f2ff':'#ff4a35',alpha*impact*.79,1.23,1.39);
       ribbon(ctx,metal?'#d4feff':'#ea2033',alpha*impact*.72,-.40,-.31);
+    }
+    if(!calm()&&motion>.28){
+      const blue=metal||straight;
+      const edge=blue?'#83faff':'#ffca77', brush=alpha*smooth((motion-.28)/.43);
+      // The returning point leaves a paired turquoise flourish. A heavy
+      // overhand stroke sheds a broader curl; a light cut barely feathers.
+      if(heavy||straight||passing||impact>.01){
+        const energy=brush*(heavy||straight||passing?.82:impact*.77);
+        nib(ctx,3,14,1.52,heavy?.31:.23,blue?'#0e1831':'#3b0b23',energy);
+        nib(ctx,4,12,1.6,heavy?.19:.16,edge,energy);
+        nib(ctx,14,20,1.56,.31,edge,energy*.87);
+      }
+      if(straight||passing){
+        nib(ctx,5,17,-1.37,.33,'#45eeff',brush*.87);
+        nib(ctx,2,8,-.84,.29,'#ddfdff',brush);
+      }
     }
     // A short star rides the point while the stroke is at full speed.
     const spark=alpha*smooth((motion-.55)/.4);
@@ -1391,10 +1478,22 @@
     const tuckStart=a==='jump'&&p.secondJump&&!s.second;
     s.second=p.secondJump;
     if(a!==s.action||a==='attack'&&p.swingId!==s.lastSwing||tuckStart) {
+      // Do not exchange the thighs in the first two frames of a dash.
+      // Whichever boot is already ahead carries the reach to the end.
+      if(a==='dash')s.backFootFirst=p.ground&&s.last&&s.last.lead.x<s.last.back.x;
       s.from=s.last;
+      // An airborne stride can begin on either support leg. Split off
+      // the launch soles before the fast trunk blend. Otherwise the two
+      // boots scissor through each other over only two video frames.
+      if(a==='jump'&&s.ground&&s.last&&!p.secondJump&&!s.turn){
+        const {lead,back}=s.last;
+        s.launchFeet=lead.x>=back.x?{lead,back}:{lead:back,back:lead};
+      }else s.launchFeet=null;
+      s.bowOrigin=a==='bow'&&s.last?{fx:s.last.fx,fy:s.last.fy}:null;
       s.returnHand=s.last&&(a==='run'||a==='idle'||a==='jump'||a==='fall')&&
-        (s.action==='dash'||s.action==='bow'||s.action==='grapple'||s.action==='hurt')?
-        {x:s.last.fx*(s.visibleFace||p.face),y:s.last.fy}:null;
+        (s.action==='dash'||s.action==='bow'||s.action==='grapple'||s.action==='hurt'||
+          s.ground!==p.ground||a==='idle'&&s.action==='run'||a==='run'&&s.action==='idle')?
+        {x:s.last.fx*(s.visibleFace||p.face),y:s.last.fy,from:s.last.elbow}:null;
       const cutting=a==='attack'||a==='parry';
       const swivel=cutting&&s.visibleFace&&p.face!==s.visibleFace&&p.progress<.195;
       const remaining=s.turn>0&&s.turn<1?(swivel?max(s.turn,1-s.turn):min(s.turn,1-s.turn)):swivel?1:0;
@@ -1412,7 +1511,11 @@
         const prev=s.from;
         const gap=hypot(prev.fx-prev.x-5,prev.fy-prev.y+3);
         if(gap>7.5){
-          s.foldIn={x:prev.fx*(s.visibleFace||1),y:prev.fy,span:.073+.065*clamp(gap/53)};
+          // In the air the hand may be a full arm's length above
+          // the hip. Give that longer path a little more travel time.
+          const airborne=!p.ground&&a==='attack';
+          s.foldIn={x:prev.fx*(s.visibleFace||1),y:prev.fy,
+            span:airborne?.234:.073+.065*clamp(gap/53),airborne};
         }
       }
       // Whichever boot finished the run in front becomes the leading boot
@@ -1430,6 +1533,7 @@
       s.action=a;s.lastSwing=p.swingId;
     }
     if(p.face!==s.face){
+      if(!s.turn||s.turn<.05)s.arcPolarity=p.face;
       s.face=p.face;
       const prior=s.visibleFace||-p.face;
       const pivot=(a==='run'||a==='idle')&&p.ground||a==='jump'||a==='fall';
@@ -1588,8 +1692,9 @@
     return {x:p.x+face*reach.gx,y:p.y+reach.gy};
   }
   const blendKeys=['x','y','lean','head','turn','gx','gy','angle','fx','fy','hands','hipRoll','sash','billow','run','flex','twist','slope','torque','peel','advance'];
-  function blendBody(b,from,ratio){
+  function blendBody(b,from,ratio,launch){
     for(const k of blendKeys)b[k]=mix(b[k],from[k],ratio);
+    if(launch)return;
     applyFoot(b.back,from.back,ratio);
     applyFoot(b.lead,from.lead,ratio);
   }
@@ -1804,6 +1909,69 @@
   }
   // The sim owns time. Pressure, release and the overswing on a miss
   // are continuous changes of pose, independent of the display frequency.
+  // Stance on a moving board. The deck, rather than p.vx, supplies wind
+  // and vertical load. Keep both ankles pinned in deck space; only the
+  // initial step to a wider stance can lift a heel.
+  function balance(p,s,b,t){
+    const deck=p.ground&&p.machineMounted?p.surface:null;
+    const kind=deck?.machineKind;
+    let q=s.mount;
+    if(!kind&&!q)return;
+    if(kind&&kind!==q?.kind)q=s.mount={kind,amount:0,tilt:0,drop:0,rush:0,surge:0,air:0};
+    if(!kind&&p.action!=='idle'){s.mount=null;return}
+    const dt=s.dt;
+    const fast=1-Math.exp(-21*dt),slow=1-Math.exp(-10*dt);
+    q.amount=mix(q.amount,kind?1:0,kind?fast:slow);
+    if(!kind&&q.amount<.003){s.mount=null;return}
+    const velocity=max(-1,min(1,(deck?.vx||0)/680));
+    q.rush=mix(q.rush,velocity,fast);
+    q.drop=mix(q.drop,max(-1,min(1,(deck?.vy||0)/385)),fast);
+    q.tilt=mix(q.tilt,deck?.pitch||0,fast);
+    q.surge=mix(q.surge,deck?.pulse||0,fast);
+    q.air=mix(q.air,abs(q.rush),slow);
+    const w=q.amount,bank=q.tilt,load=q.drop,air=q.rush,pulse=q.surge;
+    const kite=q.kind==='kite',boat=q.kind==='skiff',wheel=q.kind==='rail';
+    const pendulum=q.kind==='swing',lift=q.kind==='hoist';
+    const lens=q.kind==='prism',bell=q.kind==='reflect';
+    // Lean into rail brakes, drive the swing with the hips, and absorb the
+    // water with a deeper stance than on a winch carriage.
+    const bob=sin(t*(boat?5.4:kite?5:wheel?13:2.4));
+    const response=pendulum?-bank:wheel?load:bank;
+    const lean=pendulum?.19*air-.22*bank:kite?.104+.106*load:
+      wheel?.226+.091*air+.094*load:boat?.148+.073*air+.103*bank:
+      lift?.026-.067*load:lens?-.055+.076*bank:.04;
+    const bend=boat?12+3.4*bob+4*load:wheel?14+2*bob+2.7*load:
+      pendulum?14-8*abs(bank)+5*abs(air):kite?6+2*bob-3*bank:lift?4+3*load:lens?3:6;
+    const arm=p.action==='idle'?(s.returnHand?smooth((t-s.enter)/.15):1):0;
+    const stand=w*(p.action==='parry'||p.action==='bow'?.26:1);
+    b.x+=stand*(3.7*air+5.4*response+1.9*bob);
+    b.y+=stand*(bend-2.27*pulse);
+    b.lean+=stand*lean;
+    b.head+=stand*((lens?-.282:lift?-.19:pendulum?-.12:0)+.093*response-.09*pulse-lean*.48);
+    b.slope+=stand*(2.8*response-2.3*air);
+    b.hipRoll+=stand*(.112*response-.024*bob);
+    b.twist+=stand*(.33*response+.082*bob);
+    b.torque-=stand*(.36*response+.126*bob);
+    b.turn+=stand*(.26*response+.18*air);
+    b.billow+=w*(.29*q.air+.23*load+.134*pulse);
+    b.peel+=w*(.39*q.air+.19*abs(load));
+    b.sash+=stand*(.31*response+.21*pulse);
+    if(!lens&&!bell){
+      const spread=(kite||lift?5:9)*w;
+      b.lead.x+=spread;b.back.x-=spread;
+    }
+    // The inner line of the glider runs from (69,-8) to (33,-181).
+    // Derive the wrist from that line, even as the wing changes pitch.
+    if(arm&&(!bell&&!lift)){
+      const z=arm*w;
+      const y=kite?-114-7*bank:lens?-140+14*bank:pendulum?-106-21*bank:
+        boat?-91+16*load+7*bob:-101+15*response;
+      const x=kite?69+36*(y+8)/173:lens?40+4*bank:pendulum?41+12*air:
+        boat?54-5*load:46+2*load;
+      b.bridle={x,y,z,open:boat||pendulum||wheel,angle:kite?-.97:lens?-.62+.24*bank:-.09+.29*response,lens,pulse};
+    }
+    b.draft=w*(.63*q.air+.17*abs(load)+.066*bob);
+  }
   function impulse(p,u){
     if(p.swingId&&p.contactSwing===p.swingId){
       const age=max(0,u-max(.275,p.contactPhase||0));
@@ -2176,13 +2344,20 @@
     const haul=active?(1-smooth((u-.17)/.166))*smooth(u/(release*1.016))+
       smooth((u-.515)/.205)*(1-smooth((u-.72)/.238)):0;
     const ride=active?0:.111*b.twist-.061*b.torque+.0067*b.slope;
-    const axis=-.318+.172*b.lean-.145*b.run-.065*b.air+.43*b.hipRoll-.048*haul+ride;
+    const pitch=-.318+.172*b.lean-.145*b.run-.065*b.air+.43*b.hipRoll-.048*haul+ride;
     const yaw=b.yaw||0;
-    const aspect=1-.887*yaw;
+    // The scabbard rotates on the belt loops. Its vertical projection
+    // remains visible when it points into depth, including the brass toe.
+    const side=b.side==null?1:abs(b.side);
+    const planeX=side*cos(pitch),planeY=mix(sin(pitch),-.31,b.depth||0);
+    const axis=yaw?atan2(planeY,planeX):pitch;
+    const aspect=yaw?hypot(planeX,planeY):1;
     // As the off shoulder rolls back, the free hand draws the fitting
     // closer to the hip. This gives the wrist room to remain bent.
     const tuck=track===cuts[1]?7.73*smooth((u-.036)/.067)*(1-smooth((u-.166)/.079)):0;
-    const mouth={x:b.x+mix(13.2-24*haul-tuck+ride*18,-1.85,yaw),y:b.y-5-4*haul-ride*11,a:axis};
+    const loop=16*(b.guardSide||0)*(b.depth||0);
+    const mouth={x:b.x+(13.2-(parry?16:24)*haul-tuck+ride*18)*side+loop,
+      y:b.y-5-4*haul-ride*11,a:axis,profile:yaw?aspect:0};
     const c=cos(axis),s=sin(axis);
     // Guard and sheath share the same split point, even when the edge is
     // partially withdrawn. Correct the angle for the curved, cambered point.
@@ -2503,13 +2678,25 @@
       // Still low at the end of the dash. The next action blends out
       // the remaining weight instead of standing up in the final 40 ms.
       const check=smooth((u-.53)/.47);
-      const zip=smooth(u/.445)*(1-.22*check);
+      const zip=smooth(u/.508)*(1-.24*check);
       const low=sin(PI*u), lead=smooth((u-.10)/.71), air=s.air;
       // Transfer weight to the leading heel before the cape catches up.
       // The trailing knee folds underneath during an aerial dash.
-      const rear=foot(-31-24*low+4*check,1+12*lead+air*(9+12*low),.32+.74*lead);
-      const front=foot(15+35*lead-10*check,13*(1-check)+air*14,.34-.58*lead+.21*check);
-      lower(b,4+10*low+6*check,-68+13*low-air*6,.48+.37*low,-.168+.25*lead,rear,front,zip);
+      const release=smooth((u-.289)/.264),plant=smooth((u-.655)/.257);
+      const rear=foot(-34-21*low+3*check,release*(9+6*lead)+air*(9+12*low),.4+.62*lead);
+      const front=foot(23+31*lead-14*plant,13*(1-plant)+air*14,.34-.58*lead+.24*plant);
+      lower(b,4+10*low+6*check,-68+13*low-air*6,.48+.37*low,-.168+.25*lead,
+        s.backFootFirst?front:rear,s.backFootFirst?rear:front,zip);
+      if(p.ground){
+        // Peel off the toe and land on the extended heel. The boot retracts
+        // under the body while the torso is still inclined into the run.
+        const toe=s.backFootFirst?b.lead:b.back;
+        const heel=s.backFootFirst?b.back:b.lead;
+        // 's.from' already blends the previous frame's contact. Sampling
+        // the decaying run here as well would briefly pull both shoes back
+        // to the idle stance before the push.
+        applyFoot(toe,rear,1);applyFoot(heel,front,1);
+      }
       upper(b,68,-65,.16,23-43*lead+9*check,-94+10*low-6*check,0,.68-.64*lead,.15+.109*low,zip);
       b.twist+=zip*(.64-.95*lead);b.torque-=.45*zip*(1-check);
       b.advance+=zip*(3-6*lead);b.slope+=zip*(5*lead-2);
@@ -2576,7 +2763,21 @@
         }
       }
     }
-    if(hook&&p.hook?.rail)swingRail(b,b.hookPose=hookPose(p,aim),u);
+    if(hook&&p.hook?.rail){
+      swingRail(b,b.hookPose=hookPose(p,aim),u);
+      if(p.hook.armed){
+        if(s.pullHook!==p.hook){s.pullHook=p.hook;s.pullAt=u}
+        // Ease the sword hand off the pulley for an armed dismount.
+        // The cable palm remains attached; leave time for a late command.
+        const z=smooth((u-max(.446,s.pullAt))/.181);
+        b.preDraw=z;
+        b.twist+=.31*z;b.peel-=.19*z;b.torque-=.18*z;
+        b.billow+=.38*z;b.head+=.07*z;
+        const tuck=smooth((u-.553)/.19)*(1-smooth((u-.824)/.176))*z;
+        b.back.x-=16*tuck;b.back.y-=13*tuck;
+        b.lead.x+=8*tuck;b.lead.y-=4*tuck;
+      }
+    }
     else if(hook){
       const q=b.hookPose=hookPose(p,aim);
       lower(b,q.x,q.y,q.lean,-.12*q.follow,
@@ -2616,7 +2817,7 @@
       recoil(p,s,b,a,t,u);
     if(s.from){
       const fade=1-smooth((t-s.enter)/s.span);
-      if(fade>0)blendBody(b,s.from,fade);
+      if(fade>0)blendBody(b,s.from,fade,s.launchFeet);
       else s.from=null;
     }
     if(hook){
@@ -2628,6 +2829,18 @@
       // hand from the animated grip or its arrow.
       const q=b.bow;
       b.gx=q.gx;b.gy=q.gy;b.fx=q.fx;b.fy=q.fy;
+    }
+    if(s.launchFeet){
+      const k=1-smooth((t-s.enter)/.104);
+      if(k){
+        applyFoot(b.lead,s.launchFeet.lead,k);
+        applyFoot(b.back,s.launchFeet.back,k);
+      }else s.launchFeet=null;
+    }
+    if(a==='dash'&&p.ground&&u<.29){
+      const shoe=s.backFootFirst?b.lead:b.back;
+      const floor=floorOf(shoe.rot);
+      if(floor-shoe.y<8)shoe.y=mix(shoe.y,floor,smooth(u/.226)*smooth(1-(floor-shoe.y)/8));
     }
     if(p.ground&&(a==='idle'||a==='run')&&s.landAge<.17){
       // The leading foot touches first and remains at its world contact
@@ -2730,6 +2943,19 @@
     const e=smooth(u/.1)*(1-smooth((u-.5)/.42));
     if(e<.02)return;
     ctx.save();
+    // Split the scarlet lacquer into a dry-brush wake just behind the
+    // cloak. These strokes signal travel, not a damaging sword arc.
+    const low=sin(PI*u);
+    ctx.save();
+    ctx.translate(neckX-42-11*low,neckY+24+6*low+3*sin(time*17));
+    ctx.scale(.29+.57*e,.55+.45*low);
+    ctx.rotate(-.13+.083*low);
+    ctx.globalAlpha*=e*.86;
+    shape(ctx,'M3 -7 Q-51 -1 -138 -11 L-95 -3 L-118 -2 Q-74 6 -18 3 L-42 8 Q-20 8 2 5Z','#640f25');
+    shape(ctx,'M1 -6 Q-45 -2 -113 -7 L-80 -3 L-91 -2 Q-59 1 -41 .8 L-48 3 L-8 2Z','#df2539');
+    shape(ctx,'M-14 -4 Q-44 -4 -80 -5 M-78 -5L-93 -6 M-62 4L-35 5 M-99 -10L-112 -12',null,'#ff9b5d',1.36);
+    shape(ctx,'M-41 -4L-72 -5 M-34 1L-58 1',null,'#fff1a6',.96);
+    ctx.restore();
     for(let i=0;i<6;i++){
       const f=i/5,ice=i===2;
       const y=mix(neckY-4,b.y+34,f)+1.6*sin(time*29+i*2.4);
@@ -2765,11 +2991,74 @@
       oval(ctx,x,-.5,3+9*q,.9+2*q);ctx.stroke();
     }
   }
+  // A different view of the skull, rather than the side portrait in a narrow
+  // rectangle. The brow leads the cuirass. The temple plates disappear around
+  // the cheekbones independently while the headband stays tied to the nape.
+  function pivotFace(ctx,b,t,wind){
+    const d=b.gaze,x=6.3*d;
+    ctx.save();
+    ctx.scale(b.view,1);
+    ctx.rotate(b.head*b.view*(1-b.depth)+.061*d);
+    ctx.save();ctx.translate(-6*d,-10);
+    const trail=-d*wind*12-5*d+5*b.drag;
+    for(const i of [-1,1]){
+      const end=trail+i*4.7, drop=12+2*i+sin(t*8+i);
+      ctx.beginPath();ctx.moveTo(0,0);
+      ctx.quadraticCurveTo(end*.54,3,end,drop);
+      ctx.quadraticCurveTo(end*.46,6,0,3);
+      ctx.fillStyle=i>0?'#ac1329':'#df253a';ctx.strokeStyle='#490c1f';ctx.lineWidth=.93;ctx.stroke();ctx.fill();
+    }
+    ctx.restore();
+    shape(ctx,'M-9 -7Q-12 -13 -9 -17L-12 -15L-8 -20L-9 -21L-4 -21L-5 -23L0 -22L3 -24L3 -22L8 -22L7 -20Q12 -18 10 -9L13 -6L9 -7L11 -3L5 -4L0 1L-6 -4L-12 -4L-9 -7Z','#231b27','#0f101b',1);
+    shape(ctx,'M-10 -16L-6 -21L-7 -18L-1 -22L-3 -18L3 -22L2 -19L6 -21L6 -18L9 -17L8 -14Z','#564448');
+    shape(ctx,'M-8 -18L-5 -20M-4 -19L-1 -21M0 -20L2 -21M5 -19L7 -19',null,'#e2aa77',.85);
+    for(const i of [-1,1]){
+      ctx.save();ctx.scale(i,1);
+      shape(ctx,'M6 -12L10 -13L10 -6L6 -5Z','#7c4336','#151327',.86);
+      line(ctx,8,-11,9,-9,'#ffbd83',1.2);
+      ctx.restore();
+    }
+    ctx.beginPath();ctx.moveTo(-8.3,-14);ctx.lineTo(8.3,-14);
+    ctx.lineTo(8.3+x*.25,-6);ctx.lineTo(x+3.4,-.4);
+    ctx.lineTo(x-2.7,.1);ctx.lineTo(-8.4+x*.28,-5.7);ctx.closePath();
+    ctx.fillStyle='#bd704b';ctx.strokeStyle='#261823';ctx.lineWidth=1;ctx.fill();ctx.stroke();
+    ctx.save();ctx.clip();ctx.translate(x,0);
+    shape(ctx,'M-10 -14L8 -13L2 -10L8 -8L2 -5L-1 -6L-3 -9L-11 -10Z','#efa464');
+    shape(ctx,'M-11 -8L-4 -6L-1 -4L0 -5L2 -4L7 -8L8 0L-10 3Z','#382331');
+    shape(ctx,'M0 -11L-2 -6L.7 -5L2 -6Z','#743537');
+    shape(ctx,'M0 -10L1 -6L-.5 -6.4Z','#ffda8e');
+    shape(ctx,'M-2 -3L1 -3.4L3 -3M-2 -1L1 -.7',null,'#d3885e',.75);
+    for(const i of [-1,1]){
+      ctx.save();ctx.scale(i,1);
+      shape(ctx,'M.6 -10L7 -13L7 -8L3 -7L2 -5L1 -8Z','#162237','#17101b',.7);
+      shape(ctx,'M1.5 -9.6L6 -11L5 -9L3 -8.7L3 -7Z','#1bfdff');
+      line(ctx,2,-9.2,4.58,-9.9,'#edffff',1.02);
+      ctx.restore();
+    }
+    ctx.restore();
+    for(const i of [-1,1]){
+      ctx.save();ctx.scale(i,1);ctx.translate(8+.52*i*d,-10);
+      const span=2.1-1.49*i*d;
+      line(ctx,0,0,-span,4,'#102236',span+1.9);line(ctx,0,0,-span,4,'#00bcd6',1.49);
+      line(ctx,-span,4,-span-1.21,5,'#9fffff',.86);
+      dot(ctx,0,-.5,1.26,'#68faff');ctx.restore();
+    }
+    shape(ctx,'M-10 -12L-10 -16Q-3 -19 10 -16L10 -12Q4 -14 -2 -12L-10 -12Z','#b5162d','#470e21',.86);
+    shape(ctx,'M-9 -15Q0 -18 9 -15M-8 -13.3L-1 -15',null,'#fc5240',1.18);
+    ctx.translate(x,0);
+    shape(ctx,'M-2 -15L-.6 -14.3L0 -16L.7 -14.3L2 -15L0 -12.7Z','#ffd47a');
+    ctx.restore();
+  }
+  function turnPose(p){
+    const s=states.get(p), b=s?.last;
+    const face=s?.visibleFace||(p.face===-1?-1:1);
+    return {face,side:b?.side??face,depth:b?.depth||0,yaw:b?.yaw||0};
+  }
   function draw(ctx,p,time,extra,observe) {
     const s=prepare(p,time);
     const r=s.roll, fold=smooth(r/.239)*(1-smooth((r-.647)/.349));
     const a=p.action||'idle',u=clamp(p.progress||0);
-    const turn=sin(PI*s.turn);
+    const turn=s.turn>0&&s.turn<1?sin(PI*s.turn):0;
     const face=s.turn>.5?s.oldFace:(p.face===-1?-1:1);
     // An aerial turn reverses the side profile, not the angular momentum.
     // Keep the spin in world space as the shoulders cross underneath it.
@@ -2782,6 +3071,7 @@
     const archer=a==='bow',hook=a==='grapple';
     const b=locomotion(p,time,s);
     b.room=floorRoom(p);
+    balance(p,s,b,time);
     gesture(p,s,b,u,a,aim,track,time);
     accent(p,s,b,u,a,track,time);
     support(p,s,b,time,a,s.pivot?p.face:face);
@@ -2790,6 +3080,18 @@
       b.lead=baseFoot(-back.x,back.y,back.rot);
       b.back=baseFoot(-lead.x,lead.y,lead.rot);
     }
+    // All joints project from the same unit arc, with a faster gaze and
+    // slower belt. World-space wind and hand balance survive the side change.
+    b.view=face;
+    b.depth=turn*turn;
+    b.side=turn?face*abs(cos(PI*s.turn)):face;
+    // Hold momentum if a second input interrupts this turn. Facing may
+    // change twice while the same fold is still travelling down the coat.
+    b.orbit=(s.pivot?p.face:s.arcPolarity)||p.face;
+    const crest=b.orbit===p.face?s.turn:1-s.turn;
+    b.drag=b.orbit*turn*(crest-.32)*2.7;
+    b.guardSide=-b.orbit*face;
+    b.gaze=cos(PI*smooth((1-crest)/.83))*(-b.orbit);
     b.yaw=smooth(turn);
     if(b.yaw){
       // Center the sternum in the actual rendered pose, including an
@@ -2799,11 +3101,10 @@
       if(!p.ground){
         // Foreshorten the reaching leg around the ball of the boot. On a
         // reversed somersault both knees stay folded until the turn clears.
-        const width=(b.lead.x-b.back.x)*.163;
+        const width=9.5+abs(b.lead.x-b.back.x)*.089;
         const midY=.5*(b.lead.y+b.back.y)-16.84*fold;
-        const center=-11.94+1.42*fold;
-        b.lead.x=mix(b.lead.x,center+width,b.yaw);
-        b.back.x=mix(b.back.x,center-width,b.yaw);
+        b.lead.x=mix(b.lead.x,width,b.yaw);
+        b.back.x=mix(b.back.x,-width,b.yaw);
         b.lead.y=mix(b.lead.y,midY,b.yaw);
         b.back.y=mix(b.back.y,midY,b.yaw);
         b.lead.rot=mix(b.lead.rot,.267+.517*fold,b.yaw);
@@ -2822,14 +3123,29 @@
     const near=leadArm.shoulder,far=trailArm.shoulder;
     // Let the returning arm emerge on the opposite edge of the waistcoat.
     // The inner end of each collarbone stays with the rising sternum.
-    const spread=p.ground?b.yaw:0;
+    const spread=b.yaw;
     if(spread){
-      const width=(1.1+7.4*(1-spread))*spread;
-      leadArm.scapula.x-=width*.41;trailArm.scapula.x+=width*.41;
-      leadArm.clavicle.x-=width*.66;trailArm.clavicle.x+=width*.66;
-      near.x-=width;far.x+=width;
+      // Bring BOTH sockets into view. The raised side passes through
+      // screen space without lifting the other shoulder as the hips catch up.
+      const open=smooth((turn-.06)/.89);
+      for(const arm of [leadArm,trailArm]){
+        const sign=arm===leadArm?-1:1;
+        const tilt=sign*face*b.orbit;
+        const arc=sign*(19.5+2.8*tilt*turn);
+        const {scapula,clavicle,shoulder}=arm;
+        scapula.x=mix(scapula.x,chestX+arc*.41,open);
+        clavicle.x=mix(clavicle.x,chestX+arc*.72,open);
+        shoulder.x=mix(shoulder.x,chestX+arc,open);
+        shoulder.y=mix(shoulder.y,chestY+3.2*tilt+2,open);
+      }
     }
     const parry=a==='parry',blade=mount(b,u,track,parry);
+    if(b.preDraw){
+      const z=b.preDraw;
+      b.gx=mix(b.gx,blade.grip.x,z)+15*z*(1-z);
+      b.gy=mix(b.gy,blade.grip.y,z);
+      b.angle=mix(b.angle,gripRotation(blade.angle),z);
+    }
     let gather=0;
     // Transfer the last guard into the next swing only on uninterrupted
     // ground combos. Blend along the short arc across the ±pi boundary.
@@ -2871,22 +3187,36 @@
           blade.projection=mix(blade.projection,.84+.16*arc,blend);
         }
       }
-    }else s.guardId=undefined;
+    }else{
+      // A plunge borrows cut three without inheriting a previous ground
+      // combo's two-hand grip. Keep its entry from the real airborne palm.
+      s.guardId=undefined;s.lifting=false;s.inGuard=0;
+    }
     const mouth=blade.mouth;
     const grip=archer||hook||a==='dead'?{x:b.gx,y:b.gy}:
       b.cover>0?{x:mix(blade.grip.x,b.gx,b.cover),y:mix(blade.grip.y,b.gy,b.cover)}:blade.grip;
-    const brace=parry?smooth((u-.053)/.19)*(1-smooth((u-.529)/.189)):track===cuts[2]?
+    const brace=parry?smooth((u-.011)/.238)*(1-smooth((u-.478)/.269)):track===cuts[2]?
       mix(gather,1,smooth((u-.06)/.06))*(1-smooth((u-.508)/.192)):gather;
     const swing=track||parry?0:archer||hook||a==='hurt'||a==='dead'?1:clamp(b.run+b.air+(a==='dash'?1:0));
     const reachFront=fold>.22||s.wall>.5;
     const strideArm=!hook&&!archer&&!reachFront&&(a==='run'||a==='idle')&&p.ground;
     const pump=strideArm?smooth((swing-.08)/.81)*(1-spread):0;
     const rearLayer=!hook&&!archer&&!reachFront&&(strideArm?swing>.08:swing>.9);
-    const stepping=rearLayer&&spread>.44;
+    const stepping=rearLayer&&spread>.23;
     const free={
       x:mix(mix(mouth.x-8*cos(mouth.a)*(1-.75*b.yaw),b.fx,swing),grip.x-13*cos(blade.angle),brace),
       y:mix(mix(mouth.y-8*sin(mouth.a),b.fy,swing),grip.y-13*sin(blade.angle),brace)
     };
+    if(parry){
+      // Pass the open palm under the rising hilt. In the old pose it rode
+      // the sheath backward and had to reverse by an entire forearm length.
+      const rest=1-brace;
+      const cradle=smooth((u-.03)/.175)*(1-smooth((u-.614)/.14));
+      const hx=mix(b.x+22,b.gx-13*cos(b.angle),cradle);
+      const hy=mix(b.y+9,b.gy-13*sin(b.angle),cradle);
+      free.x=mix(b.x+6,hx,brace);
+      free.y=mix(b.y-5,hy,brace)-12*brace*rest;
+    }
     // Let the rear wrist clear the guard in a small arc, then meet the
     // scabbard as the stance settles. No snap back on the impact frame.
     if(coupled&&u>.508&&brace>0){
@@ -2906,34 +3236,94 @@
       free.y=mix(free.y,y+26*sin(forePitch),pump);
       handTilt=mix(handTilt,forePitch-.42,pump);
       const relaxed=joint(far,free,29,27,-1);
-      const weight=s.returnHand?pump*smooth((time-s.enter)/.14):pump;
+      const weight=s.returnHand?pump*smooth((time-s.enter)/.106):pump;
       elbowRun={x:mix(relaxed.x,x,weight),y:mix(relaxed.y,y,weight)};
     }
+    if(b.bridle){
+      const {x,y,z}=b.bridle;
+      const span=hypot(x-far.x,y-far.y);
+      const reach=min(1,62/max(1,span));
+      free.x=mix(free.x,far.x+(x-far.x)*reach,z);
+      free.y=mix(free.y,far.y+(y-far.y)*reach,z);
+    }
     if(s.returnHand){
-      const settle=smooth((time-s.enter)/.106);
-      free.x=mix(s.returnHand.x*face,free.x,settle);
-      free.y=mix(s.returnHand.y,free.y,settle)-sin(PI*settle)*3;
+      const leap=a==='jump'&&!p.secondJump;
+      const settle=smooth((time-s.enter)/(leap?.15:.106));
+      const elbowLead=leap?sin(PI*settle):0;
+      free.x=mix(s.returnHand.x*face,free.x,settle)+11*elbowLead;
+      free.y=mix(s.returnHand.y,free.y,settle)-sin(PI*settle)*3+3.4*elbowLead;
+      // Build this elbow against the interpolated hand, not the next
+      // target. Also carry the actual elbow over a dash or footfall.
+      const before=s.returnHand.from;
+      if(before){
+        const through=elbowRun||joint(far,free,29,27,-1);
+        const strength=1-settle;
+        elbowRun={x:mix(through.x,before.x*face,strength),y:mix(through.y,before.y,strength)};
+      }
       if(settle===1)s.returnHand=null;
     }
     if(s.foldIn&&(track||parry)&&!(coupled&&s.lifting&&s.inGuard>.9)){
       const h=s.foldIn;
       const reach=smooth(u/h.span);
-      free.x=mix(h.x*face,free.x,reach);
-      free.y=mix(h.y,free.y,reach)-sin(PI*reach)*4;
+      // The off hand swings around the breastplate on an aerial cut.
+      const round=h.airborne?sin(PI*reach):0;
+      free.x=mix(h.x*face,free.x,reach)+5*round;
+      free.y=mix(h.y,free.y,reach)+13*round-sin(PI*reach)*4;
     }
-    collar(near,grip);
+    // Open the guard as he pivots. The hand uncurls from the sheathed
+    // sword and catches the hilt on the other side before drawing the edge.
+    const release=turn?smooth((turn-.1)/.85):0;
+    const unsheathing=track||parry;
+    const iron=release&&!unsheathing&&blade.grip===grip?{...grip}:grip;
+    let elbowTurn=null,elbowGuard=null;
+    if(release){
+      // 'catchSide' stays in screen space across the arm depth exchange.
+      // The bracing elbow rises first. Its partner protects the obi.
+      const catchSide=b.orbit*face;
+      const place=(hand,socket,sign)=>{
+        const rise=sign*catchSide;
+        const lift=rise>0?12:-5;
+        if(unsheathing&&sign<0){
+          // Direction changes never release a drawn or drawing katana.
+          // Keep the wrist locked to the moving guard, using the rising
+          // elbow to clear the buckle instead.
+          return null;
+        }
+        const catchGrip=rise<0&&!unsheathing;
+        hand.x=mix(hand.x,catchGrip?grip.x:chestX+sign*(18+rise*5),release);
+        hand.y=mix(hand.y,catchGrip?grip.y:chestY+35-lift,release);
+        return {x:socket.x+sign*(12+rise*3),y:socket.y+22.6-rise*3};
+      };
+      elbowTurn=place(iron,near,-1);
+      elbowGuard=place(free,far,1);
+      trailArm.cyber=turn>.78;
+      handTilt=mix(handTilt,-.53,release);
+    }
+    collar(near,iron);
     collar(far,free);
     const roll=gripRotation(blade.angle);
-    const guardHand=mix(mouth.a,roll+.123,brace);
+    const guardHand=b.bridle?mix(mouth.a,b.bridle.angle,b.bridle.z):mix(mouth.a,roll+.123,brace);
     const elbow=archer?drawElbow(b.bow,near,grip):null;
     const sweepSide=coupled?-.98+.49*brace+1.34*high:-1;
     const guide=coupled?smooth((u-.051)/.039)*(1-smooth((u-.286)/.092)):0;
     if(guide)sample(crownElbows,u,elbows);
-    armPose(leadArm,grip,-1,archer?b.bow.pitch:hook||a==='hurt'||a==='dead'?b.angle:roll,elbow,guide,1);
+    armPose(leadArm,iron,-1,archer?b.bow.pitch:hook||a==='hurt'||a==='dead'?b.angle:roll,elbow,guide,1);
     armPose(trailArm,free,mix(sweepSide,.941,spread),archer?b.bow.pitch:hook?b.cableAngle+.48:rearLayer?handTilt:guardHand,elbowRun,guide,3);
+    if(release){
+      // Blend against the wrist-corrected pose. Interpolating against the
+      // opposite elbow pole caused a snap when a jump became a pivot.
+      const orbit=(arm,target,rot)=>{
+        const q=arm.elbow;
+        q.x=mix(q.x,target.x,release);q.y=mix(q.y,target.y,release);
+        armPose(arm,arm.palm,1,mix(rot,arm===leadArm?.53:-.53,release),q);
+      };
+      if(!unsheathing)orbit(leadArm,elbowTurn,roll);
+      orbit(trailArm,elbowGuard,handTilt);
+    }
     // Preserve the hands actually drawn for the next transition. During a
     // cut the free hand follows the guard, not the dormant animation channel.
-    b.fx=free.x;b.fy=free.y;b.gx=grip.x;b.gy=grip.y;s.last=b;
+    b.elbow={x:trailArm.elbow.x*face,y:trailArm.elbow.y};
+    b.fx=free.x;b.fy=free.y;b.gx=iron.x;b.gy=iron.y;s.last=b;
     // Tension and mass lag one another, so the lining can catch up after
     // the main body has already settled at the end of a cut.
     if(s.drape==null){s.drape=s.lining=b.billow;s.stole=b.peel;s.trailing=b.twist}
@@ -2963,6 +3353,13 @@
       s.kickV=(s.kickV||0)+hit;
       s.kickAction=a;s.kickSwing=p.swingId;s.kickGround=p.ground;s.kickFace=p.face;
     }
+    // One travelling fold per *landed* stroke. The hit and ensuing stop
+    // share one swing id, so neither hit-stop nor multi-hits pump the spring.
+    if(contact&&s.foldStrike!==p.swingId){
+      s.foldStrike=p.swingId;
+      const torque=track===cuts[0]?1:track===reply?-.57:-1;
+      s.kickV=(s.kickV||0)+torque*(metal?147:102)*(track===cuts[2]?1.24:1);
+    }
     s.kickV=(s.kickV||0)-(300*(s.kickX||0)+7.2*s.kickV)*s.dt;
     s.kickX=max(-11,min(11,(s.kickX||0)+s.kickV*s.dt));
     const propagate=1-Math.exp(-31*s.dt);
@@ -2978,7 +3375,7 @@
     b.whip=max(-9,min(9,s.knot-s.tail));
     s.belt=mix(s.belt??b.sash,b.sash,1-Math.exp(-22*s.dt));
     b.tie=mix(b.sash,s.belt,.63);
-    const flow=clamp(s.wind-.86*turn);
+    const flow=clamp(s.wind+(b.draft||0)-.86*turn);
     const mainLift=mix(b.billow,s.drape,.66), backLift=mix(b.billow,s.lining,.82);
     ctx.save();ctx.scale(face,1);ctx.lineCap='round';ctx.lineJoin='round';
     if(a==='dash'&&!calm())speedSmear(ctx,b,neckX,neckY,u,time);
@@ -2995,7 +3392,8 @@
     if(behind){
       for(let i=-1;i<=1;i+=2){
         ctx.save();ctx.translate(neckX,neckY+6);
-        ctx.scale(i*behind*(.924+.041*sin(4.7*time+i)),min(.91,(-neckY-10)/99));
+        ctx.rotate(-face*b.drag*.51*behind+.045*sin(time*9+i*face)*behind);
+        ctx.scale(i*behind*(.985+.068*sin(4.7*time+i*face)),min(.91,(-neckY-10)/99));
         returnFold(ctx);ctx.restore();
       }
     }
@@ -3018,23 +3416,36 @@
       ctx.restore();
     }
     if(behind)turningCape(true);
-    if(rearLayer&&!stepping){arm(ctx,trailArm);fist(ctx,free,handTilt)}
+    if(rearLayer&&!stepping){
+      arm(ctx,trailArm);
+      const span=(a==='jump'||a==='fall')&&!p.secondJump?
+        smooth((s.jumpAge-.046)/.12)*(1-smooth(((p.vy||0)-63)/415)):0;
+      flyingHand(ctx,free,handTilt,span);
+    }
     if(b.riding)arm(ctx,trailArm);
     // The leg moving through the stance can still be behind its partner
     // when a turn is interrupted. Match the hip spread to the actual boots.
-    const stance=p.ground&&pivot?smooth(.5+(b.lead.x-b.back.x)/47):1;
-    const twist=(4+sin(b.hipRoll)*5+4*b.torque)*mix(1,stance,pivot);
-    const cant=b.hipRoll*12+2.25*b.torque;
-    const leadLeg=leg(ctx,{x:b.x+twist,y:b.y+cant},b.lead,false,p.ground,pivot,stance);
-    const backLeg=leg(ctx,{x:b.x-twist,y:b.y-cant},b.back,true,p.ground,pivot,stance);
+    const stance=pivot&&p.ground?smooth(.5+(b.lead.x-b.back.x)/47):1;
+    const twist=mix((4+sin(b.hipRoll)*5+4*b.torque),8.45*(stance*2-1),pivot);
+    const cant=mix(b.hipRoll*12+2.25*b.torque,face*b.orbit*1.9,pivot);
+    let leadLeg,backLeg;
+    // The crossing shin passes in front and then recedes. Keep the depth
+    // order attached to the leg in world space at the centre of the arc.
+    if(pivot>.4&&face===b.orbit){
+      backLeg=leg(ctx,{x:b.x-twist,y:b.y-cant},b.back,true,p.ground,pivot,stance);
+      leadLeg=leg(ctx,{x:b.x+twist,y:b.y+cant},b.lead,false,p.ground,pivot,stance);
+    }else{
+      leadLeg=leg(ctx,{x:b.x+twist,y:b.y+cant},b.lead,false,p.ground,pivot,stance);
+      backLeg=leg(ctx,{x:b.x-twist,y:b.y-cant},b.back,true,p.ground,pivot,stance);
+    }
     torso(ctx,b,time,spine);
     if(behind<1)turningCape(false);
-    sheath(ctx,mouth,max(turn,fold*.68));
-    if(stepping||archer||(!hook&&!rearLayer&&swing<=.9))arm(ctx,trailArm);
+    sheath(ctx,mouth,max(turn,fold*.68),b.preDraw);
+    if(stepping||archer||(!hook&&!rearLayer&&swing<=.9))arm(ctx,trailArm,trailArm.cyber?b:null);
     arm(ctx,leadArm,archer?null:b,archer);
     if(behind){
       ctx.save();ctx.translate(neckX,neckY+3);
-      ctx.rotate(upperSpine*.64);
+      ctx.rotate(upperSpine*.64+face*b.orbit*.117*behind);
       ctx.scale(behind,1);
       yoke(ctx);ctx.restore();
     }
@@ -3061,8 +3472,12 @@
     }
     const skullX=neckX+2.6*(1-b.yaw),skullY=neckY-1.3+1.4*b.yaw;
     ctx.save();ctx.translate(skullX,skullY);
-    if(b.yaw)ctx.scale(1-.21*b.yaw,1);
-    headArt(ctx,b,time,flow,clamp((p.vy||0)/650)*s.air);ctx.restore();
+    if(turn>.02&&abs(b.gaze)<.95)pivotFace(ctx,b,time,flow);
+    else {
+      if(turn>.02&&b.gaze*face<0)ctx.scale(-1,1);
+      headArt(ctx,b,time,flow,clamp((p.vy||0)/650)*s.air);
+    }
+    ctx.restore();
     if(hook){
       if(!b.riding)arm(ctx,trailArm);
       ctx.save();ctx.translate(free.x,free.y);ctx.rotate(b.cableAngle);
@@ -3077,9 +3492,19 @@
     }else if(!archer&&reachFront&&swing>.9){
       arm(ctx,trailArm);fist(ctx,free,-.77);
     }
-    if(stepping||!hook&&!archer&&!rearLayer&&swing<=.9)fist(ctx,free,stepping?handTilt:guardHand);
+    if(b.bridle?.open&&b.bridle.z>.46)balanceHand(ctx,free,guardHand,b.bridle.z);
+    else if(stepping||!hook&&!archer&&!rearLayer&&swing<=.9)fist(ctx,free,stepping?handTilt:guardHand,trailArm.cyber);
+    if(b.bridle?.lens){
+      ctx.save();ctx.translate(free.x,free.y);ctx.rotate(guardHand);
+      ctx.globalAlpha*=b.bridle.z;
+      shape(ctx,'M1 -5L9 -3L11 0L9 3L1 4Z','#80502c',ink,1.3);
+      dot(ctx,8,0,2.9,'#5bdee2');dot(ctx,8,0,1.28,'#edffff');
+      const rays=2*b.bridle.pulse;
+      for(let i=-1;i<=1;i++)line(ctx,13,i*3,17+rays,i*(4+rays),'#94e4e8',1.4);
+      ctx.restore();
+    }
     const locked=grip===blade.grip;
-    if(archer)bowHand(ctx,b.bow,grip);else fist(ctx,grip,locked?roll:b.angle,true);
+    if(archer)bowHand(ctx,b.bow,grip);else fist(ctx,iron,mix(locked?roll:b.angle,.53,unsheathing?0:release),true);
     ctx.restore();
     // Standing still in the rain: drops gather on the brow and the low end
     // of the scabbard, fall to the deck and leave a small ring.
@@ -3106,7 +3531,7 @@
     const skid=s.skidAt!==undefined?(time-s.skidAt)/.26:2;
     if(skid>=0&&skid<1&&p.ground&&!calm()){
       ctx.save();ctx.strokeStyle='#bfe6ff';ctx.lineCap='round';
-      const lift=sin(PI*skid),fx=b.lead.x+8;
+      const lift=sin(PI*skid),fx=max(b.lead.x,b.back.x)+8;
       for(let i=0;i<5;i++){
         const reach=(9+5*i)*smooth(skid*1.6),h=(2.5+2.3*i)*lift;
         ctx.globalAlpha=.62*(1-skid);ctx.lineWidth=1.5-.18*i;
@@ -3120,11 +3545,11 @@
     b.lead.lift=max(0,floorOf(b.lead.rot)-b.lead.y);
     if(observe){
       const {pelvis,lumbar,ribs,sternum,girdle,neck}=spine;
-      const head={x:skullX+9.1*sin(b.head)*(1-.21*b.yaw),y:skullY-9.1*cos(b.head)};
+      const head={x:skullX+9.1*sin(b.head)*(1-b.depth),y:skullY-9.1*cos(b.head)};
       observe({face,spin,pelvis,lumbar,ribs,sternum,girdle,neck,head,
         near:leadArm,far:trailArm,lead:leadLeg,back:backLeg});
     }
     return b.lead;
   }
-  window.Ronin={ready,draw,hookHand,contact};
+  window.Ronin={ready,draw,hookHand,contact,turnPose};
 })();

@@ -1217,51 +1217,9 @@
       if(cx>cam-320&&cx<cam+1600)alleyCat(c,cx,link.floor,t,s.index);
     }
   }
-  // A black street cat keeps each covered passage: three poses, mirrored and
-  // re-eyed so no two of the six passages share one. Drawn with direct path
-  // calls only (no per-frame objects).
+  // Pacing cats pivot around the near and far shoulders at each end.
   function alleyCat(c,x,y,t,i){
-    const pose=i%3,S=Math.sin,C=Math.cos,PI2=Math.PI*2;
-    let px=x,face=i%2?-1:1;
-    if(pose===2){const ph=t*.2+i;px=x+150*S(ph);face=C(ph)>=0?1:-1}
-    const blink=((t*.21+i*.37)%1)>.955?.12:1,ear=((t*.13+i*.61)%1)>.93?1.6:0,sway=S(t*1.25+i*2.1);
-    c.save();c.translate(px,y);c.scale(face*1.8,1.8);c.lineJoin='round';c.lineCap='round';
-    for(let pass=0;pass<2;pass++){
-      const col=pass?'#03070d':'#9ccbdc8c',w=pass?0:1.5;
-      c.fillStyle=col;c.strokeStyle=col;
-      if(pose===0){
-        c.lineWidth=2.6+w;c.beginPath();c.moveTo(-6,-1.6);c.quadraticCurveTo(-13,-1.5,-14-sway*2.2,-7+sway);c.stroke();
-        c.lineWidth=w||.01;
-        c.beginPath();c.moveTo(-7,0);c.bezierCurveTo(-9,-7,-5,-13,0,-14);c.bezierCurveTo(5,-13,8,-7,7,0);c.closePath();c.fill();if(!pass)c.stroke();
-        c.beginPath();c.arc(1.5,-17.5,5,0,PI2);c.fill();if(!pass)c.stroke();
-        c.beginPath();c.moveTo(-3,-19.6);c.lineTo(-2.6-ear,-25.6);c.lineTo(.6,-21.8);c.closePath();c.moveTo(6,-19.6);c.lineTo(5.8,-25.6);c.lineTo(2.6,-21.8);c.closePath();c.fill();if(!pass)c.stroke();
-      }else if(pose===1){
-        const br=1+.06*S(t*1.5+i);
-        c.lineWidth=w||.01;
-        c.beginPath();c.ellipse(0,-5.2*br,11.5,5.4*br,0,0,PI2);c.fill();if(!pass)c.stroke();
-        c.beginPath();c.arc(8.4,-6.2,4.6,0,PI2);c.fill();if(!pass)c.stroke();
-        c.beginPath();c.moveTo(4.9,-9);c.lineTo(5.2-ear*.6,-14.6);c.lineTo(8.6,-10.6);c.closePath();c.moveTo(9,-10.6);c.lineTo(11.8,-14.2);c.lineTo(12.6,-8.6);c.closePath();c.fill();if(!pass)c.stroke();
-        c.lineWidth=2.5+w;c.beginPath();c.moveTo(-10.5,-3);c.quadraticCurveTo(-4,2.2,5.5+sway*.6,-.9);c.stroke();
-      }else{
-        const step=S(px*.16)*3.2;
-        c.lineWidth=2.1+w;c.beginPath();
-        c.moveTo(7,-9);c.lineTo(7+step,0);c.moveTo(5,-9);c.lineTo(5-step,0);c.moveTo(-6,-9);c.lineTo(-6-step,0);c.moveTo(-8,-9);c.lineTo(-8+step,0);c.stroke();
-        c.lineWidth=2.5+w;c.beginPath();c.moveTo(-10,-12);c.quadraticCurveTo(-15,-19,-12.5+sway*1.6,-27);c.stroke();
-        c.lineWidth=w||.01;
-        c.beginPath();c.ellipse(0,-11.5,11.5,4.7,0,0,PI2);c.fill();if(!pass)c.stroke();
-        c.beginPath();c.arc(12,-15,4.3,0,PI2);c.fill();if(!pass)c.stroke();
-        c.beginPath();c.moveTo(8.6,-17.6);c.lineTo(8.8-ear*.6,-22.6);c.lineTo(11.6,-19);c.closePath();c.moveTo(12.4,-19);c.lineTo(14.4,-22.4);c.lineTo(15.4,-17.6);c.closePath();c.fill();if(!pass)c.stroke();
-      }
-    }
-    c.fillStyle=i%2?'#a6ea7c':'#ffb94d';
-    if(pose===0){c.beginPath();c.ellipse(-.4,-17.8,1.05,1.35*blink,0,0,PI2);c.ellipse(3.6,-17.8,1.05,1.35*blink,0,0,PI2);c.fill()}
-    else if(pose===2){c.beginPath();c.ellipse(13.6,-15.4,.95,1.2*blink,0,0,PI2);c.fill()}
-    else{
-      // Sleeping: a lit line where the tail wraps the paws, and one eye that half-opens now and then.
-      c.strokeStyle='#9ccbdc70';c.lineWidth=.8;c.beginPath();c.moveTo(-9.5,-3.4);c.quadraticCurveTo(-3,1,5,-1.6);c.moveTo(4.4,-4.4);c.quadraticCurveTo(5.6,-8.6,9,-10.6);c.stroke();
-      if(blink<1){c.beginPath();c.ellipse(10,-6.4,1,.55,0,0,PI2);c.fill()}
-    }
-    c.restore();
+    window.RainCats?.passing(c,x,y,t,1.08,i,150,.2,i,i%3,!!(i%2));
   }
   function lantern(c,x,y,lit,t){
     const pulse=1+sin(t*3.1+x)*.055,color=lit?'#50f5ff':'#ffa52f';
@@ -1433,48 +1391,20 @@
   }
 // The join between districts moves under a bank of maritime mist. The
   // same lights and cables stay attached to both coordinate systems.
+  // Through the middle of the span the painted banks of the Golden Horn
+  // and the Bosphorus have different profiles. Fade only at the abutments.
   function straitMist(east){
-    return plate('mist-'+east,2320,960,g=>{
-      const hue=east?'#ed779157':'#eeb1765c';
-      g.fillStyle=enamel(g,960,'#051021','#142b48','#284263','#152638','#061325');
+    const image=RainCity.bridgeView(east);
+    return plate('strait-study-'+east,2320,960,g=>{
+      const h=1200;
+      g.drawImage(image,0,-h*.19,2320,h);
+      g.fillStyle=enamel(g,960,'#08112753','#1120371e','#08132947','#061325a6');
       g.fillRect(0,0,2320,960);
-      for(let j=0;j<34;j++){
-        g.save();g.translate(j*77,390+100*sin(j*43));
-        g.scale(1,.24);glow(g,0,0,310,'#578fcc36');g.restore()
-      }
-      const sea=606;
-      for(let j=0;j<3;j++){
-        const shore=x=>sea-(29-j*9)*(1.8+sin(x*.005+j*2)+.5*cos(x*.011))*max(0,1-Math.exp(-((x-1160)**2)/116000));
-        for(let x=0;x<2320;x+=7){
-          const y=shore(x)-3*cos(x*8.21);
-          g.fillStyle=['#243d59','#1d3049','#122337'][j];g.fillRect(x,y,8,sea-y+1);
-          for(let k=y+4;k<sea;k+=7)if(sin(x*52+k*5)>.52){
-            g.fillStyle=cos(x*k)>0?'#ffc77899':'#c5d6ed8b';g.fillRect(x,k,3,1.8)
-          }
-        }
-      }
-      g.fillStyle=enamel(g,720,'#284671','#102238','#2c4864');g.fillRect(0,sea,2320,354);
-      for(let j=0;j<93;j++){
-        const x=25*j,y=sea-Math.abs(4*sin(j*8));
-        const color=j%3===0?'#ffe6b4':'#90d7ff';
-        glow(g,x,y,17,j%3===0?'#ffa44364':'#6092eb35');
-        g.fillStyle=color;g.fillRect(x,y,3,1.4);
-        for(let i=0;i<40;i++){
-          const u=i/40,z=y+5+u*u*250;
-          g.fillStyle=j%3===0?'#e6ab6159':'#9ed7ff32';
-          g.fillRect(x+12*cos(i*53+j)-6,z,4+u*17,1+u);
-        }
-      }
-      for(let i=0;i<5;i++)glow(g,530*i,sea,214,hue,.56);
-      for(let i=0;i<6200;i++){
-        let x=1160+1160*cos(52.1*i),y=480+480*sin(i*2.58);
-        beam(g,x,y,x-2,y+10,.53,'#bfdfff29')
-      }
       g.globalCompositeOperation='destination-in';
       const a=g.createLinearGradient(0,0,2320,0);
       for(const [u,v] of [[0,'transparent'],[.19,'#fff'],[.81,'#fff'],[1,'transparent']])a.addColorStop(u,v);
       g.fillStyle=a;g.fillRect(0,0,2320,960);
-    },1)
+    },.75)
   }
   // Anglers on the outer walk in storm capes. The rods dip out over
   // the water; the silhouettes sit behind the railing, never on the path.
@@ -1499,7 +1429,7 @@
       beam(g,69,148,113,88,1.4,'#a26b3c');
       paint('M120 76 Q150 29 198 13',null,iron,2.1);
       paint('M120 74 Q165 15 198 12',null,'#dfbea0',.75);
-      beam(g,198,13,203,203,.63,'#cfefff96');
+
       pivot(g,82,143,5);
       for(const x of [75,83]){disk(g,x,x===75?137:126,4,iron);disk(g,x,x===75?136:125,2,'#ad7247')}
       for(let i=0;i<15;i++)disk(g,29+9*cos(i*19),127+sin(4.1*i)*21,.51,'#aad5d586');
@@ -1577,10 +1507,32 @@
       }
     },1.5)
   }
-  function crossing(c,left,t,floor,route){
+  function bonito(){
+    return plate('bonito',64,38,g=>{
+      const shape=new Path2D('M4 19Q16 3 31 9L50 18 62 9 57 21 61 30 49 23Q19 36 4 19Z');
+      g.fillStyle=enamel(g,30,'#152036','#287284','#eddcb6','#8bacbb');
+      g.fill(shape);g.strokeStyle='#0b1426';g.lineWidth=1.5;g.stroke(shape);
+      for(let j=0;j<4;j++)beam(g,18+6*j,10+1.1*j,22+j*6,16+j,.95,iron);
+      disk(g,12,18,2,'#fff3bb');disk(g,12,18,1,iron);
+    });
+  }
+  function catchLine(c,x,player,t){
+    const close=sat((player-x+230)/350);
+    const arc=close*close*(3-2*close);
+    const bob=3*sin(t*4.5+x),dy=-8-116*arc+bob*arc;
+    const dx=x+199+13*sin(t*2.4+x)*arc;
+    beam(c,x+198,-212,dx,dy,.84,'#ffecdbae');
+    if(arc>.04){
+      c.save();c.translate(dx,dy);c.rotate(1.34+.21*sin(t*5+x));
+      c.scale(.68,.68+.07*sin(t*8+x));c.drawImage(bonito(),-5,-19,64,38);c.restore();
+    }
+  }
+  function crossing(c,left,t,floor,route,player,ink){
     const east=route===3;
     c.save();c.translate(left,floor);
     if(left+1840<1280&&left+4160>0)c.drawImage(straitMist(east),1840,-710,2320,960);
+    // Ferry silhouettes and animated wakes sit behind the suspension rail.
+    RainCity.spanTraffic(c,left,t,player,east);
     if(east){
       // Two towers, two anchorages, and a parabolic centre span.
       const y=x=>-180-420*((x-3000)/1920)**2;
@@ -1592,7 +1544,8 @@
           if(sx< -118||sx>1398)continue;
           beam(c,x,a,x,-74,5,iron);beam(c,x+1,a,x+1,-74,1.8,'#ea5d6a');
           beam(c,x,a,xx,b,15,iron);beam(c,x,a,xx,b,9,'#ad2542');beam(c,x,a-3,xx,b-3,2,'#ff7464');
-          disk(c,x,a,4,'#ffe3c8');glow(c,x,a,20,'#ff585a95')
+          const lit=sat((player-(i?6000-x:x)+180)/135);
+          disk(c,x,a,lit?5:3,lit?'#fff4cf':'#e8ab8a');glow(c,x,a,lit?40:18,(ink||'#ff585a')+'95',.49+lit*.51)
         }
         c.drawImage(straitTower(),990,-700,180,700);
         c.restore()
@@ -1600,7 +1553,7 @@
     }else{
       for(const x of [440,1350,1431,2160,3865,3970,4780,5481]){
         if(left+x>1280||left+x< -215)continue;
-        c.drawImage(angler(x%3===0),x,-225,212,218);
+        c.drawImage(angler(x%3===0),x,-225,212,218);catchLine(c,x,player,t);
       }
       // Tram contact wire and support brackets flank the Golden Horn.
       beam(c,120,-291,5880,-291,2,'#09142b');beam(c,120,-289,5880,-289,1,'#72809f');
@@ -1613,7 +1566,12 @@
     }
     for(let x=120;x<=5880;x+=720){
       if(left+x< -120||left+x>1400)continue;
-      c.drawImage(bridgeLamp(east),x-110,-382,220,382)
+      c.drawImage(bridgeLamp(east),x-110,-382,220,382);
+      const wake=sat((player-x+420)/362)*sat((x+510-player)/396);
+      if(wake>.02){
+        glow(c,x,-302,122,ink+'71',wake);
+        c.save();c.translate(x,-6);c.scale(1,.18);glow(c,0,0,148,ink+'ab',wake);c.restore();
+      }
     }
     for(let x=120;x<5880;x+=384)if(left+x> -390&&left+x<1280)c.drawImage(spanRail(east),x,-110,384,110);
     c.restore()
@@ -1654,5 +1612,15 @@
     }
     wait();
   }
-  window.RainPassage={ready,crossing,draw,lantern,signal,arrow,lock,pulley,manifest,openingCargo};
+  // Reuse the same painted wood, iron and enamel on background buildings.
+  // None of this trim touches a collision or makes the facade a new ledge.
+  function cornice(c,style,x,y,w,h){
+    if(style==='crane')c.drawImage(wharf,3,304,2166,166,x,y,w,h);
+    else if(style==='beam')c.drawImage(transit,2,383,2168,158,x,y,w,h);
+    else if(style==='screen')c.drawImage(wharf,5,488,2162,230,x,y,w,h);
+    else if(style==='tent')c.drawImage(transit,44,560,2084,164,x,y,w,h);
+    else if(style==='tile')c.drawImage(eaves,12,304,2148,118,x,y,w,h);
+    else c.drawImage(eaves,9,492,2157,197,x,y,w,h);
+  }
+  window.RainPassage={ready,cornice,carriageWheel,crossing,draw,lantern,signal,arrow,lock,pulley,manifest,openingCargo};
 })();

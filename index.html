@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="edition" content="3.1.0-crossings">
 <title>Ronin of Two Shores</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081322">
@@ -29,11 +30,14 @@ if(location.protocol==='https:'||location.protocol==='http:'){
   </section>
   <div id="fade"></div>
 </main>
+<template id="sources">
 <script src="rain/three.js"></script>
 <script src="rain/score.js"></script>
 <script src="rain/audio.js"></script>
 <script src="rain/levels.js"></script>
 <script src="rain/sim.js"></script>
+<script src="rain/techniques.js"></script>
+<script src="rain/contraptions.js"></script>
 <script src="rain/hero.js"></script>
 <script src="rain/foes.js"></script>
 <script src="rain/cats.js"></script>
@@ -45,6 +49,88 @@ if(location.protocol==='https:'||location.protocol==='http:'){
 <script src="rain/scene.js"></script>
 <script src="rain/controls.js"></script>
 <script src="rain/atlas.js"></script>
+<script src="rain/journey.js"></script>
+<script src="rain/signal.js"></script>
+<script src="rain/bloom.js"></script>
+<script src="rain/patrol.js"></script>
+<script src="rain/folk.js"></script>
+<script src="rain/finale.js"></script>
+<script src="rain/passengers.js"></script>
 <script src="rain/main.js"></script>
+</template>
+<script id="launch">
+/* A returning visitor can get the new HTML from the network and the old
+   code from a still-active worker. Load the ordered classic scripts only
+   once the controlling edition matches. Never restart an active game. */
+(() => {
+  'use strict';
+  const label=document.querySelector('.load');
+  const release=document.querySelector('meta[name=edition]').content;
+  const path=new URL('sw.js',location.href).href;
+  const worker=/^https?:$/.test(location.protocol)&&navigator.serviceWorker;
+  function info(text){label.firstChild.nodeValue=text}
+  function boot(refresh){
+    if(refresh){
+      const style=document.querySelector('link[rel=stylesheet]');
+      style.href=new URL('rain/style.css?'+encodeURIComponent(release),location.href);
+    }
+    info('RONIN OF TWO SHORES');
+    const batch=document.querySelector('#sources');
+    const scripts=batch.content.querySelectorAll('script');
+    for(const ref of scripts){
+      const tag=document.createElement('script');
+      tag.async=false;tag.src=ref.getAttribute('src');
+      tag.onerror=retry;
+      document.body.append(tag);
+    }
+    batch.remove();
+  }
+  function retry(){
+    if(!label.isConnected)return;
+    info('The crossing could not load. ');
+    const key=document.createElement('button');
+    key.textContent='Try again';key.onclick=()=>location.reload();
+    key.style.cssText='cursor:pointer;color:#ffdb91;background:#111829;padding:12px 24px;border:1px solid #d79a5a';
+    label.replaceChildren(label.firstChild,key)
+  }
+  function edition(controller){
+    if(!controller)return Promise.resolve(null);
+    return new Promise(resolve=>{
+      const q=new MessageChannel();
+      const done=result=>{clearTimeout(limit);q.port1.close();resolve(result)};
+      const limit=setTimeout(()=>done(null),500);
+      q.port1.onmessage=e=>done(e.data);
+      try{controller.postMessage('ronin-edition',[q.port2])}catch(_){done(null)}
+    })
+  }
+  async function start(){
+    if(!worker||worker.controller?.scriptURL!==path)return boot(false);
+    if(await edition(worker.controller)===release)return boot(false);
+    info('Updating both shores…');
+    const waiting=new Promise((resolve,reject)=>{
+      let settled=false;
+      const finish=ok=>{
+        if(settled)return;
+        settled=true;clearTimeout(timer);
+        worker.removeEventListener('controllerchange',check);
+        ok?resolve():reject(new Error('Edition unavailable'));
+      };
+      const timer=setTimeout(()=>finish(false),55000);
+      async function check(){
+        if(await edition(worker.controller)===release)finish(true)
+      }
+      worker.addEventListener('controllerchange',check);
+      check();
+      worker.register('./sw.js',{updateViaCache:'none'}).then(async reg=>{
+        if(!reg.installing&&!reg.waiting)await reg.update();
+        check()
+      }).catch(()=>{ /* The browser may already have an update in flight. */ });
+    });
+    await waiting;
+    boot(true)
+  }
+  start().catch(retry)
+})();
+</script>
 </body>
 </html>

@@ -363,7 +363,7 @@
       // one costly draw here.
       let west=abs(p.x-k.x+84)<190,east=abs(p.x-k.x-84)<190;
       for(const e of s.enemies){
-        if(e.kind==='drone'||abs(e.y-k.y)>230)continue;
+        if((e.role||e.kind)==='drone'||abs(e.y-k.y)>230)continue;
         if(abs(e.x-k.x+84)<190)west=true;
         if(abs(e.x-k.x-84)<190)east=true;
       }
@@ -394,7 +394,7 @@
   function figure(actor,render,t,reflections){
     const surface=Nocturne.receiver(actor);
     if(!surface)return render(ctx,actor,t,t);
-    const standing=abs(surface.y-actor.y)<4&&actor.kind!=='drone';
+    const standing=abs(surface.y-actor.y)<4&&(actor.role||actor.kind)!=='drone';
     const depth=surface.kind==='train'?8:surface.thin?10:RainCity.three?23:16;
     const x=surface.x-actor.x;
     const paint=layers[actor.kind?1+(foeLayer++%2):0],mirror=paint.canvas;
@@ -516,10 +516,11 @@
       ctx.restore();
     }
     if(e.action==='windup')warning(e);
+    RainFoes.tell?.(ctx,e,t);
     figure(e,RainFoes.draw,t,reflections);
     const pin=e.pin&&(RainFoes.pin?.(e,t)||e.pin);
     if(pin&&t-pin.at<(e.hp<=0?.1:.38)){
-      const age=t-pin.at,metal=e.kind==='heavy'||e.kind==='engineer'||e.kind==='hunter'||e.kind==='drone'||e.kind==='ferryman';
+      const age=t-pin.at,metal=!!e.pin?.metal;
       const kick=metal?age*age*460:0;
       ctx.save();
       ctx.globalAlpha=clamp(1-(age-(metal?.09:.22))/.14,0,1);
@@ -645,6 +646,7 @@
   }
   function projectiles(s){
     for(const q of s.shots){
+      if(q.kind==='ember')continue;
       if(q.kind==='arrow'){
         ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.a);
         const wake=q.trail;
@@ -655,6 +657,7 @@
         RainPassage.arrow(ctx,0,0,0,69);
         ctx.restore();continue;
       }
+      if(window.RainFoes?.projectile?.(ctx,q,s.time))continue;
       signalShot(q,s.time);
     }
     for(const q of sparks){
@@ -735,11 +738,12 @@
     rect(51,79,w-51,7,'#2a4555');rect(51,79,(w-51)*p.energy/p.maxEnergy,7,ice);
     rect(51,79,(w-51)*p.energy/p.maxEnergy,1.65,'#c9fff3');
     rect(51,84,(w-51)*p.energy/p.maxEnergy,2,'#248a9c');
+    if(s.signal?.claimed)RainSignal.ward(ctx,w+51,65,reduce?0:s.time);
     ctx.globalAlpha=px>920?fade:1;
     path([978,26,1250,26,1250,103,964,103],'#040e1eea','#8297aa60');
-    text('0'+(s.index+1),1006,56,16,gold,'center',700,'monospace');
+    text('0'+(s.index%7+1),1006,56,16,gold,'center',700,'monospace');
     line(1023,40,1017,59,'#8593a1',1.2);
-    text(s.level.name.toUpperCase(),1035,56,17);
+    text(s.level.name.toUpperCase(),1035,56,s.level.name.length>17?13:17);
     const progress=clamp(p.x/s.level.width,0,1);
     rect(986,69,231,3,'#324357');rect(986,69,231*progress,3,ice);
     ctx.drawImage(ticket,1205,78,20,20);text(save.cash+' TOKENS',1199,93,14,gold,'right',670,'monospace');
@@ -754,9 +758,9 @@
       ctx.restore();
     }
     if(!s.level.bossKind||s.targetsLeft){
-      text(s.targetsLeft?'MARKED   '+s.targetsLeft:'GATE OPEN',987,93,12,s.targetsLeft?gold:ice,'left',650,'monospace');
+      text(s.nextTarget?.patrol?'PATROL':s.targetsLeft?'MARKED   '+s.targetsLeft:'PATH CLEAR',987,93,12,s.targetsLeft?gold:ice,'left',650,'monospace');
       const target=s.nextTarget;
-      if(target&&(abs(target.x-cam-640)>half+18)){
+      if(target&&!(s.signal?.visible&&s.signal.kind==='order')&&!s.machine?.active&&abs(target.x-cam-640)>half+18){
         const dir=target.x<cam?-1:1,x=dir===1?1249:31,y=clamp((target.y+shift-90)*z,160,560);
         path([x-dir*15,y-11,x+dir*6,y,x-dir*15,y+11],gold,ink,3);
       }
@@ -766,11 +770,11 @@
       if(px>352&&px<910)ctx.globalAlpha=fade;
       const e=s.boss;
       rect(391,32,498,50,'#030e1ef0');
-      text(e.kind==='collector'?'THE COLLECTOR':'THE IRON FERRYMAN',640,56,17,paper,'center');
+      text(({collector:'THE COLLECTOR',janissary:'THE IVORY JANISSARY',cranequeen:'THE CRIMSON CRANE',basilisk:'THE BASILISK',emperor:'THE IMMORTAL EMPEROR'})[e.kind]||'THE IRON FERRYMAN',640,56,17,paper,'center');
       rect(403,66,474,6,'#3f2834');bar(403,66,474,6,e,s.time,red);
       ctx.globalAlpha=1;
     }
-    if(fps)text(fps+' FPS',35,130,16,ice,'left',700,'monospace');
+    if(fps)text(fps+' FPS',35,s.journey?.gift?156:130,16,ice,'left',700,'monospace');
     // Keep notices off the landing area. A memory can last four seconds
     // and must not displace cable, dive or guard prompts during that time.
     if(notice&&!(s.cleared&&s.level.link&&p.x>=s.level.link.start)){
@@ -790,6 +794,7 @@
       if(n.sub)text(n.sub,640,y+47,16,paper,'center',500);
       ctx.globalAlpha=1;
     }
+    if(s.machine?.active||s.machine?.near||s.journey?.active||s.signal?.visible||s.streetWorks?.until>s.time)return;
     if(!p.ground&&p.action==='fall'&&p.airJump&&p.vy>460&&p.y>520){
       if(s.nearHook)prompt('grapple','Grapple',px,(p.y+shift-180)*z);
       else prompt('jump','Jump again',px,(p.y+shift-180)*z);
@@ -843,7 +848,13 @@
     RainPassage.draw(ctx,s,worldX,t,reflections);
     Nocturne.pools(ctx,s,worldX-200,worldX+1480);
     if(Nocturne.active)RainImpact.ground?.(ctx,s);
-    items(s,worldX,t);drawAccents();window.RainCats?.draw(ctx,s,worldX,t,reflections);
+    items(s,worldX,t);drawAccents();if(s.index!==10&&s.index!==11)window.RainCats?.draw(ctx,s,worldX,t,reflections);
+    window.RainFinale?.draw(ctx,s,worldX,t,reduce);
+    window.RainPatrol?.light(ctx,s,worldX,reduce?0:t);
+    window.RainFolk?.depart(ctx,s,worldX,t,reduce);
+    window.RainFolk?.home(ctx,s,worldX,t,reduce);
+    window.RainSignal?.draw(ctx,s,worldX);
+    window.RainMachines?.draw(ctx,s,worldX,t);
     const mark=s.bowMark;
     if(mark&&s.p.energy>=21&&RainInput.device!=='mouse'){
       const r=31+2*sin(t*4);
@@ -858,13 +869,14 @@
     for(const e of s.enemies)if(abs(e.x-worldX-640)<640/z+340){
       ctx.save();ctx.translate(e.x,e.y);enemy(e,s.time,reflections);ctx.restore();
     }
+    window.RainJourney?.tailwind?.(ctx,s,reduce);
     const p=drawnHero(s.p);
     ctx.save();ctx.translate(p.x,p.y);
     motion(p,s.time);
     const lead=figure(p,Ronin.draw,s.time,reflections);
-    ctx.restore();wetStep(p,lead,s.time);projectiles(s);RainImpact.draw(ctx);
+    ctx.restore();wetStep(p,lead,s.time);projectiles(s);window.RainFinale?.front(ctx,s,worldX,t,reduce);RainBloom.draw(ctx,s,reduce);window.RainMachines?.front?.(ctx,s,worldX,t);window.RainJourney?.world?.(ctx,s);if(s.index>=7)window.RainTech?.draw(ctx,s);RainImpact.draw(ctx);
     if(bloom)lampLight(s,worldX,t,p);grade=grades[s.index]||null;
-    ctx.restore();if(showHUD)hud(s,cam,t,save,fps);airThin=s.index===6?.4:1;weather(t,cam,false,roof(s,cam),reflections?1:.6);
+    ctx.restore();if(showHUD){hud(s,cam,t,save,fps);window.RainJourney?.hud(ctx,s);RainBloom.hud(ctx,s,fps);window.RainSignal?.hud(ctx,s)}airThin=s.index===6?.4:1;if(s.index<7||s.index===12)weather(t,cam,false,roof(s,cam),reflections?1:.6);else{sky.clearRect(0,0,1280,720);if(washed)sky.canvas.style.backgroundImage=washed='';}
   }
   function clear(){grade=null;notice=award=null;kick.age=1;pain=0;sparks.length=0;ripples.length=0;accents.length=0;plant.deck=null;plant.id=-1}
   window.RainScene={size,draw,advance,weather,effect,clear,toast};

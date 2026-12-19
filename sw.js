@@ -1,7 +1,7 @@
 /* Ronin of Two Shores. Bump VERSION whenever a shipped file changes.
    Never share caches between games or between live and preview scopes. */
 'use strict';
-const VERSION = '2.9.0-strait';
+const VERSION = '3.1.0-crossings';
 const ASSETS = [
   "index.html",
   "manifest.webmanifest",
@@ -59,6 +59,30 @@ const ASSETS = [
   "rain/main.js",
   "rain/scene.js",
   "rain/sim.js",
+  "rain/techniques.js",
+  "rain/contraptions.js",
+  "rain/journey.js",
+  "rain/signal.js",
+  "rain/bloom.js",
+  "rain/patrol.js",
+  "rain/folk.js",
+  "rain/finale.js",
+  "rain/passengers.js",
+  "rain/art/empire0.webp",
+  "rain/art/map7.jpg",
+  "rain/art/empire1.webp",
+  "rain/art/map8.jpg",
+  "rain/art/empire2.webp",
+  "rain/art/map9.jpg",
+  "rain/art/empire3.webp",
+  "rain/art/map10.jpg",
+  "rain/art/empire4.webp",
+  "rain/art/map11.jpg",
+  "rain/art/empire5.webp",
+  "rain/art/map12.jpg",
+  "rain/art/empire6.webp",
+  "rain/art/map13.jpg",
+
   "rain/style.css",
   "rain/three.js"
 ];
@@ -68,6 +92,9 @@ const CACHE = PREFIX + VERSION;
 const files = new Set(ASSETS.map(name => new URL(name, SCOPE).href));
 const INDEX = new URL('index.html', SCOPE).href;
 
+self.addEventListener('message',event=>{
+  if(event.data==='ronin-edition'&&event.ports[0])event.ports[0].postMessage(VERSION);
+});
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     // Cache.addAll is atomic. A missing file leaves the previous worker usable.

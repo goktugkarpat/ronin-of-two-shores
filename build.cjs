@@ -10,7 +10,10 @@ for(const key of fs.readdirSync(path.join(__dirname,'rain/art'))){
   if(key.endsWith('.webp')||key.endsWith('.jpg'))art[key]=inline('rain/art/'+key);
 }
 const css=read('rain/style.css').replace(/url\(art\/([^)]+)\)/g,(_,key)=>'url('+art[key]+')');
-const html=read('index.html').replace(/<link[^>]*>/g,'').replace(/<script>[^<]*manifest\.webmanifest[^<]*<\/script>/,'')
+const html=read('index.html')
+  .replace('<template id="sources">','')
+  .replace(/<\/template>\s*<script id="launch">[\s\S]*?<\/script>/,'')
+  .replace(/<link[^>]*>/g,'').replace(/<script>[^<]*manifest\.webmanifest[^<]*<\/script>/,'')
   .replace('</head>',()=>'<style>'+css+'</style><link rel="icon" href="'+inline('rain/art/small.png')+'"></head>')
   .replace('<body>',()=>'<body><script>window.RainTextures='+JSON.stringify(art)+'</script>')
   .replace(/<script src="(rain\/[a-z]+\.js)"><\/script>/g,(_,name)=>{

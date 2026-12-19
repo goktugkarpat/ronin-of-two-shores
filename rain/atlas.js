@@ -25,8 +25,8 @@
     [[1021.7,31.5],[1020.1,30.7],[1018,30.3]],
     [[1018,30.3],[1016.5,28.7],[1015.8,27.2],[1013.3,26.5],[1012.9,25.3],[1011.4,24.8]]
   ].map(leg=>leg.map(project));
-  function itinerary(state){
-    let i=2*state.index,x=state.p.x,start=RainLevels[state.index].width;
+  function itinerary(state,legs,names,offset){
+    let i=2*(state.index-offset),x=state.p.x,start=RainLevels[state.index].width;
     let t=x/start;
     if(x<0&&i){i--;t=1+x/6000}
     else if(x>start&&state.level.link){i++;t=(x-start)/(state.level.link.origin-start)}
@@ -36,7 +36,7 @@
     let j=1;
     while(d[j]<dist)j++;
     const tip=points[j].map((z,k)=>points[j-1][k]+(z-points[j-1][k])*(dist-d[j-1])/(d[j]-d[j-1]));
-    const crossing=['Galata Bridge','Tophane','Beşiktaş','Bosphorus Bridge','Nakkaştepe','Paşalimanı'];
+    const crossing=offset?['Gülhane Park','Imperial Gate','Hagia Sophia','Kumkapı tunnels','Cerrahpaşa','Land walls']:['Galata Bridge','Tophane','Beşiktaş','Bosphorus Bridge','Nakkaştepe','Paşalimanı'];
     return {tip,location:i%2?crossing[(i-1)/2]:names[i/2],done:path([...legs.slice(0,i).flat(),...points.slice(0,j),tip])}
   }
   const land=[
@@ -49,11 +49,11 @@
   ].map(bank=>bank.map(project));
 
   const gold='#ffcd83',red='#ff5245',ice='#88ebee',milk='#fff2da',muted='#9aafbf';
-  const photos=stops.map((_,i)=>{
+  const photos=[...stops,...stops].map((_,i)=>{
     const name='map'+i+'.jpg';
     return window.RainTextures?.[name]||'rain/art/'+name;
   });
-  let atlasBase;
+  let atlasBase,secondBase;
   const routes=[
     'Dash on a moving tram to boost it.',
     'Dive from an awning to stun a patrol.',
@@ -75,10 +75,10 @@
   const textAt=(x,y,str,size,c=milk,anchor='start',style='')=>'<text x="'+x+'" y="'+y+'" fill="'+c+'" font-size="'+size+'" text-anchor="'+anchor+'" style="'+style+'">'+str+'</text>';
   const micro=(x,y,s,c=gold,a='start')=>textAt(x,y,s,15,c,a,'font-family:monospace;font-weight:bold;letter-spacing:2px');
   const titleAt=(x,y,s,size)=>textAt(x,y,s,size,milk,'start','font: bold '+size+'px Georgia,serif');
-  function chart(){
+  function chart(second=false){
     let seed=1917;
     const rand=()=> (seed=seed*16807%2147483647)/2147483647;
-    let blocks='',lights='',wakes='',coast=land.map(p=>path(p)+'Z').join('');
+    let blocks='',lights='',wakes='',coast=second?coastII:land.map(p=>path(p)+'Z').join('');
     for(let y=-120;y<720;y+=32){
       for(let x=-200;x<1240;){
         const w=10+rand()*39,h=10+rand()*18;
@@ -92,8 +92,8 @@
     for(const d of ['M-40 303Q180 323 295 127T540 89L703 120','M55 510Q177 366 363 380L624 80','M110 0L296 175L509 236','M583 535L942 206L1040 48','M1000 510Q845 364 922 98L950 0','M-20 482L256 169L240 0','M710 305Q870 220 1040 384','M0 204Q204 188 402 300L458 465']){
       roads+=line(d,'#091720',11)+line(d,'#43505b',3)+line(d,'#c49259',1,'stroke-dasharray="1 9"')
     }
-    const bridge=path(legs[1])+path(legs[7]);
-    const landmarks=[ [960,22.3,962,25.2],[965.6,20.6,967.4,23.2] ].map(b=>path([project(b.slice(0,2)),project(b.slice(2))])).join('');
+    const bridge=second?'M695 64L746 0':path(legs[1])+path(legs[7]);
+    const landmarks=second?'M85 541L105 457L68 319L94 192L208 0':[ [960,22.3,962,25.2],[965.6,20.6,967.4,23.2] ].map(b=>path([project(b.slice(0,2)),project(b.slice(2))])).join('');
 
     return `<defs>
       <clipPath id="shore"><path d="${coast}"/></clipPath>
@@ -109,13 +109,15 @@
       ${line(landmarks,'#8096a2',4)}${line(bridge,'#06101b',16)}${line(bridge,'#ccac8c',12)}${line(bridge,'#16222c',9)}
       ${line('M680 95l-12 20M765 148l-12 20','#fb774f',5)}
       <rect width="1020" height="550" fill="url(#shade)"/>
-      <g transform="translate(513 229) rotate(-32)">${textAt(0,0,'BOSPHORUS',18,'#9beaf1','middle','letter-spacing:4px;font-family:Georgia')}</g>
+      ${second?`<g transform="translate(605 438)">${textAt(0,0,'SEA OF MARMARA',18,'#9beaf1','middle','letter-spacing:4px;font-family:Georgia')}</g>
+      ${micro(764,32,'GOLDEN HORN',ice)}${micro(305,169,'OLD CITY',gold)}${line('M808 480v7h150v-7',gold,2)}${micro(883,472,'1 KM',gold,'middle')}`:`      <g transform="translate(513 229) rotate(-32)">${textAt(0,0,'BOSPHORUS',18,'#9beaf1','middle','letter-spacing:4px;font-family:Georgia')}</g>
       <path d="M164 423L196 445H227" stroke="#aae2ee" stroke-width="1.4" fill="none"/><g transform="translate(292 450)">${textAt(0,0,'GOLDEN HORN',13,'#aae2ee','middle','letter-spacing:1.4px;font-family:Georgia')}</g>
       <g transform="translate(442 417)"><path d="M-6 6H6L4 -9H-4ZM-8 -9H8L0 -18Z" fill="#ffcc82"/><circle cy="-5" r="2" fill="#fff5ca"/>${line('M-14 9h28M-8 13H8',ice,1.4)}${textAt(0,34,'Maiden’s Tower',15,ice,'middle')}</g>
       ${micro(113,157,'EUROPE','#adc3c9')}${micro(874,363,'ASIA','#adc3c9')}
       ${line('M848 500v7h107v-7',gold,2)}${micro(902,495,'1 KM',gold,'middle')}
+`}
       <g transform="translate(950 68)">${micro(0,-26,'N',gold,'middle')}<circle r="21" stroke="#b69767" fill="none"/><path d="M0-21L7 12L0 6L-7 12Z" fill="#edb674"/>${line('M-28 0H-14M14 0H28M0 14V27',gold)}</g>
-      ${line('M48 46h33',red,3)}${micro(94,51,'NEW BOSPHORUS    /    01')}${titleAt(46,108,'Rain District',53)}
+      ${line('M48 46h33',red,3)}${micro(94,51,second?'NEW BOSPHORUS    /    02':'NEW BOSPHORUS    /    01')}${titleAt(46,108,second?'The Sunken Empire':'Rain District',second?43:53)}
       </g>`;
   }
 
@@ -124,7 +126,7 @@
     memory:['#72ceff','M0 4Q-9 3-9-7L-4-3L0-10L4-3L9-7Q9 3 0 4V11M0 10L-6 6M0 9L6 5','Memory'],
     boss:['#ff7568',routeIcons[3],'Boss']
   };
-  const keepsakes=['Paper boat','Market token','Conductor’s whistle','Closing order','Tulip pattern','Shore photograph'];
+  const keepsakes=['Paper boat','Market token','Conductor’s whistle','Closing order','Tulip pattern','Shore photograph',null,'Station clock','Plane leaf','Silk knot','Bronze scale','Blue lamp','Gold mask'];
   function badge(kind,x,y,name){
     const [c,d,label]=symbols[kind];
     return '<g data-mark="'+kind+'" transform="translate('+x+' '+y+')"><title>'+(name||label)+'</title><circle r="14" stroke="'+c+'" fill="#05101e"/>'+line(d,c,2,'class="ink" pathLength="1"')+'</g>';
@@ -156,18 +158,30 @@
       result.push({kind:'memory',x:relic.x,y:relic.y,label:keepsakes[i]});
     if(l.bossKind){
       const boss=l.encounters.find(e=>e.kind===l.bossKind);
-      result.push({kind:'boss',x:boss.x,y:boss.y,label:l.bossKind==='collector'?'The Collector':'Iron Ferryman'});
+      result.push({kind:'boss',x:boss.x,y:boss.y,label:({collector:'The Collector',janissary:'Ivory Janissary',cranequeen:'Crimson Crane',basilisk:'Basilisk',emperor:'Immortal Emperor'})[l.bossKind]||'Iron Ferryman'});
     }
     return result;
   }
+  const north={pins,names,stops,legs,routes,routeIcons};
+  // North-up peninsula. Local longitude/latitude in thousandths of a degree.
+  // 1 km = 150 px at 41 degrees north. The buried connection is fictional.
+  const peninsula=([lon,lat])=>[Math.round((lon-915)*12.60),Math.round((22-lat)*16.70)];
+  const southStops=[[977.222,15],[984,13],[976.94,5.28],[977.78,8.06],[952.50,4.72],[933.06,-.28],[923.093,-6.648]].map(peninsula);
+  const coastII=path([[910,30],[947,30],[957,24],[965,20],[970.6,17.9],[976.2,17.3],[981,17.4],[986,16.8],[986.8,15.5],[985.8,11.2],[985.8,7.4],[984.2,4.7],[980,1.9],[973.8,1.4],[968,1.6],[965,1.25],[961,1.5],[957,.7],[955,-1.4],[951,-2.5],[946,-2.4],[944,-1.8],[941,-2.4],[936,-3.1],[934,-4.2],[930,-6.6],[927,-9.9],[925,-11.4],[920,-12.5],[910,-14]].map(peninsula))+'Z';
+  const [gar,palace,square,cistern,rail,forge,keep]=southStops;
+  const south={stops:southStops,names:['Sirkeci','Topkapı','Sultanahmet','Yerebatan','Yenikapı','Samatya','Yedikule'],
+    pins:[[696,92,-1],[953,160,-1],[959,353,-1],[657,205,-1],[486,350,-1],[289,275,-1],[85,413,1]],
+    routeIcons:[5,1,4,5,0,2,6].map(i=>routeIcons[i]),routes:[5,1,4,5,0,2,6].map(i=>routes[i]),
+    legs:[[gar,[798,131]],[[798,131],peninsula([980.5,12.7]),palace],[palace,[853,189]],[[853,189],[815,228],[787,254],square],[square,[767,270]],[[767,270],[773,240],cistern],[cistern,[767,221]],[[767,221],[699,239],[613,297],[559,302],rail],[rail,[426,283]],[[426,283],[354,304],[298,337],forge],[forge,[194,396]],[[194,396],[143,445],keep],[keep,[91,467]]]};
   function draw(ui,state,profile,selected,input,inspectStreet,play){
     const all=RainLevels.map((l,i)=>marksFor(l,i,profile)),marks=all[selected];
     const pad=input.device==='pad';
     const cur=state.index,l=RainLevels[selected],here=cur===selected,seen=selected<=cur;
-    let s=atlasBase??=chart();
+    const offset=cur>=7?7:0,{pins,names,stops,legs,routes,routeIcons}=offset?south:north;
+    let s=offset?(secondBase??=chart(true)):(atlasBase??=chart());
     const keep=!!ui.firstElementChild?.dataset?.atlas;
 
-    const {tip,done,location}=itinerary(state);
+    const {tip,done,location}=itinerary(state,legs,names,offset);
     const course=path(legs.flat());
     s+=line(course,'#051522',9)+line(course,'#c1e6f0',3.4,'stroke-dasharray="5 7"');
     s+=line(done,'#ff9632',9,'filter="url(#bloom)" opacity=".65"')+line(done,gold,4.5,'class="ink" pathLength="1"');
@@ -175,18 +189,18 @@
     // Only the small port rings denote geographic locations.
 
     stops.forEach(([x,y],i)=>{
-      const [px,py,dir]=pins[i],on=i===selected,now=i===cur,c=now?milk:i<cur?gold:'#bfd4df',label=RainLevels[i].name;
+      const [px,py,dir]=pins[i],on=i+offset===selected,now=i+offset===cur,c=now?milk:i+offset<cur?gold:'#bfd4df',label=RainLevels[i+offset].name;
       const anchor=dir<0?'end':'start',lx=dir*39;
       const leader='M'+px+' '+py+'L'+x+' '+y;
       s+=line(leader,'#041323',4)+line(leader,now?'#ff6c59':c,1.5)+
        '<circle cx="'+x+'" cy="'+y+'" r="6" fill="#071820" stroke="'+c+'" stroke-width="3"/>';
       const letters='font-weight:700;paint-order:stroke;stroke:#061321;stroke-width:6px';
-      s+='<g class="pin" data-pin="'+i+'" transform="translate('+px+' '+py+')" role="button" aria-label="'+label+' · '+names[i]+'">'+
+      s+='<g class="pin" data-pin="'+(i+offset)+'" transform="translate('+px+' '+py+')" role="button" aria-label="'+label+' · '+names[i]+'">'+
        '<rect x="'+(dir>0?20:-198)+'" y="-27" width="178" height="54" rx="7" fill="#061425" opacity=".81"/>'+
        (on?'<g class="sel"><circle r="33" fill="none" stroke="'+(now?red:gold)+'" stroke-width="2"/><circle class="spin" r="29" fill="none" stroke="'+milk+'" stroke-dasharray="1 7"/></g>':'')+
        '<circle class="rim" r="23" fill="'+(now?'#ba202d':'#081624')+'" stroke="'+c+'" stroke-width="2" style="animation-delay:'+(i*.07).toFixed(2)+'s"/>'+line(routeIcons[i],c,2,'class="ink" pathLength="1" style="animation-delay:'+(.12+i*.07).toFixed(2)+'s"')+
-       all[i].map((m,j)=>badge(m.kind,dir*(53+j*33),i===1||i===2?-42:42,m.label)).join('')+
-       textAt(lx,-4,label,19,on?milk:c,anchor,letters)+
+       all[i+offset].map((m,j)=>badge(m.kind,dir*(53+j*33),offset?(i===2||i===3||i===6?-42:39):i===1||i===2?-42:42,m.label)).join('')+
+       textAt(lx,-4,label,label.length>17?14:label.length>14?16:19,on?milk:c,anchor,letters)+
        textAt(lx,17,names[i].toLocaleUpperCase('tr-TR'),14,on?gold:ice,anchor,'letter-spacing:1.5px;font-weight:600')+
        (now?'<g transform="translate(-38 -58)">'+cat+'</g>':'')+'</g>'
     });
@@ -194,7 +208,7 @@
     s+='<circle cx="467" cy="509" r="7" fill="#e5372d" stroke="#fff7cf" stroke-width="2"/>'+micro(486,515,'NOW',milk)+textAt(534,515,location,20,gold,'start','font-weight:bold');
     s+=line('M48 510h38',gold,4)+micro(98,515,'TRAVELLED',milk)+line('M261 510h40',muted,3,'stroke-dasharray="6 6"')+micro(312,515,'AHEAD',muted);
     s+='<image x="1018" y="0" width="422" height="268" preserveAspectRatio="xMidYMid slice" href="'+photos[selected]+'"/><rect x="1018" width="422" height="268" fill="url(#shadeR)"/>'+line('M1018 0V550','#6c6457')+
-     micro(1054,267,'STREET  0'+(selected+1)+'   /   07')+titleAt(1051,316,l.name,41)+textAt(1054,350,l.subtitle,20,'#c9d9df')+line('M1054 370H1404','#3a4856')+
+     micro(1054,267,'STREET  0'+(selected-offset+1)+'   /   07')+titleAt(1051,316,l.name,l.name.length>16?29:41)+textAt(1054,350,l.subtitle,20,'#c9d9df')+line('M1054 370H1404','#3a4856')+
      '<circle cx="1062" cy="396" r="6" fill="'+(here?red:seen?gold:muted)+'"/>'+micro(1082,402,here?'YOU ARE HERE':seen?'CLEARED':'UP AHEAD',here?'#ff7965':seen?gold:muted);
     const goal=state.cleared?'Next  /  Street exit':state.targetsLeft?'Seals left  /  '+state.targetsLeft:'Next  /  Boss arena';
     const stamped=profile.run.ids.includes('rain-'+selected+'-flair');
@@ -205,11 +219,27 @@
       const y=463+j*32;
       s+=badge(m.kind,1067,y,m.label)+textAt(1091,y+6,m.label+(m.kind==='boss'&&defeated?'  ·  Defeated':''),18,symbols[m.kind][0]);
     });
-    s+=line('M0 550H1440M48 744H1392','#384757')+micro(48,587,'0'+(selected+1)+'   /   '+l.name.toUpperCase())+micro(1052,587,'STREET EXIT',gold)+micro(1282,587,'GRAPPLE',ice);
+    s+=line('M0 550H1440M48 744H1392','#384757')+micro(48,587,'0'+(selected-offset+1)+'   /   '+l.name.toUpperCase())+micro(1052,587,'STREET EXIT',gold)+micro(1282,587,'GRAPPLE',ice);
     s+=badge('passage',492,581)+micro(515,587,'PASSAGE',symbols.passage[0])+badge('memory',680,581)+micro(703,587,'MEMORY',symbols.memory[0])+badge('boss',853,581)+micro(875,587,'BOSS',symbols.boss[0]);
     function exitIcon(x,y){return '<g transform="translate('+x+' '+y+')">'+line('M4 -6V-10H-8V10H4V6M-3 0H11M7 -4L11 0L7 4',gold,2)+'</g>'}
     s+=exitIcon(1031,582)+line('M1259 574l7 7-7 7-7-7Z',ice,2);
     const X=x=>50+1338*x/l.width,Y=y=>620+(y-120)*.212;
+    const ride=window.RainMachines?.at?.(selected);
+    if(ride){
+      const rx=X(ride.x),claimed=profile.run.ids.includes(ride.id),ink=claimed?ice:'#ffac63';
+      const glyph=(x,y)=>'<g transform="translate('+x+' '+y+')"><path d="M-13 0L0 -13L13 0L0 13Z" fill="#081721" stroke="'+ink+'" stroke-width="2"/>'+line(claimed?'M-6 0L-1 5L6 -5':'M-6 0h12M1 -5L6 0L1 5',ink,2.5)+'</g>';
+      s+='<path d="M1041 195h270l-9 42h-270Z" fill="#051220e6"/>'+glyph(1067,216)+micro(1092,222,ride.title.toUpperCase()+(claimed?'  ✓':''),ink);
+      s+=line('M'+rx+' 628V733',ink,2,'stroke-dasharray="3 4"')+glyph(rx,616);
+      const aid=window.RainSignal?.stages?.[selected];
+      if(aid){
+        const b=l.platforms.find(p=>!p.thin&&p.x===aid[0]);
+        const sx=X(aid[0]+(b?.w||0)*.5),rescued=profile.run.ids.includes('rain-'+selected+'-rescue');
+        const col=rescued?ice:milk;
+        const paper=(x,y)=>'<g transform="translate('+x+' '+y+')"><path d="M-15 -4L-9 7H9L15 -4L0 1Z M-7 -2L0 -9L7 -2" fill="#051f2e" stroke="'+col+'" stroke-width="2"/></g>';
+        s+='<path d="M1041 151h270l-9 42h-270Z" fill="#051220e6"/>'+paper(1067,172)+micro(1092,178,rescued?'NAME RECOVERED':aid[2].toUpperCase(),col);
+        s+=line('M'+sx+' 636V730',col,1.25,'stroke-dasharray="3 5"')+paper(sx,635);
+      }
+    }
     for(const p of l.platforms){
       const x=X(p.x),y=Y(p.y),w=p.w*1338/l.width;
       if(!p.thin)s+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+Math.max(0,730-y)+'" fill="#142836"/>';
@@ -233,8 +263,8 @@
     }
     s+=micro(48,785,pad?'D-PAD':'←  →',gold)+micro(137,785,'INSPECT STREET',milk)+(pad?'':micro(429,785,'HOME',gold)+micro(500,785,'MY LOCATION',milk))+ '<g class="pin" data-pin="exit"><rect x="1114" y="749" width="290" height="60" fill="transparent"/>'+micro(1254,785,pad?'B':input.keyName('atlas').toUpperCase()+' / ESC',gold,'end')+micro(1280,785,'RESUME',milk)+'</g>';
     // The route tip changes with the inspected street, not the current one.
-    s+='<g transform="translate(725,779)" stroke="'+(stamped?ice:gold)+'" stroke-width="1.7" fill="none"><path d="'+(stamped?'M-9 0L-3 6L10-8':routeIcons[selected])+'"/></g>'+
-      textAt(751,785,routes[selected],17,milk);
+    s+='<g transform="translate(725,779)" stroke="'+(stamped?ice:gold)+'" stroke-width="1.7" fill="none"><path d="'+(stamped?'M-9 0L-3 6L10-8':routeIcons[selected-offset])+'"/></g>'+
+      textAt(751,785,routes[selected-offset],17,milk);
     ui.innerHTML='<svg viewBox="0 0 1440 810" style="background:#06111e;width:100%;height:100%;display:block" xmlns="http://www.w3.org/2000/svg"><style>.pin{cursor:pointer}.pin:hover .rim{stroke:white;stroke-width:4px}.pin:hover text{fill:white}'+motion+'</style>'+s+'</svg>';
     // Presentation only: first opening inks the marks in; later the ring glides from the last stop.
     const svg=ui.firstElementChild,was=opened===svg?.parentNode&&keep?shown:-1;
@@ -242,8 +272,8 @@
       if(!keep)svg.classList.add('intro');
       const ring=svg.querySelector('.sel');
       if(ring&&was>=0&&was!==selected){
-        ring.style.setProperty('--gx',(pins[was][0]-pins[selected][0])+'px');
-        ring.style.setProperty('--gy',(pins[was][1]-pins[selected][1])+'px');
+        ring.style.setProperty('--gx',(pins[was%7][0]-pins[selected%7][0])+'px');
+        ring.style.setProperty('--gy',(pins[was%7][1]-pins[selected%7][1])+'px');
       }
       svg.dataset.atlas='1';opened=svg.parentNode;
     }
@@ -252,8 +282,8 @@
   }
   // The same seven seals as on the map, punched into the brass ticket
   // from the opening story. No additional save or unlock state.
-  function ticket(ids){
-    const earned=routeIcons.map((_,i)=>ids.includes('rain-'+i+'-flair'));
+  function ticket(ids,offset=0){
+    const earned=routeIcons.map((_,i)=>ids.includes('rain-'+(i+offset)+'-flair'));
     const count=earned.filter(Boolean).length;
     const edge='M5 2H474L478 6V26Q464 36 478 46V66L474 70H5L2 66V46Q16 36 2 26V6Z';
     let s='<svg class="fare" viewBox="0 0 480 72" role="img" aria-label="'+count+' of 7 street tricks">'+
@@ -270,10 +300,10 @@
       s+='<g transform="translate('+(144+i*49)+',36) rotate('+(hit?[-7,4,-3,5,-6,2,-4][i]:0)+')"><g'+(hit?' class="punched" style="animation-delay:'+i*.073+'s"':'')+'>'+
         '<circle r="18" fill="'+(hit?'#932c21':'none')+'" stroke="'+col+'" stroke-width="1.4" '+(hit?'':'stroke-dasharray="3 3"')+'/>'+
         (hit?'<circle r="16.2" fill="none" stroke="#edc58d" stroke-width=".9"/>':'')+
-        line(routeIcons[i],hit?'#ffe8b2':col,hit?1.95:1.4)+'</g>'+
+        line((offset?south.routeIcons:routeIcons)[i],hit?'#ffe8b2':col,hit?1.95:1.4)+'</g>'+
         (hit?'<circle class="pring" r="18" fill="none" stroke="#fff3d2" stroke-width="1.6" opacity="0" style="animation-delay:'+(.16+i*.073).toFixed(3)+'s"/>':'')+'</g>';
     }
     return s+'</svg>';
   }
-  window.RainAtlas={draw,ticket};
+  window.RainAtlas={draw,ticket,info:i=>({name:(i<7?names:south.names)[i%7],photo:photos[i],hint:(i<7?routes:south.routes)[i%7]})};
 })();

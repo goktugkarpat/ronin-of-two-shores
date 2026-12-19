@@ -4,6 +4,8 @@
 (() => {
   'use strict';
   const W = window;
+  // A capture link must remain silent, including after mute or focus toggles.
+  const capture = new URLSearchParams(W.location?.search||'').has('sessiz');
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   const hz = n => 440 * 2 ** ((n - 69) / 12);
   const floor = 0.00001;
@@ -17,6 +19,7 @@
   let grainSeed = 5221;
   let mode = 'title', zone = 0, track = 0, volume = 0.62, muted = false, paused = false;
   let step = 0, next = 0;
+  let threatUntil=-1,energy=0,phase=1;
   const scenes = ['title','play','home','boss','win'];
   // District IDs are stable even though the campaign visits the core last.
   // Rates are BPM. Tonics are lead MIDI pitches, not sub-bass octaves.
@@ -28,7 +31,7 @@
     { bpm:139, boss:148, tonic:61, rain:.026, lead:'pulse',  pluck:'bronze' }, // forge
     { bpm:144, boss:152, tonic:64, rain:.038, lead:'cloud',  pluck:'cloud'  }  // skyline
   ];
-  const silent = () => muted || paused || volume === 0 || !!W.document?.hidden;
+  const silent = () => capture || muted || paused || volume === 0 || !!W.document?.hidden;
   // Independent of gameplay's RNG so replays and seed challenges stay deterministic.
   function random() {
     grainSeed = (Math.imul(grainSeed, 1664525) + 1013904223) >>> 0;
@@ -79,6 +82,15 @@
       bloom:[0,1,.012,.024,.31,.05,.012,.015,.022],
       bronze:[0,1,.25,.23,.015,.04,.27,.021,.17,.008,.015,.058],
       cloud:[0,1,.32,.041,.085,.013,.014,.04],
+      // Fundamental, paired string and body modes of the street instruments.
+      // Their attack and pitch inflection are shaped in score.js.
+      saz:[0,1,.69,.34,.17,.43,.11,.055,.12,.21,.032,.068,.055,.016,.05,.018,.034,.012],
+      oud:[0,1,.61,.18,.32,.26,.092,.024,.083,.054,.026,.015,.014],
+      kanun:[0,1,.45,.35,.083,.141,.081,.208,.04,.062,.12,.047,.022,.063,.032,.015],
+      koto:[0,1,.51,.072,.28,.22,.014,.115,.077,.022,.087,.054,.009,.027,.025],
+      shamisen:[0,.86,.82,.4,.34,.17,.29,.16,.047,.16,.067,.115,.119,.036,.11,.047,.016],
+      ney:[0,1,.24,.079,.135,.05,.025,.026,.017,.018,.005],
+      sho:[0,.86,.19,.39,.061,.092,.077,.033,.039,.019,.02,.045,.012],
     };
     if (!ac.createPeriodicWave) return;
     for (const [k, spectrum] of Object.entries(spectra)) {
@@ -134,7 +146,7 @@
       room.connect(tap);
       tap.connect(filter(gain(panTo(fx,pan),level),'lowpass',cutoff,.55));
     }
-    shore=W.ShoreScore?.(ac,{gain,filter,panTo,note,hiss,pad,hz});
+    shore=W.ShoreScore?.(ac,{gain,filter,panTo,note,hiss,pad,hz,oscillator});
     loadFoley(ac);
     newScore();
 
@@ -163,9 +175,10 @@
     ac.onstatechange = () => { if (ac.state==='running') schedule(); };
   }
   function setWeather() {
-    if (weather) smooth(weather.gain, (mode === 'home' ? 0.04 : palette[zone].rain), 0.6);
+    if (weather) smooth(weather.gain, (mode === 'home' ? 0.04 : track>=7?[.022,.009,.015,.028,.004,.12,.019][track-7]:palette[zone].rain), 0.6);
   }
   function start() {
+    if(capture)return;
     try {
       if (!ac || ac.state === 'closed') {
         if (timer) W.clearInterval(timer);
@@ -199,12 +212,13 @@
     if (part==='rain') smooth(ambience.gain,blend.rain);
   }
   function setScene(z, m) {
-    z = clamp(z | 0, 0, 6);
+    z = clamp(z | 0, 0, 13);
     m = scenes.includes(m) ? m : 'play';
     if (z === track && m === mode) return;
     shore?.stop();
+    threatUntil=-1;energy=0;phase=1;
     // Lantern Market shares the alley's rain and ambience, but has its own score.
-    track = z; zone = track===6 ? 3 : track; mode = m;
+    track = z; zone = [0,1,2,3,4,5,3,4,3,0,4,1,2,5][track]; mode = m;
     setWeather();
     step = 0;
     if (mix) { newScore(); next = ac.currentTime + 0.075; }
@@ -323,8 +337,50 @@
         note(wet,t+.084,'velvet',f*.501,0,d*1.8,.047,.11,.4);
     }
   }
+  // The submerged districts have individual, quiet landmarks in the
+  // ambience stem. These are short, scheduled gestures, never infinite loops.
+  function empireAir(t,bar,s,dt){
+    if(s!==0||bar%4!==1)return;
+    const side=bar%8===1?-.58:.58;
+    switch(track){
+      case 7: // Harbour horn, hull wash
+        note(ambience,t,'velvet',147.5,146.8,dt*21,.041,.48,side);
+        note(ambience,t+.13,'velvet',220.8,219.5,dt*16,.019,.45,side);
+        hiss(ambience,t+.39,260,1580,dt*14,.066,.53,-side);
+        break;
+      case 8: // Cloth rubbing the palace eaves
+        hiss(ambience,t,1050,390,dt*17,.065,.78,side);
+        hiss(ambience,t+dt*7,1700,280,dt*6,.047,.64,-side);
+        break;
+      case 9: // Loose tiles in the high wind
+        hiss(ambience,t,392,838,dt*13,.05,1.34,side);
+        for(let j=0;j<3;j++){
+          const f=[634,841,1190][j];
+          note(ambience,t+dt*(6+j*.71),'bronze',f,f*.98,.17,.022,.006,-side);
+        }
+        break;
+      case 10: // Water falling into the cistern, a pipe breathing
+        note(ambience,t,'cloud',130.8,129.4,dt*24,.033,dt*7,side);
+        for(const [offset,f] of [[4,580],[11,395],[13,781]]){
+          note(ambience,t+dt*offset,'sine',f,f*1.75,.105,.031,.014,offset===11?side:-side);
+          hiss(ambience,t+dt*offset,3700,790,.114,.027,.7,side);
+        }
+        break;
+      case 12: // A distant hammer under the belts
+        for(let j=0;j<2;j++){
+          note(ambience,t+dt*8*j,'bronze',128,74,.32,.059,.004,side);
+          hiss(ambience,t+.029+dt*8*j,1350,317,.43,.064,.79,side);
+        }
+        break;
+      case 13: // Air passing between stone slabs
+        note(ambience,t,'drift',74,72.8,dt*24,.041,dt*6,-side);
+        hiss(ambience,t+dt*2,365,892,dt*18,.063,1.65,side);
+        break;
+    }
+  }
   function citySounds(t,bar,s,dt) {
     if (mode==='boss' || !blend.rain) return;
+    if (mode==='play' && track>=7 && track!==11)return empireAir(t,bar,s,dt);
     if (zone===1 && bar%6===1 && !s) {
       // A train heard through the rain, crossing the stereo field.
       const pass = panTo(ambience,-.87);
@@ -373,7 +429,11 @@
     citySounds(t,bar,s,dt);
     if (!blend.music) return;
     if (shore && (moving||mode==='title')) {
-      shore.beat(k,t,dt,track,mode,score,synth,wet);
+      // The pulse changes on musical subdivisions. Drawing and combat do
+      // not reset the phrase, and the effects slider cannot mute the score.
+      const level=mode==='boss'?1:mode==='play'&&t<threatUntil?1:0;
+      energy+=(level-energy)*(level? .35:.095);
+      shore.beat(k,t,dt,track,mode,score,synth,wet,energy,phase);
       return;
     }
     if (!s) {
@@ -417,6 +477,7 @@
     melody(t,dt,bar,s,boss,moving);
   }
   function tempo() {
+    if(track>=7&&(mode==='play'||mode==='boss'))return [112,124,137,105,146,139,128][track-7]+(mode==='boss'?14:0);
     if(track===6 && mode==='play')return 134;
     return mode==='boss' ? palette[zone].boss : mode==='play' ? palette[zone].bpm
       : mode==='home' ? 69 : mode==='win' ? 88 : 132;
@@ -580,7 +641,7 @@
     const dir=d.face<0?-1:1;
     const combo=d.combo===3?3:d.combo===2?2:1;
     const weight=combo===3;
-    const machine=d.kind==='engineer'||d.kind==='heavy'||d.kind==='ferryman'||d.kind==='drone'||d.kind==='hunter';
+    const machine=d.material==='machine'||(!d.material&&machines.has(d.kind));
     const material=d.kind==='ferryman'?.79:d.kind==='drone'?1.32:
       d.kind==='hunter'?1.09:d.kind==='collector'?.82:d.kind==='viper'?1.11:1;
     const surface=footings[d.surface]||'tile';
@@ -772,14 +833,134 @@
     }
     return true;
   }
+  // One short contact, one resonator, one movement sound. A success beat
+  // should leave the next hoop and guard window clear, even at full speed.
+  const mechanisms={
+    rail:['iron1',244,1.34],skiff:['wood1',184,.84],kite:['coat',370,1.22],
+    swing:['iron0',302,.89],hoist:['rattle',161,.91],reflect:['guard',425,1.4],
+    prism:['seal',522,1.63],signal:['rattle',307,1.72],street:['wood0',214,1.07]
+  };
+  const calls={
+    janissary:['guard',145,269],cranequeen:['coat',582,934],
+    basilisk:['rail',74,193],emperor:['iron0',98,304]
+  };
+  const keys=[52,47,50,55,48,45,53,50,53,52,48,51,47,50];
+  function detail(name,d,t){
+    const side=d.face<0?-.23:.23;
+    const contact=name==='bell'||name==='guard'||name==='departure'||name==='arrival';
+    const id=name==='machine'?d.kind:d.ride||
+      (name==='bell'&&d.signal?'signal':name==='bell'&&d.street?'street':null);
+    if((contact||name==='machine')&&id&&mechanisms[id]){
+      const [key,f,speed]=mechanisms[id];
+      const start=name==='departure',bad=name==='guard',win=name==='machine';
+      const r=bad?.71:win?1.17:1;
+      if(atlas)sample(key,t,start?.31:bad?.213:.186,speed*r,-side,side);
+      if(start){
+        // Sputtering motor, unfurling canopy, or the teeth of a winding gear.
+        const fabric=id==='skiff'||id==='kite';
+        if(fabric){
+          hiss(fx,t,261,2210,.45,.176,.62,-.34);
+          hiss(fx,t+.087,440,3254,.51,.096,.87,.45);
+          note(fx,t+.02,'velvet',76,159,.38,.134,.033);
+        }else{
+          note(fx,t,'pulse',f*.32,f*.63,.46,.142,.008,-.15);
+          for(let i=0;i<3;i++){
+            const a=t+.055+i*(.119-i*.016);
+            note(fx,a,'triangle',f,88,.094,.085,.003,.24);
+            hiss(fx,a,1980,573,.069,.107,1.14,-side);
+          }
+        }
+      }else if(name==='arrival'){
+        const fabric=id==='skiff'||id==='kite';
+        note(fx,t+.012,'triangle',fabric?103:147,45,.201,.121,.007,-side);
+        hiss(fx,t+.025,fabric?2442:1155,271,.261,.114,.94,side);
+      }else if(win){
+        const base=hz(keys[track]);
+        note(fx,t+.038,'oud',base,base,.37,.165,.005,-.2);
+        note(fx,t+.123,'koto',base*1.491,base*1.5,.41,.131,.003,.24);
+        if(d.perfect)note(fx,t+.228,'saz',base*2.03,base*2,.59,.137,.005,-.12);
+      }else if(bad){
+        hiss(fx,t,1554,344,.105,.118,1.2,-side);
+        note(fx,t,'triangle',f*.73,84,.154,.117,.002,side);
+      }else{
+        const spin=id==='swing'||id==='reflect'||id==='prism';
+        note(fx,t,'bronze',f*1.02,f,.194,.138,.002,-side);
+        note(fx,t+.027,'sine',f*1.51,f*(spin?1.49:2),spin?.30:.16,.079,.005,side);
+      }
+      return true;
+    }
+    if(name==='nameSaved'||name==='journey'){
+      const tide=d.choice==='tide',rescue=name==='nameSaved';
+      const root=keys[track];
+      const tones=rescue?[0,7,12]:tide?[12,7,5]:[0,4,7];
+      if(atlas)sample(rescue?'coat':'wood1',t,.145,rescue?1.6:.89,-side,side);
+      for(let j=0;j<3;j++){
+        const a=t+[0,.086,.229][j],f=hz(root+tones[j]);
+        note(fx,a,rescue?'koto':tide?'ney':'saz',f*(tide?.962:1.014),f,j===2?.81:.395,.138,tide?.036:.006,(j-1)*.21);
+      }
+      return true;
+    }
+    if(name==='guard'&&(d.blocked||d.rite||d.broken||d.puncture)){
+      const f=d.puncture?636:d.broken?278:438;
+      if(atlas)sample('guard',t,.337,d.broken?.74:1.08,-side,side);
+      note(room,t+.004,'bronze',f*1.11,f,.156,.124,.003,side);
+      hiss(fx,t+.025,d.puncture?4220:2170,552,.127,.117,1.19,-side);
+      return true;
+    }
+    if(name==='phase'){
+      const pitch=calls[d.kind]?.[1]||151;
+      duck(t,.57,.142);
+      if(atlas)sample('seal',t,.26,d.phase===3?.62:.82,-side,side);
+      hiss(fx,t+.017,234,2440,.33,.15,.95,-.21);
+      note(fx,t,'sine',148,47,.39,.157,.008);
+      note(fx,t+.072,'pulse',pitch*1.04,pitch*.76,.431,.116,.018,side);
+      note(fx,t+.165,'bronze',pitch*1.5,pitch*1.25,.4,.081,.013,-side);
+      return true;
+    }
+    if(name==='windup'&&calls[d.kind]){
+      // Mirror each silhouette. Fan cloth, taut chain, water or heavy iron.
+      const [key,f,end]=calls[d.kind];
+      const shot=d.move==='volley'||d.move==='shot',low=d.move==='slam';
+      const to=low?f*.52:shot?end*1.26:end;
+      if(atlas)sample(key,t,.211,d.kind==='basilisk'?1.79:.97,side,-side);
+      note(fx,t+.013,'triangle',f,to,.283,d.kind==='cranequeen'?.056:.093,.026,-side);
+      if(d.kind==='janissary'||d.kind==='emperor')
+        note(fx,t+.054,'bronze',3.19*f,2.71*f,.154,.061,.003,side);
+      else hiss(fx,t+.027,f*3.1,shot?3550:1040,.26,.146,1.04,side);
+      return true;
+    }
+    // Let the sample or fallback play as well. Stagger the ring away from
+    // the initial transient. No permanent resonator or looping source.
+    if(name==='parry'){
+      const f=d.kind==='emperor'||d.kind==='janissary'?527:690;
+      note(room,t+.014,'sine',f*1.023,f,.29,.093,.002,side);
+      note(room,t+.022,'sine',f*2.73,f*2.68,.181,.046,.001,-side);
+      note(fx,t+.005,'sine',177,58,.179,.136,.003);
+    }else if(name==='hit'&&d.source==='blade'&&(d.combo===3||d.broken||d.riposte)){
+      const steel=d.material!=='flesh'&&d.material!=='human';
+      note(fx,t+.019,'velvet',steel?118:96,39,.173,.127,.002);
+      if(steel)note(room,t+.034,'bronze',348,319,.158,.067,.003,-side);
+    }
+    return false;
+  }
+  const machines=new Set(['engineer','heavy','ferryman','drone','hunter','drowned','leech','peacock','railhunter','mantis','immortal','basilisk','brute','emperor']);
+  const threats=new Set(['parry','hit','hurt','windup','fire','slam','swipe','kill']);
   function play(name,data={}) {
-    if(!ac || ac.state!=='running'||silent()||!blend.effects)return;
+    if(!ac || ac.state!=='running'||silent())return;
     const t=ac.currentTime+.002;
+    if(name==='phase')phase=clamp(data.phase||2,1,3);
+    if(mode==='play'&&!data.ride){
+      if(threats.has(name))threatUntil=Math.max(threatUntil,t+2.1);
+      else if(name==='slash'||name==='shoot')threatUntil=Math.max(threatUntil,t+.82);
+    }
+    if(!blend.effects)return;
     const gap=name==='coin'?.055:name==='warn'?.14:name==='step'?.129:
-      name==='parry'?.095:name==='fire'?.074:name==='hit'?.021:.038;
+      name==='parry'?.095:name==='fire'?.074:name==='hit'?.029:
+      name==='bell'?.105:name==='phase'?.23:name==='machine'?.27:name==='journey'?.15:.038;
     if(t-(voices[name]??-1)<gap)return;
     if(name==='coin')coinStep=t-voices.coin<.62?(coinStep+1)%5:0;
     voices[name]=t;
+    if(detail(name,data,t))return;
     if(name==='trick'){
       const pan=data.face<0?-.23:.23;
       switch(data.kind){
@@ -824,8 +1005,10 @@
         air(4150,284,.167,.41);tone(177,51,.26,.272);
         if(name==='parry')tone(1644,1624,.51,.127);break;
       case 'coin': {
-        const n=palette[zone].tonic+12+[0,3,5,7,12][coinStep];
-        bell([n,n+7],.048,.052);
+        // A short, pitched tick; fast trails stop below the katana's ring.
+        const n=keys[track]+12+[0,5,7,12,17][coinStep],f=hz(n);
+        note(fx,t,'koto',f*1.05,f,.168,.092,.003,coinStep%2?.17:-.17);
+        note(fx,t+.021,'sine',f*2.01,f*2,.103,.025,.003);
         break;
       }
       case 'bell':

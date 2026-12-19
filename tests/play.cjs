@@ -18,17 +18,8 @@ function createArena(index,upgrades,emit){
    levels[index]=full;
  }
 }
-function run(index, rate=120, style='normal',upgrades={},debug=false){
- const events=[],outcome={name:levels[index].name};
- const start=style==='arena'?createArena:create;
- const s=start(index,upgrades,(event,d)=>{events.push([event,d]);if(debug&&['jump','hook','rescue','death','exit','hurt','boss','victory','break'].includes(event))console.log(event,+s.time.toFixed(1),Math.round(s.p.x),Math.round(s.p.y),d.kind||'');});
- const dt=1/rate;
- const {p,level}=s;
- const {frameLift,frameScale}=p;
- assert.equal(frameScale,1);
- assert.ok(Number.isFinite(frameLift));
- if(style==='parkour'){s.enemies=s.enemies.filter(e=>e.boss)}
- for(let n=0;n<rate*100&&!s.done;n++){
+function controller(s,style='normal'){
+  const {p,level}=s;
   const i={move:1};
   if(!p.hook&&p.hp>0){
     const enemy=s.enemies.filter(e=>e.hp>0&&(!e.boss||e.awake)).sort((a,b)=>Math.abs(a.x-p.x)-Math.abs(b.x-p.x))[0];
@@ -82,6 +73,20 @@ function run(index, rate=120, style='normal',upgrades={},debug=false){
       e.kind==='drone'&&e.hp>0&&p.y-e.y>=138&&Math.abs(e.x-p.x)<154))i.jump=true;
     if(p.wall)i.jump=true;
   }
+  return i;
+}
+function run(index, rate=120, style='normal',upgrades={},debug=false){
+ const events=[],outcome={name:levels[index].name};
+ const start=style==='arena'?createArena:create;
+ const s=start(index,upgrades,(event,d)=>{events.push([event,d]);if(debug&&['jump','hook','rescue','death','exit','hurt','boss','victory','break'].includes(event))console.log(event,+s.time.toFixed(1),Math.round(s.p.x),Math.round(s.p.y),d.kind||'');});
+ const dt=1/rate;
+ const {p,level}=s;
+ const {frameLift,frameScale}=p;
+ assert.equal(frameScale,1);
+ assert.ok(Number.isFinite(frameLift));
+ if(style==='parkour'){s.enemies=s.enemies.filter(e=>e.boss)}
+ for(let n=0;n<rate*100&&!s.done;n++){
+  const i=controller(s,style);
   update(s,i,dt);
   assert(Number.isFinite(p.x+p.y+p.vx+p.vy+p.energy+p.progress));
   assert(p.y<=860);
@@ -97,6 +102,7 @@ function run(index, rate=120, style='normal',upgrades={},debug=false){
  return {s,events,outcome};
 }
 module.exports=run;
+module.exports.controller=controller;
 if(require.main===module){
  const args=process.argv.slice(2);
  const indices=args[0]==='all'?[0,1,2,3,4,5,6]:[+args[0]];

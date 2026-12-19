@@ -239,6 +239,7 @@ console.log("Verified "+swings+" cable contacts.");
 
 // A coordinate change at an arcade must preserve world-space boot pins.
 for(let i=0;i<RainSim.levels.length-1;i++){
+  if(i===6){assert.ok(!RainSim.create(i).level.link);continue;} // The ferry boards via the epilogue.
   const game=RainSim.create(i),street=game.level,p=game.p;
   const roof=street.platforms.at(-1);
   Object.assign(game,{cleared:true,enemies:[],gate:null,nextTarget:null,targetsLeft:0});

@@ -13,10 +13,17 @@
     [[0,0,5,3,0,0,-2,-2], [2,5,6,10,11,14], [[1,7],[6,14],[10,19],[13,15]]],
     [[0,0,1,0,-2,-2,1,1], [1,2,6,9,12,14,15], [[0,12],[3,7],[6,1],[9,7],[14,13]]],
     [[0,3,0,0,0,-2,5,0], [2,3,6,9,10,13], [[3,19],[5,15],[7,14],[11,7],[14,12]]],
-    [[0,0,5,3,0,-2,3,0], [1,3,6,9,11,14], [[1,12],[4,15],[7,17],[10,19],[14,12]]]
+    [[0,0,5,3,0,-2,3,0], [1,3,6,9,11,14], [[1,12],[4,15],[7,17],[10,19],[14,12]]],
+    [[0,0,-2,3,0,-2,5,0],[1,7,11],[[2,12],[6,14],[12,10]]],
+    [[0,3,5,0,7,5,3,0],[0,4,7,10,13],[[1,10],[5,12],[8,14],[14,7]]],
+    [[0,1,0,-2,0,5,1,0],[0,3,6,9,12],[[2,14],[5,12],[8,11],[12,8],[14,7]]],
+    [[0,0,5,5,3,1,0,-2],[2,10],[[0,19],[6,14],[12,15]]],
+    [[0,0,3,0,-2,-2,1,0],[1,3,5,7,11,14],[[1,19],[5,17],[8,14],[11,10],[13,12]]],
+    [[0,0,1,1,0,3,-2,0],[0,4,7,10,14],[[2,19],[5,14],[9,13],[13,7]]],
+    [[0,1,5,3,0,8,7,0],[0,6,10],[[0,15],[4,14],[8,11],[12,7]]]
   ];
   const slices={"core":[3200,23680],"iron":[28480,23680],"hat":[53760,3360],"open":[58720,15680],"snare":[76000,15680],"rim":[93280,11008],"tom":[105888,19840],"sub":[127328,21600],"acid":[150528,21600],"steel":[173728,21600],"coil":[196928,11520]};
-  window.ShoreScore = function(ac,{gain,filter,panTo,note,hiss,pad,hz}){
+  window.ShoreScore = function(ac,{gain,filter,panTo,note,hiss,pad,hz,oscillator}){
     let drums,lead=0,prayer;
     // Two small shared buffers, one decode each. Keep the rain and collision
     // banks independent and avoid any network requests during traversal.
@@ -101,10 +108,10 @@
       [[2,12],[5,10],[7,8],[10,7],[14,5]],
       [[2,4],[6,1],[10,0]]
     ];
-    const voices=[52,47,50,55,48,45,53];
+    const voices=[52,47,50,55,48,45,53,50,53,52,48,51,47,50];
     // The low line stays centred. Its upper partials make the rhythm audible
     // even on laptop speakers. Both waves are built once per audio context.
-    const bassNotes=[28,35,26,31,24,33,29];
+    const bassNotes=[28,35,26,31,24,33,29,26,29,28,24,27,35,26];
     function wave(partials){
       return ac.createPeriodicWave?.(new Float32Array(partials.length),new Float32Array(partials));
     }
@@ -155,34 +162,233 @@
       [[0,0,2.7],[4,7,.86],[5,12,1.66],[8,0,1.85],[11,7,.83],[12,5,2.5]],
       [[0,12,.87],[1,0,2.45],[6,3,1.7],[8,5,2.4],[11,1,.85],[12,0,2.65]]
     ];
-    // Each street has a lead voice, two alternating phrases, a bass sequence
-    // and kick placements. The two arena themes switch to a denser pulse.
+    // Title and the skyline solo keep the legacy arpeggios. The streets take
+    // the same downbeat and kick maps so that a solo can resolve in place.
     const streets=[
-      ['pulse',[0,1,2,3],[0,4,8,12],[[2,12,2],[6,7,3],[11,10,2],[14,7,2]],[[1,12,3],[7,15,2],[10,14,2],[14,7,2]]],
-      ['bronze',[2,0,2,1],[0,4,8,11,14],[[1,0,1],[3,7,1],[5,12,1],[7,7,1],[10,15,2],[13,12,1]],[[1,7,1],[3,12,1],[6,14,2],[9,7,1],[11,12,1],[14,10,2]]],
-      ['drift',[3,3,0,2],[0,3,8,10],[[0,0,5],[6,1,3],[10,7,5]],[[0,12,5],[6,7,3],[11,1,2],[14,0,2]]],
-      ['glass',[1,3,2,1],[0,4,8,12],[[2,12,4],[6,19,4],[10,15,6]],[[2,14,3],[5,17,3],[9,12,6]]],
-      ['reed',[2,3,1,2],[0,5,8,12,15],[[0,7,6],[7,10,4],[12,12,4]],[[0,15,5],[6,12,4],[11,7,5]]],
-      ['pulse',[3,2,0,1],[0,4,6,8,12],[[1,0,2],[3,12,2],[6,10,2],[9,7,2],[12,3,4]],[[1,0,2],[4,7,2],[6,12,2],[10,15,2],[13,14,3]]],
-      ['tel',[1,2,1,0],[0,3,6,10,12],[[0,12,2],[3,13,2],[6,17,3],[10,15,2],[12,13,2],[14,12,2]],[[0,7,3],[3,12,2],[6,13,3],[10,7,2],[13,5,3]]]
+      [[0,1,2,3],[0,4,8,12]],[[2,0,2,1],[0,4,8,11,14]],[[3,3,0,2],[0,3,8,10]],
+      [[1,3,2,1],[0,4,8,12]],[[2,3,0,1],[0,5,8,12,15]],[[3,2,0,1],[0,4,6,8,12]],
+      [[1,2,1,0],[0,3,6,10,12]],
+      [[0,3,2,1],[0,6,8,12]],[[1,3,3,1],[0,4,7,12]],[[2,3,0,1],[0,3,6,8,12]],
+      [[3,3,1,1],[0,7,10]],[[0,3,2,1],[0,4,6,8,12,14]],[[1,3,3,1],[0,3,8,11,14]],
+      [[2,3,0,1],[0,4,7,10,12]]
     ];
-    function streetLead(wet,t,dt,zone,bar,s,root,boss){
-      const theme=streets[zone],section=bar%8;
-      if(section===4||section===6)return;
-      const phrase=theme[3+((bar+(bar>>3))%2)];
-      for(const [at,interval,len] of phrase){
-        if(s!==at)continue;
-        const pitch=voices[zone]+root+interval;
-        const f=hz(pitch),pan=bar%2?.23:-.23;
-        const v=boss?.066:zone===3?.132:zone===6?.149:.102;
-        const d=dt*(len+1.7);
-        if(zone===2||zone===5){
-          stab(wet,t,pitch-(boss?12:0),dt*len*.86,v*.71,boss?2350:1460,pan);
-        }else{
-          note(wet,t,theme[0],f*1.013,f,d,v,zone===4?.065:.004,pan);
-          if(zone===3||zone===6)note(wet,t+.015,'glass',f*2.005,f*2,d*.73,v*.46,.006,-pan);
+    // Four bars each. First two are the instrument's signature. Bars three
+    // and four are a different player's counterphrase. Sixteenths, relative
+    // semitones (fixed tonic, even over moving bass), length in sixteenths.
+    // Last arrays give bass attacks, hand drum accents, and swing in ms.
+    const scores=[
+      // Rain Street / E. The saz drops a semitone into the open fifth.
+      ['saz','koto',
+        [[1,7,2],[4,12,3],[8,13,1],[9,12,2],[12,7,2],[15,5,1]],
+        [[2,4,4],[7,5,1],[8,7,3],[13,4,1],[14,1,2]],
+        [[0,0,3],[3,7,2],[6,12,2],[10,16,3],[14,13,1]],
+        [[1,12,3],[6,7,2],[9,5,1],[10,4,2],[12,0,4]],
+        [2,6,9,10,14],[3,10,14],6],
+      // Switchyard / B. Short-long shamisen strokes against the rails.
+      ['shamisen','kanun',
+        [[0,0,1],[2,7,1],[3,12,2],[6,7,2],[9,10,1],[11,12,1],[14,15,2]],
+        [[2,14,3],[7,10,1],[10,7,3],[13,3,1],[15,0,1]],
+        [[0,7,4],[6,12,1],[7,15,3],[12,19,2],[14,15,2]],
+        [[1,14,1],[3,12,4],[9,10,1],[11,7,1],[13,0,3]],
+        [1,2,5,6,10,12,15],[2,7,11],3],
+      // Tollhouse / D. The reed answers a hammered, inverted minor second.
+      ['oud','ney',
+        [[0,13,2],[3,12,2],[6,7,4],[11,8,1],[13,7,2]],
+        [[0,5,3],[6,4,4],[10,1,1],[12,0,3]],
+        [[0,7,6],[7,8,2],[10,13,5]],
+        [[2,12,5],[8,8,2],[10,7,6]],
+        [2,5,7,9,12,14],[3,6,13],11],
+      // Glass Alley / G. Split harps; ringing high B-flat over low G.
+      ['koto','kanun',
+        [[2,7,2],[5,12,2],[8,15,4],[13,19,2]],
+        [[0,14,3],[4,10,3],[8,12,6]],
+        [[1,15,2],[4,12,2],[7,10,2],[10,7,2],[13,12,2]],
+        [[0,14,5],[6,15,2],[10,12,4]],
+        [2,5,6,10,14],[5,11,15],8],
+      // Last Pier / C. Long breath across a clipped 5+3 figure.
+      ['ney','saz',
+        [[0,12,5],[5,13,2],[8,7,6]],
+        [[0,10,3],[4,8,3],[8,7,4],[13,5,3]],
+        [[0,7,2],[3,8,2],[6,12,1],[7,13,1],[10,12,3],[14,8,1]],
+        [[1,7,1],[2,5,2],[6,3,3],[10,1,1],[11,0,4]],
+        [2,4,7,10,13,14],[0,5,10,13],12],
+      // Ferry Gate / A. Unison, leap, low open strings.
+      ['shamisen','sho',
+        [[0,0,2],[3,12,1],[6,0,1],[7,7,2],[10,10,1],[12,12,3]],
+        [[0,0,1],[2,12,1],[5,10,2],[8,7,3],[12,3,3]],
+        [[0,12,5],[6,15,5],[12,19,4]],
+        [[0,17,4],[6,14,4],[11,12,4]],
+        [2,5,7,10,11,13,14],[0,6,10],2],
+      // Lantern Market / F. Lopsided 3+3+2 against four-on-the-floor.
+      ['kanun','oud',
+        [[0,12,2],[3,13,2],[6,16,2],[8,17,2],[11,16,1],[12,13,2]],
+        [[0,12,2],[3,7,2],[6,5,2],[8,4,3],[13,1,2]],
+        [[0,0,4],[6,7,2],[9,12,1],[10,13,1],[11,16,3]],
+        [[0,13,3],[3,12,2],[6,7,2],[9,4,2],[12,0,3]],
+        [2,5,7,9,11,14],[3,6,8,14],9],
+      // Ghost Harbour / D. Tide motif drifts from ney to distant koto.
+      ['ney','koto',
+        [[1,7,5],[7,12,4],[12,10,3]],
+        [[0,7,6],[8,5,4],[13,3,3]],
+        [[0,12,3],[4,17,1],[6,19,2],[10,17,3],[14,15,2]],
+        [[1,14,3],[6,10,2],[9,7,2],[12,12,4]],
+        [2,5,9,10,14],[2,6,11],13],
+      // Silent Palace / F. A muted pluck walks down beneath an organ.
+      ['oud','sho',
+        [[0,12,2],[4,8,2],[7,7,3],[11,5,2],[14,7,1]],
+        [[0,3,4],[6,5,2],[10,7,5]],
+        [[0,17,6],[7,15,4],[12,12,3]],
+        [[0,10,5],[7,7,3],[11,12,5]],
+        [1,2,6,9,11,14],[0,7,10,15],7],
+      // Beneath the Crown / E. Three-step kanun, clipped shamisen response.
+      ['kanun','shamisen',
+        [[0,7,2],[3,8,2],[6,12,2],[9,13,2],[12,16,3]],
+        [[0,13,3],[3,12,2],[7,7,2],[10,4,2],[13,1,3]],
+        [[1,0,1],[3,7,1],[5,12,3],[9,13,1],[11,16,1],[13,17,2]],
+        [[0,16,2],[3,13,2],[6,12,3],[11,7,2],[14,0,2]],
+        [2,5,7,9,10,13,15],[3,6,9,14],5],
+      // Drowned Cathedral / C. Long reed chords, then a rising harp.
+      ['sho','koto',
+        [[0,19,6],[7,13,4],[12,12,4]],
+        [[1,7,5],[7,8,3],[11,5,5]],
+        [[0,5,3],[4,7,2],[7,12,2],[10,13,2],[14,19,2]],
+        [[0,15,4],[6,13,2],[10,12,5]],
+        [2,5,8,12,14],[0,5,8,13],15],
+      // Forgotten Line / E-flat. Wheels in counter-time with the bass.
+      ['saz','shamisen',
+        [[1,0,1],[3,7,1],[5,3,1],[7,0,1],[10,10,2],[14,7,1]],
+        [[1,12,2],[5,10,1],[7,7,2],[11,3,1],[13,5,2]],
+        [[0,15,2],[2,12,1],[5,10,2],[7,7,1],[9,3,2],[12,7,2]],
+        [[1,12,1],[3,7,1],[5,3,1],[7,0,1],[10,0,4]],
+        [2,3,5,7,10,13,15],[2,6,11,14],3],
+      // Black Arsenal / B. A tritone striking across a half-time backbeat.
+      ['shamisen','oud',
+        [[0,0,2],[4,1,2],[7,7,2],[10,6,3],[14,1,2]],
+        [[2,12,2],[5,7,2],[9,6,2],[13,0,3]],
+        [[0,7,1],[2,13,1],[3,12,3],[7,7,2],[11,6,2],[14,3,1]],
+        [[0,1,4],[6,6,3],[11,7,1],[12,0,4]],
+        [2,4,6,10,12,15],[0,3,10,14],4],
+      // Emperor's Tomb / D. Reprise Rain Street's falling second,
+      // lengthened and turned upward in the final answer.
+      ['sho','saz',
+        [[0,12,5],[6,13,3],[10,12,5]],
+        [[0,8,4],[4,7,4],[8,4,3],[12,0,4]],
+        [[0,0,2],[3,1,1],[4,4,3],[8,7,3],[11,8,2],[14,12,1]],
+        [[0,13,3],[4,12,2],[7,7,2],[10,12,1],[11,16,1],[12,19,4]],
+        [2,5,7,10,11,14],[0,4,7,11],8]
+    ];
+    // Breath and strings share one voice per note. Slow attacks slide in from
+    // below. On plucks only the strongest picks have a second string.
+    function sing(bus,t,voice,n,len,v,side,accent){
+      const breath=voice==='ney'||voice==='sho';
+      const f=hz(n),o=oscillator(voice),amp=gain(panTo(bus,side),0),g=amp.gain;
+      const attack=breath?Math.min(.089,len*.31):.004;
+      const end=t+len+(breath?.066:.093);
+      const level=v*(breath?.72:voice==='shamisen'?1.17:1);
+      o.frequency.setValueAtTime(f*(breath?(accent?.934:.984):1.013),t);
+      o.frequency.exponentialRampToValueAtTime(f,t+attack+.012);
+      if(breath&&len>.32){
+        for(let j=1;j<=4;j++)o.frequency.linearRampToValueAtTime(f*(j%2?1.007:.995),t+len*(.34+.15*j));
+      }
+      g.setValueAtTime(0,t);
+      g.linearRampToValueAtTime(level,t+attack);
+      g.exponentialRampToValueAtTime(level*(breath?.88:.4),t+len*.53);
+      g.linearRampToValueAtTime(level*(breath?.48:.16),t+len);
+      g.exponentialRampToValueAtTime(.0001,end);
+      o.connect(amp);o.start(t);o.stop(end+.002);
+      if(!accent)return;
+      if(breath)hiss(bus,t,1510,3310,.126,.025,.72,-side);
+      else note(bus,t+.009,'tel',f*2.026,f*2,len+.215,level*.39,.005,-side);
+    }
+    function arrange(k,t,dt,zone,boss,score,synth,wet,energy,phase){
+      const s=k%16,beat=s%4,bar=(k>>4)%32,q=bar%8;
+      const track=scores[zone],roots=pattern[zone][0],kicks=streets[zone][1];
+      const tonic=bassNotes[zone],pitch=tonic+roots[q];
+      const bassPitch=pitch<24?pitch+12:pitch>38?pitch-12:pitch;
+      const rest=!boss&&energy<.28&&bar>=12&&bar<=15;
+      const bridge=bar>=24&&bar<28;
+      const heavy=zone===2||zone===5||zone===12||zone===13;
+      const sway=beat%2?track[8]*.001:0,at=t+sway;
+      const drive=energy>.55;
+      const rising=boss&&phase>=2;
+      // Fill every eight bars, resolving to a low drum before re-entry.
+      const fill=q===7&&s>=10;
+      if(fill&&(s===10||s===12||s===15||drive&&s===14)){
+        play(score,'tom',at,.17+energy*.042,s===10?5:s===12?0:s===14?2:-5,(s-12)*.17,dt*2);
+      }
+      if(!s){
+        const n=bassPitch+12;
+        pad(t+.012,n,dt*20,rest?.044:.026,-.56);
+        pad(t+.042,n+7,dt*19,rest?.041:.024,.57);
+        if(q===7||bar===15)hiss(wet,t,425,5400,dt*17,.061,.68,-.48);
+      }
+      // Half-time interlude with no hard cut. The bass pulls away briefly
+      // around each kick; speech, impacts and guard timing are independent.
+      const kick=rest?s===0||s===8:boss?beat===0||rising&&s===14&&q%2===1:
+        kicks.includes(s)||drive&&s===12&&!kicks.includes(11);
+      if(kick&&(!fill||boss)){
+        synth.gain.setValueAtTime(1,t);
+        synth.gain.linearRampToValueAtTime(.27,t+.012);
+        synth.gain.linearRampToValueAtTime(1,t+dt*1.25);
+        play(score,heavy||boss?'iron':'core',t,rest?.277:.416+energy*.03,heavy?-2:-1,0,dt*3.7);
+        note(score,t,'sine',162,44,.17,rest?.094:.132,.0015);
+      }
+      if(!fill){
+        if((heavy&&!drive||rest?s===8:s===4||s===12)){
+          play(score,'snare',at+.007,rest?.12:.196+energy*.046,heavy?-3:0,0,dt*2.7);
+          if(!rest)play(wet,'rim',at+.014,.06,3,.38,dt*1.4);
+        }
+        if(beat===2||!rest&&(beat===0||drive&&beat===3||bridge&&beat===1)){
+          const op=beat===2&&s>=6&&(q%2===0||drive);
+          play(score,op?'open':'hat',at,(beat===2?.091:.042)*(rest?.66:1),s%3-1,beat===2?-.35:.41,dt*(op?1.29:.73));
+        }
+        if(!rest&&track[7].includes(s)){
+          const low=s===track[7][0]||s===10;
+          play(low?score:wet,low?'tom':'rim',at+.006,low?.121:.102,low?-3:2,low?-.23:.32,dt*1.33);
+          note(score,at,'sine',low?197:317,low?91:163,dt*1.32,low?.102:.068,.002,low?.22:-.27);
+        }
+        const bassHits=track[6],primary=bassHits.includes(s);
+        if((primary||drive&&beat===1&&!kick)&&(!rest||beat===2)){
+          const walking=q%2&&s>=13;
+          const approach=walking&&s===bassHits[bassHits.length-1];
+          const n=approach?bassPitch+(q===3?7:12):bassPitch;
+          const space=!primary||bassHits.includes(s+1)||kicks.includes(s+1);
+          pulse(synth,at+.002,n,dt*(space?.92:rest?2.7:1.83),primary?(rest?.26:.34):.18,
+            (space?514:705)+energy*155,approach?-2.4:space?1.73:.68,true);
         }
       }
+      // Four eight-bar sections: statement, breakdown, raised reply,
+      // instrumental bridge. The leitmotif and pulse survive enemy contact.
+      const part=bar%4;
+      const turn=bridge?(part+2)%4:part;
+      const voice=track[(turn>=2?1:0)^(q>=4?1:0)];
+      const phrase=track[2+turn];
+      for(const [tick,pitch,len] of phrase){
+        if(tick!==s||fill&&len===1||rest&&len<2)continue;
+        const accent=s===phrase[0][0]||len>=4;
+        const high=bar>=16&&bar<20&&tonic<=29&&part<2;
+        const n=tonic+24+pitch+(high?12:0);
+        const pan=(turn>=2?.24:-.23)*(q>=4?-1:1);
+        const level=(accent?.151:.128)*(1-energy*.13);
+        sing(wet,at+.003,voice,n,len*dt*.94,level,pan,accent);
+        if(accent&&q>=4&&(!drive||rising)){
+          note(wet,at+.019,'drift',hz(n-12)*.991,hz(n-12),dt*(len+1.5),.072,.037,-pan);
+        }
+      }
+      // A rising resonant reply. Tighter and darker during a blade exchange,
+      // leaving the upper bands clear for the material of the actual hit.
+      if(rest||fill)return;
+      const answer=(s===3||s===10||s===14&&q%2===0);
+      if((drive||bridge||q===3||q===6)&&answer){
+        const offset=s===3?7:s===10?12:rising?19:0;
+        const v=(.093+.042*energy)*(bridge?1.11:1);
+        pulse(synth,at+.003,bassPitch+12+offset,dt*(s===10?1.73:.86),v,
+          1240+energy*670+(s===3?240:0),s===10?3.2:-1,false);
+        if(s===10&&(rising||bridge||q===3)){
+          stab(wet,at+.011,bassPitch+24,dt*1.92,.058,1900,bar%2?.34:-.33);
+        }
+      }
+      if(drive&&s===7&&q%2===1)play(wet,'coil',at,.066,phase-4,.41,dt*1.16);
     }
     function drive(synth,wet,t,dt,zone,bar,s,root,steps,boss,intro,open){
       const phrase=bar%8,base=bassNotes[zone]+root;
@@ -229,7 +435,7 @@
       }
       if(!boss&&(phrase===4||phrase===5||phrase===7))return;
       const reply=(zone+Math.floor(bar/8))%3;
-      const riff=riffs[phrase<4?streets[zone][1][phrase]:reply];
+      const riff=riffs[phrase<4?streets[zone][0][phrase]:reply];
       for(const [on,pitch,hold] of riff){
         if(on!==s)continue;
         const accent=hold>1,slide=accent?(s===12?5:1.1):-.6;
@@ -270,11 +476,12 @@
         if(n===4&&step!==2)note(wet,t-.043,'tel',hz(pitch-3),f,.063,level*.43,.003,pan);
       }
     }
-    function beat(k,t,dt,zone,mode,score,synth,wet){
+    function beat(k,t,dt,zone,mode,score,synth,wet,energy=0,phase=1){
       const s=k%16,bar=k>>4,q=bar%8,beat=s%4;
       const boss=mode==='boss',intro=mode==='title';
       if(mode==='play'&&k>=32&&s===0)call(t,score,dt);
       const open=t<heardUntil;
+      if(!intro&&!open)return arrange(k,t,dt,zone,boss,score,synth,wet,energy,phase);
       const [roots,steps,melody]=pattern[zone];
       const root=open?0:roots[q];
       const rest=!boss&&((q===7&&s>=10)||(bar%16===12));
@@ -290,8 +497,7 @@
         if(q===7||line===3)hiss(wet,t,370,6500,dt*18,.082,.52,-.42);
       }
       if(!rest){
-        if(!open&&!intro)streetLead(wet,t,dt,zone,bar,s,root,boss);
-        if((boss||open||intro?!beat:streets[zone][2].includes(s)) || (boss&&q%2===1&&s===14)){
+        if(!beat){
           // Leave the low kick clear of the bass. The foley bus is separate.
           synth.gain.setValueAtTime(1,t);
           synth.gain.linearRampToValueAtTime(.27,t+.012);

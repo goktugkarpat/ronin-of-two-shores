@@ -16,7 +16,7 @@ for(const [index,l] of RainLevels.entries()){
   profile.run.ids.push('rain-'+index+'-flair');
   assert.match(draw(),/BONUS EARNED/);
   profile.run.ids.pop();
-  assert.equal((fresh.match(/data-mark="boss"/g)||[]).length,l.bossKind?5:3);
+  assert.equal((fresh.match(/data-mark="boss"/g)||[]).length,(index<7?3:5)+(l.bossKind?2:0));
   assert.equal((fresh.match(/data-mark="passage"/g)||[]).length,1); // Legend only
   assert.equal((fresh.match(/data-mark="memory"/g)||[]).length,1);
   if(l.niche==null)continue;
@@ -30,16 +30,16 @@ for(const [index,l] of RainLevels.entries()){
   profile.run.ids=[entries[0][1].id];
   profile.album=[l.id+'-relic'];
   const marked=draw();
-  for(const kind of ['memory','passage'])
+  for(const kind of l.pickups.some(p=>p.kind==='relic')?['memory','passage']:['passage'])
     assert.equal(marked.split('data-mark="'+kind+'"').length-1,4); // Pin, details, legend, profile
   profile.run.ids=[l.pickups[l.nicheToken].id];
   assert.equal(draw(),marked);
 }
 // Memories, duplicates and ordinary tokens never punch a bonus seal.
-for(let mask=0;mask<128;mask++){
-  const ids=RainLevels.filter((_,i)=>mask&(1<<i)).map(l=>l.id+'-flair');
-  const ticket=RainAtlas.ticket([...ids,...ids,'rain-0-relic','rain-1-enemy-1']);
+for(const offset of [0,7])for(let mask=0;mask<128;mask++){
+  const ids=RainLevels.slice(offset,offset+7).filter((_,i)=>mask&(1<<i)).map(l=>l.id+'-flair');
+  const ticket=RainAtlas.ticket([...ids,...ids,'rain-0-relic','rain-1-enemy-1'],offset);
   assert.equal((ticket.match(/class="punched"/g)||[]).length,ids.length);
   assert.ok(ticket.includes('aria-label="'+ids.length+' of 7 street tricks"'));
 }
-console.log('Verified seven maps, two arenas, six passage / memory pairs and 128 ticket combinations.');
+console.log('Verified 14 maps, 6 arenas and 256 ticket combinations.');

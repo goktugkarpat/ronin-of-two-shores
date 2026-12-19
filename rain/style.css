@@ -117,3 +117,78 @@ button[aria-disabled=true]{color:#8294a4}
 /* Night grade over the street: darker corners and a cold upper sky. The
    middle, where the ronin fights, stays clear. Costs nothing per frame. */
 #stage:not(.title):not(.epilogue) #weather{background:radial-gradient(ellipse 80% 86% at 50% 56%,transparent 50%,#020a1a26 76%,#020816 135%),linear-gradient(180deg,#0b1f4226,transparent 34%)}
+
+.screen.guide nav button{min-width:0;padding-inline:1.6cqw;font-size:1.38cqw}
+
+/* Hand-stamped street prints. */
+.routes nav{margin-top:1.45cqw}
+.routes h2{font-size:3.9cqw}
+.routes nav button{min-width:26.6cqw}
+.routes .modeNote,.routes .flip,.print .port span,.print .slot{font:700 1.00cqw/1.3 Consolas,monospace;text-transform:uppercase;letter-spacing:.09em}
+.modeNote{color:var(--ice)}
+.routes .flip{cursor:pointer;margin-top:2cqw;order:4;align-self:flex-start;color:var(--sun);padding:.6cqw 1.1cqw;border:1px solid #ffde8354;background:#0a1725a0}
+.routes .flip:hover{background:#883329}
+.print{position:absolute;right:5.9%;top:12%;width:45.5cqw;background:#07101df7;border:.12cqw solid #cb9b5a9e;box-shadow:0 1.6cqw 5cqw #010917a1;padding:.68cqw}
+.postcard{height:28.1cqw;overflow:hidden;position:relative;background:#0c1c2c}
+.print img{width:100%;height:100%;object-fit:cover}
+.port{position:absolute;inset:0;display:flex;justify-content:flex-end;flex-direction:column;background:linear-gradient(transparent 46%,#07101def);padding:2.1cqw}
+.print .port span{font-size:1.11cqw;letter-spacing:.26em;margin-bottom:.5cqw;color:var(--sun)}
+.print strong{font:700 2.9cqw/1.08 Georgia,serif;letter-spacing:-.045em}
+.print .stamp{position:absolute;top:1.35cqw;right:1.35cqw;border-radius:50%;border:.26cqw double #ffcf8b;background:#931622e0;color:#ffe1b1;transform:rotate(12deg);display:grid;place-items:center;font:bold 2cqw/1 Georgia,serif;width:4.7cqw;height:4.7cqw}
+.print .slot{margin:1cqw 1.8cqw;display:flex;justify-content:space-between;color:var(--sun)}
+.print .slot i{font-style:normal;color:var(--ice)}
+.print p{margin:.6cqw 1.8cqw 1.15cqw;padding-top:.9cqw;border-top:1px solid #d3954b52;font:normal 1.48cqw/1.45 Georgia,serif}
+.front nav:has(button:nth-child(6)) button{padding-block:.45cqw}
+.front nav:has(button:nth-child(7)) button{padding-block:.28cqw;font-size:1.48cqw}
+
+.screen.routes{background:linear-gradient(90deg,#041222fa 10%,#001023c9 73%,#000c1bbd),url(art/shore0.webp) center 80%/cover}
+.screen.routes.empire{background-image:linear-gradient(90deg,#041222fa 10%,#061127c9 73%,#0e122d91),url(art/empire0.webp)}
+.print{top:10.5%;border-color:#ffdb8e9c;background:linear-gradient(115deg,#192430,#06121f 64%)}
+.print:after,.print:before{content:'';position:absolute;z-index:1;top:30.05cqw;width:1.25cqw;height:1.25cqw;border-radius:50%;background:#040e1a;border:.09cqw solid #997857}
+.print:before{left:-.84cqw}.print:after{right:-.84cqw}
+.print .slot{padding-top:1.2cqw;border-top:1px dashed #e2b47285}
+.print .slot small{display:block;color:#94aaba;font-size:.85cqw;letter-spacing:.19em;margin-bottom:.4cqw}
+.print .slot i{text-align:right}
+.print img{animation:inkIn .32s ease-out}
+@keyframes inkIn{from{opacity:.57;transform:translateY(.13cqw)}}
+@media(prefers-reduced-motion:reduce){.print img{animation:none}}
+
+.answer{display:grid;grid-template-columns:1fr auto;row-gap:.28cqw;border-top:.08cqw solid #9b866e5e;padding-top:1cqw;margin-top:1.3cqw;width:34cqw}
+.answer b,.answer i{font:700 1.03cqw/1.3 monospace;text-transform:uppercase;letter-spacing:.1em;display:flex;align-items:center;color:var(--sun);gap:.8cqw}
+.answer i{font-style:normal;grid-area:1/2;color:var(--ice)}
+.answer svg,.punchline svg,.punches svg{width:2cqw;height:1.6cqw;vertical-align:middle}
+.answer span{grid-column:1/-1;color:#fee9c2;font:1.24cqw/1.5 Georgia,serif}
+.epilogue .reading nav{margin-top:0}
+.epilogue .reading p{line-height:1.38}
+
+.ledger{background:linear-gradient(90deg,#04101efc,#0b1826f5 45%,#122435cb),url(art/shore0.webp) center/cover}
+.ledger.empire{background-image:linear-gradient(90deg,#04101efc,#0b1826f5 45%,#122435db),url(art/empire0.webp)}
+.ledger h2{font-size:3.55cqw}
+.ledger .eyebrow{margin-bottom:.7cqw}
+.ledger nav{width:43cqw;gap:.12cqw}
+.ledger nav button{display:grid;grid-template-columns:2fr .78fr 1fr;gap:.375cqw;padding:.51cqw 1cqw;font:500 1.31cqw/1.37 system-ui;border-bottom:1px solid #ebcf961a}
+.ledger nav button:nth-child(n+8){display:flex;border:0}
+.ledger nav button:nth-child(8){margin-top:.72cqw}
+.ledger nav button:after{display:none}
+.ledger .pageName{font:italic 1.4cqw Georgia;color:#ffe6af}
+.punches{justify-self:end;display:flex;gap:.36cqw}.punches span,.bookLine span{color:#788595}.punches .punched,.bookLine .punched{color:#ffd48c}
+.ledger .current .punches span{color:#c5958b}
+.ledger .current .punches .punched{color:#fff4ab}
+.punchline{color:var(--ice);display:flex;justify-content:space-between;width:43cqw;margin-bottom:1.06cqw}
+.punchline b,.ledger .flip,.reply small{font:600 1cqw/1.55 monospace;letter-spacing:.076em;text-transform:uppercase}
+.punchline b{display:flex;gap:.54cqw;align-items:center}
+.punchline strong{color:var(--text)}
+.ledger .flip{order:4;cursor:pointer;color:var(--sun);margin-top:.6cqw;align-self:flex-start}
+.ledger .flip:hover{color:white}
+.reply{position:absolute;top:6.5cqw;right:7cqw;width:38cqw;padding:1cqw 1.4cqw 1.7cqw;border:1px solid #bfa47388;background:#091520;box-shadow:0 1cqw 4cqw #02081570}
+.reply img{display:block;width:100%;height:14.6cqw;object-fit:cover;object-position:50% 45%;margin-bottom:1.1cqw}
+.reply small{color:var(--sun);letter-spacing:.18em}
+.reply h3{margin:.3cqw 0 .9cqw;font:700 2.12cqw Georgia,serif}
+.reply p{font-size:1.35cqw;width:auto;min-height:5.8cqw;color:#e6d6b8}
+.reply .bookLine,.reply .tallies{display:grid;grid-template-rows:repeat(3,2.7cqw);align-items:center}
+.reply .bookLine{float:left;width:3cqw}
+.bookLine svg{width:2.15cqw;vertical-align:middle}
+.tallies span{border-top:1px solid #ead6a422;color:#becdd4;font-size:1.11cqw;line-height:1.1;padding-top:.32cqw}
+.tallies span.punched{color:var(--sun)}
+
+.reply canvas.postmark{position:absolute;inset:1cqw 1.4cqw auto auto;width:16.222cqw;height:14.6cqw;pointer-events:none}

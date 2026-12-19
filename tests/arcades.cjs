@@ -7,6 +7,7 @@ const assert=require('node:assert/strict');
 const {levels,create,update,camera,cross}=RainSim;
 let passes=0;
 for(const hz of [60,120,180,200])for(let i=0;i<levels.length-1;i++)for(const jump of [false,true]){
+  if(i===6){assert.ok(!create(i).level.link);continue;}
   const s=create(i),p=s.p,last=levels[i].platforms.at(-1);
   assert.deepEqual(s.level.hooks,levels[i].hooks);
   Object.assign(s,{cleared:true,enemies:[],gate:null,nextTarget:null,targetsLeft:0});

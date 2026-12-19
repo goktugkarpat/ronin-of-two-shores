@@ -1,16 +1,40 @@
 # Ronin of Two Shores
 
+[Play Ronin of Two Shores](https://goktugkarpat.github.io/ronin-of-two-shores/)
+
 A rain-soaked action platformer for PC and Mac. A retired swordsman follows a brass ticket across New Bosphorus to open the city’s last ferry gate.
 
 The first district spans seven streets, from the roofs of Rain Street to the Iron Ferryman’s pier. Break the marked patrols’ seals, catch overhead cables and look for six hidden tulips. The next story appears as you walk through each covered passage. Stop there to read at your own pace, or revisit it from Pause → Story so far.
 
 Complete each street in one life. The next street unlocks at the far end of the passage. Your health and energy carry over as you walk through. If you die, quit or reload, you restart the current street at its entrance. Enemies and seals reset.
 
-There are two ways across much of the district. Take the tram or run the rooftop signs, bounce off the silk awnings, ring the hoist bell with a strike, and cross the pier on swinging platforms or ferries. Cracked glass gives way underfoot. Look for red lamps above the tram, the hoist and the harbour. Hit each one with an arrow to recover a passenger’s name and earn four Ferry Tokens. Finding all three changes the last crossing.
+There are two ways across much of the district. Take the tram or run the rooftop signs, bounce off the silk awnings, ring the hoist bell with a strike, and cross the pier on swinging platforms or ferries. Cracked glass gives way underfoot. Look for red lamps above the tram, the hoist and the harbour. Hit each one with an arrow to restore a ferry signal and earn four Ferry Tokens. Finding all three changes the last crossing.
 
 At the Switchyard the moving trolley will carry you over the line. Leap off early to take the safety cable. Red knots hold up bundles of silk, glass and barrels. Release a bundle above a patrol to stun it for 1.3 seconds. At the Last Pier, cut the last knot to raise a footbridge or grapple over the water.
 
-### Street techniques
+## Street patrols
+
+Watch for the gold lock on your path. Defeat the guard on that stretch of rooftop to open the way. An arrow, a diving strike or a falling crate can clear a post before you reach it. You can still slip past ordinary enemies.
+
+## Chapter II · The Sunken Empire
+
+After the last crossing, take Mina’s ferry into the dawn. Finish Rain District or use **The Sunken Empire** on the title screen to practise a street without changing an active journey. Once Rain District is complete, choosing Ghost Harbour with no journey in progress starts the second chapter with the wallet and techniques you earned. Other practice starts leave your save alone.
+
+| Street | Place | Challenge |
+| --- | --- | --- |
+| Ghost Harbour | Sirkeci | Ride the swell and jump between swinging pallets. |
+| The Silent Palace | Gülhane and Topkapı | Dive from a canopy and face the Ivory Janissary. |
+| Beneath the Crown | Sultanahmet | Break the glass and pursue the Crimson Crane. |
+| The Drowned Cathedral | Basilica Cistern | Find the signal and survive the Basilisk. |
+| The Forgotten Line | Yenikapı | Ride the westbound train and boost it with a dash. |
+| The Black Arsenal | Samatya | Cross the foundry on the rail and break its relay. |
+| The Emperor’s Tomb | Yedikule | Counter the Emperor as his armour breaks away. |
+
+The map follows the historic peninsula. The drowned service tunnels, arsenal and the imperial machines are fictional. The concealed service line is not a real route through the cistern.
+
+**Controls → Empire techniques** explains wall runs, closing cuts, lightning arrows, blade storms, slow-motion dodges and air counters. These abilities are available in Chapter II. Six more blue tulips, seven hidden passages and three ferry signals await.
+
+### Rain District street techniques
 
 Each street has one optional trick worth **one extra Ferry Token**. The map shows the challenge for the selected street and marks a success with a check. The bonus survives retries. Missing it never blocks the exit. At the end of the crossing, your brass ferry ticket shows a red stamp for each trick you pulled off.
 
@@ -55,7 +79,7 @@ The blade stays at your hip while you travel. Tap once for one cut. Tap again du
 
 Catch an incoming blow with a parry. Strike while the hilt shines gold to riposte. Ground markings show the direction of a dash, and a closing ripple marks where a shockwave starts. The Collector and the Iron Ferryman each have their own warning sound.
 
-Press M to mute or period to display the current frame rate. Settings has a separate music level, plus switches for camera impact, controller vibration and wet reflections. The game follows the browser’s refresh rate. All seven streets use the same character scale. The camera follows you horizontally and stays level when you jump or change routes.
+Press M to mute or period to display the current frame rate. Settings has a separate music level, plus switches for camera impact, controller vibration and wet reflections. The game follows the browser’s refresh rate. All fourteen streets use the same character scale. The camera follows you horizontally and stays level when you jump or change routes.
 
 Each street has its own techno theme, from the syncopated drums of Lantern Market to the glass arpeggios of Glass Alley. The tempo rises for each boss. When a mosque comes into view, a filtered excerpt of [a field recording](https://commons.wikimedia.org/wiki/File:Adhan_in_Istanbul.webm) by Viceskeeni2 joins the music. The recording is available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 

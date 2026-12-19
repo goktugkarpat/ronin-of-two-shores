@@ -15,7 +15,8 @@
   const ease=(v,to,k)=>v+(to-v)*k;
 
   function make(b,x,face,role,seedv,next,size){
-    return {b,x,home:x,lift:0,face,turn:face,role,mode:role==='walk'?'walk':'sit',tm:0,
+    const yaw=face<0?PI:0;
+    return {yaw,headYaw:yaw,tailYaw:yaw,b,x,home:x,lift:0,face,turn:face,role,mode:role==='walk'?'walk':'sit',tm:0,
       wait:2+next()*5,seed:seedv>>>0,eye:next()<.55?AMBER:GREEN,size:size||.94+next()*.14,kit:0,
       stand:role==='walk'?1:0,loaf:role==='loaf'?1:0,arch:0,tail:0,groom:0,stretch:0,yawn:0,
       step:next()*6,pace:0,gait:0,look:0,blink:0,blinkIn:1+next()*4,ear:0,earIn:2+next()*5,
@@ -25,6 +26,7 @@
   function build(s){
     cats=[];street=s.level;last=s.time||0;friend=null;spot.on=false;
     const L=s.level,index=s.index|0;
+    const wheel=window.RainMachines?.at?.(index);
     let seed=(index*2654435761+0x5ca7)>>>0;
     const next=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
     const ok=[],end=L.link&&typeof L.link.start==='number'?L.link.start-30:L.exit?L.exit.x-70:(L.width||1e9);
@@ -50,8 +52,12 @@
       if(hi<b.x+40)continue;
       let best=0,score=-1;
       for(let k=0;k<12;k++){
-        const x=b.x+36+next()*(hi-b.x-36);
+        const randomX=b.x+36+next()*(hi-b.x-36);
+        const x=first&&k===0&&wheel&&abs(wheel.x-L.spawn.x)<390
+          ?clamp(L.spawn.x+114,b.x+36,hi):randomX;
         let room=1e4;
+        // Don't seat the welcoming cat under a machine's large brass wheel.
+        if(wheel&&wheel.x>=b.x&&wheel.x<=b.x+b.w)room=min(room,abs(x-wheel.x)-55);
         if(L.spawn&&abs(L.spawn.y-b.y)<90)room=min(room,abs(x-L.spawn.x)-(first?16:110));
         for(const e of L.encounters)if(abs(e.y-b.y)<90)room=min(room,abs(e.x-x)-30);
         if(L.pickups)for(const q of L.pickups)if(abs(q.y-b.y)<120)room=min(room,abs(q.x-x)+18);
@@ -107,8 +113,10 @@
   function walkTo(c,x,speed,dt){
     const d=x-c.x,b=c.b;
     if(abs(d)<1.5){c.pace=0;return true}
-    const v=min(speed*dt,abs(d))*(d<0?-1:1);
-    c.x=clamp(c.x+v,b.x+20,b.x+b.w-20);c.face=d<0?-1:1;c.pace=1;c.step+=abs(v)*.2;
+    c.face=d<0?-1:1;
+    const v=min(speed*dt*max(0,c.face*cos(c.yaw)),abs(d))*c.face;
+    const pos=c.x;
+    c.x=clamp(c.x+v,b.x+20,b.x+b.w-20);c.pace=abs(c.x-pos)>0?1:0;c.step+=abs(c.x-pos)*.2/c.size;
     return false;
   }
 
@@ -141,7 +149,7 @@
       c.pace=0;
       if(c.mode==='hop'){
         const t=c.tm;stand=1;arch=1;tail=.9;
-        if(t<=.17)dip=1;
+        if(t<=.17){dip=1;c.face=c.to<c.from?-1:1}
         if(t>.17){
           const u=min(1,(t-.17)/.4),e=u*u*(3-2*u);
           c.x=c.from+(c.to-c.from)*e;c.lift=sin(u*PI)*21;
@@ -241,7 +249,7 @@
       c.arch=ease(c.arch,arch,1-exp(-dt*16));c.tail=ease(c.tail,tail,slow);
       c.groom=ease(c.groom,groom,slow);c.stretch=ease(c.stretch,stretch,k);
       c.yawn=ease(c.yawn,yawn,k);c.look=ease(c.look,look,1-exp(-dt*5));
-      c.turn=ease(c.turn,c.face,1-exp(-dt*13));
+      pivot(c,dt);
       c.bat=ease(c.bat,bat,1-exp(-dt*9));c.gaze=ease(c.gaze,gaze,slow);c.sniff=ease(c.sniff,sniff,slow);c.sleep=ease(c.sleep,sleep,1-exp(-dt*1.6));
       c.peek=ease(c.peek,peek,1-exp(-dt*3));c.dip=ease(c.dip,dip,1-exp(-dt*22));c.gait=ease(c.gait,c.pace,1-exp(-dt*11));
       const hi=look>.4||look<-.4;
@@ -251,146 +259,182 @@
     }
   }
 
-  // One silhouette, blended between seated, standing and loafing.
-  // detail: 0 = flat shape (rim / reflection passes), 1 = ink pass with sheen, whiskers and eyes.
-  // Each ellipse starts its own subpath, so no stray joins fill between the legs.
-  function el(ctx,x,y,rx,ry,rot){ctx.moveTo(x+rx*cos(rot),y+rx*sin(rot));ctx.ellipse(x,y,rx,ry,rot,0,PI*2)}
-  function body(ctx,c,t,detail){
-    const ws=c.stand,wl=c.loaf*(1-ws),w0=1-ws-wl;
-    const st=c.stretch,ar=c.arch,gr=c.groom,g=c.gait*ws,bt=c.bat*(1-ws),sn=c.sniff*ws,dp=c.dip;
-    const air=min(1,c.lift/16),hs=c.kit?1.2:1;
-    const breath=sin(t*(1.7-c.sleep*.8)+c.phase)*(.35+c.sleep*.35);
-    const s1=sin(c.step),c1=cos(c.step),s2=sin(c.step+PI+.4),c2=cos(c.step+PI+.4);
-    const bobY=sin(c.step*2+.6)*.6*g;
-    const cx=w0*1+sn*1.5,cy=w0*-15+ws*-16+wl*-8-ar*5+st*2+dp*2.6+bobY+sn*1.2;
-    const rx=w0*9+ws*17+wl*16,ry=w0*12+ws*7.4+wl*8+ar*3+breath;
-    const rot=w0*.3+st*.4+sn*.12;
-    const hipX=w0*-5+ws*-11+wl*-7,hipY=w0*-8+ws*-15+wl*-7.5-st*4+ar*1+dp*1.5-bobY*.7;
-    const hipRx=w0*10+ws*8+wl*10,hipRy=w0*8+ws*7.6+wl*7.5;
-    const bob=sin(t*8.5)*1.3*gr;
-    const hx=w0*7+ws*20+wl*15+c.look*1.5+st*7-ar*4-gr*2.5+sn*4+cos(c.step*2)*.5*g-bt*.6-c.gaze*1.2;
-    const hy=w0*-31+ws*-23+wl*-14.5+st*10+ar*5+gr*6+bob-c.yawn*1.6+breath*.6+sn*(13.5+sin(t*11)*.6)
-      +dp*3+sin(c.step*2)*.8*g-bt*(2.2+sin(t*4.5+c.phase)*.8)+c.sleep*wl*1.6-c.gaze*2.6;
-    const nx=w0*4+ws*13+wl*10+st*3+sn*2,ny=w0*-23+ws*-18+wl*-11+st*7+sn*5+dp*2;
-    // Tail: on the stones when seated, low when walking, a raised hook in greeting,
-    // a slow swish while watching, thick and bristled when startled.
-    const watch=min(1,abs(c.look))*(1-ws);
-    const curl=sin(t*(1.15+watch*.5)+c.phase)*(1+watch*1.5),flick=sin(t*2.3+c.phase*2);
-    const up=c.tail,low=1-up,sitW=w0+wl,sway=-s1*2*g;
-    const rX=hipX-hipRx*.72,rY=hipY+(sitW*4+ws*-3);
-    const aX=low*(sitW*(rX-9)+ws*(rX-9))+up*(rX-4-ar*5),aY=low*(sitW*-1.5+ws*(rY-1))+up*(rY-13);
-    const bX=low*(sitW*(rX-15)+ws*(rX-13))+up*(rX-2-ar*7)+sway*.5,bY=low*(sitW*-1.5+ws*(rY+7))+up*(rY-23);
-    const eX=low*(sitW*(rX-19+curl)+ws*(rX-16))+up*(rX+3+flick*2.4-ar*5)+sway,
-      eY=low*(sitW*(-5.5-curl*2.2)+ws*(rY+10+curl*1.5))+up*(rY-28-ar*2);
-    const tipX=eX-1+5.2*up-ar*3,tipY=eY-4.2+2*up;
+  // Yaw lives on a circle. Complete the chosen half-turn by pivoting the
+  // shoulders and finally the tail, or retrace that arc if startled again.
+  function pivot(c,dt){
+    const a=c.yaw,goal=c.face>0?0:PI,d=goal-a;
+    let arc=Math.atan2(sin(d),cos(d));
+    if(abs(arc)>PI-.0001){
+      const toward=c.mode==='rub'||c.mode==='beside'||c.mode==='wary';
+      arc=PI*(toward?(cos(a)>0?1:-1):1);
+    }
+    const rate=c.mode==='hop'?19:c.kit?10.9:c.stand>.45?8.6:6.7;
+    const turn=clamp(arc,-dt*rate,dt*rate);
+    c.yaw=a+turn;
+    c.turn=cos(c.yaw);
+    const look=clamp(arc-turn,-.62,.62)*.86;
+    c.headYaw=ease(c.headYaw,c.yaw+look,1-exp(-dt*30));
+    c.tailYaw=ease(c.tailYaw,c.yaw,1-exp(-dt*10));
+  }
+
+  // A small articulated volume, in local cat units. Shoulder, pelvis and
+  // head keep their width end-on. Projection changes the depth ordering
+  // of the limbs and the tail, never the scale of the entire silhouette.
+  function rig(c,t){
+    const st=c.stand,lo=c.loaf*(1-st),sit=1-st-lo,hop=min(1,c.lift/16);
+    const stretch=c.stretch,arch=c.arch,sniff=c.sniff*st,g=c.gait*st;
+    const f=cos(c.yaw),z=sin(c.yaw),tz=sin(c.tailYaw),tf=cos(c.tailYaw);
+    const nod=sin(2*c.step)*g,breath=sin(t*(1.7-c.sleep*.8)+c.phase)*(.35+c.sleep*.36);
+    const hx=-5*sit-11*st-7*lo,hy=-8*sit-15*st-7.5*lo-stretch*4+arch+c.dip*1.5-.53*nod;
+    const sx=6*sit+11.5*st+8*lo+stretch*2,sy=-15*sit-15*st-7*lo+stretch*8+nod*.5+c.dip;
+    const neck=sx+st*2,ny=sy-7*sit-3*st-4*lo+sniff*6;
+    const h=c.headYaw+.24*c.look,headX=neck*f+cos(h)*(1.5*sit+6*st+5*lo+stretch*5-arch*4+sniff*4-c.groom*2-c.gaze);
+    const headY=-31*sit-23*st-14.5*lo+stretch*10+arch*5+c.groom*(6+1.3*sin(t*8.5))
+      -c.yawn*1.6+breath*.6+sniff*(13.5+.6*sin(t*11))+c.dip*3+.8*nod-c.bat*2.2+c.sleep*lo*1.6-c.gaze*2.6+z*2;
+    const legs=[];
+    for(const front of [true,false])for(const side of [-1,1]){
+      const x=front?sx:hx,depth=x*z-side*f*3.6;
+      // In stance the toe travels backwards at the exact ground speed.
+      // During swing it accelerates through the return and the wrist folds.
+      const phase=(c.step/(2*PI)+(side>0?.5:0)+(front?0:.43))%1;
+      const u=clamp((phase-.57)/.43,0,1);
+      const stride=(phase<.57?.285-phase:-.285+.57*u*u*(3-2*u))*2*PI/.2;
+      const shift=sin(PI*u)*g,pivot=abs(z)*st;
+      const twist=sin(c.yaw*2+side*PI/2+(front?0:PI));
+      const toe=x+(front?stretch*11+hop*6:-hop*5)+stride*g+twist*pivot*2;
+      const projected=toe*f+side*4.2*z-side*f*1.3;
+      const base=-1.52-.12*(abs(z)*13+abs(f)*4-clamp(toe*z-side*f*4,-17,abs(z)*13+abs(f)*4));
+      let px=projected,py=base-3.7*shift-2.1*pivot*max(0,twist)-hop*3;
+      if(front&&side===1){
+        const paw=c.bat*sit,gr=c.groom*sit;
+        px=ease(px,headX+cos(h)*(9+3.4*sin(t*9+c.phase))+z*3,paw);
+        py=ease(py,headY-5.5-abs(sin(t*4.5+c.phase))*5,paw);
+        px=ease(px,headX+cos(h)*4+z*2,gr);py=ease(py,headY+4.6,gr);
+      }
+      const ax=x*f+side*3.6*z,ay=(front?sy:hy)+depth*.105;
+      legs.push({front,side,depth,ax,ay,px,py,shift});
+    }
+    // At least one stance paw stays at deck height, including when the
+    // newly visible forepaw swings around the planted diagonal pair.
+    if(!c.lift&&!lo){
+      const adjustment=-1.52-max(legs[0].py,legs[1].py,legs[2].py,legs[3].py);
+      for(const l of legs)l.py+=adjustment;
+    }
+    legs.sort((a,b)=>a.depth-b.depth);
+    const root=hx*f-4*f,rootY=hy+4*(1-st)-2*st+z*hx*.13;
+    const up=c.tail,swish=sin(t*1.3+c.phase)*(1+abs(c.look)*1.6);
+    const tx=root-(21-20*up+arch*6)*tf+tz*(10+swish*2)-sin(c.step)*g*2;
+    const ty=ease((-6-swish*1.6)*(1-st)+(rootY+9+swish)*st,rootY-27-arch*2,up);
+    const tail=[root,rootY,root-10*tf+tz*5,ease((1-st)*-1.7+st*(rootY-1),rootY-14,up),
+      root-(18-15*up)*tf+tz*(14+swish),ease(-.8,rootY-25,up),tx,ty,
+      tx+tf*(6*up-1)+tz*2,ty-4+up*3];
+    return {c,t,st,lo,sit,g,f,z,h,hx:hx*f,hy:hy+z*hx*.12,sx:sx*f,sy:sy+z*sx*.12,
+      nx:neck*f,ny:ny+z*2,headX,headY,tail,legs,cy:-15*sit-16*st-8*lo-arch*5+stretch*2+2.5*c.dip+.55*nod,
+      rx:Math.hypot((9*sit+17*st+16*lo)*f,8.5*z),ry:12*sit+7.5*st+8*lo+arch*3+breath};
+  }
+
+  function body(ctx,q,detail){
+    const {c,t,f,z,h,hx,hy,sx,sy,nx,ny,st,sit,lo,cy,rx,ry,headX:X,headY:Y,tail:b}=q;
+    const ink=ctx.fillStyle;
+    const oval=(x,y,w,r,rot=0)=>{ctx.beginPath();ctx.ellipse(x,y,w,r,rot,0,2*PI);ctx.fill()};
+    const line=(color,w,x,y,a,b,d,e)=>{
+      ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(a,b,d,e);ctx.stroke()
+    };
+    const triangle=(x,y,a,b,d,e)=>{
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.lineTo(d,e);ctx.closePath();ctx.fill();
+    };
     ctx.lineCap='round';ctx.lineJoin='round';
-    ctx.lineWidth=3.5+ar*2.6;
-    ctx.beginPath();ctx.moveTo(rX,rY);ctx.bezierCurveTo(aX,aY,bX,bY,eX,eY);ctx.stroke();
-    ctx.lineWidth=2.5+ar*2.8;
-    ctx.beginPath();ctx.moveTo(eX,eY);ctx.quadraticCurveTo(eX-2.4+3.4*up,eY-2.6-1.4*up,tipX,tipY);ctx.stroke();
-    // Legs: diagonal pairs, each paw lifting on its forward swing.
-    const shX=w0*6+ws*11.5+wl*8+st*2,shY=w0*-14+ws*-13+wl*-5+st*8;
-    const reach=st*11,fy=-1.6;
-    const f1x=w0*6.5+ws*11.5+wl*9+s1*5.2*g+reach+air*5,f1y=fy-max(0,c1)*2.7*g;
-    const f2x=w0*9.5+ws*13.5+wl*11-s1*5.2*g+reach+air*7,f2y=fy-max(0,-c1)*2.7*g;
-    const h1x=hipX-2+s2*5.2*g-air*6,h1y=fy-max(0,c2)*2.7*g;
-    const h2x=hipX+1.5-s2*5.2*g-air*4,h2y=fy-max(0,-c2)*2.7*g;
-    ctx.lineWidth=3.3;
-    ctx.beginPath();
-    ctx.moveTo(shX,shY);ctx.quadraticCurveTo((shX+f1x)*.5-.8*ws,(shY+f1y)*.5,f1x,f1y);
-    if(gr>.04){ctx.moveTo(shX+2,shY);ctx.quadraticCurveTo(shX+7,shY-2-gr*4,hx+3.5,hy+4.5+(1-gr)*14)}
-    else if(bt>.03){
-      const px=f2x+(hx+8.5+sin(t*9+c.phase)*3.4-f2x)*bt,py=f2y+(hy-6-abs(sin(t*4.5+c.phase))*5.5-f2y)*bt;
-      ctx.moveTo(shX+2.5,shY);ctx.quadraticCurveTo(shX+8+bt*2,shY+2-bt*3,px,py);
-      ctx.moveTo(px,py);ctx.lineTo(px+1.4,py-1);
-    }else{ctx.moveTo(shX+2.5,shY);ctx.quadraticCurveTo((shX+2.5+f2x)*.5-.8*ws,(shY+f2y)*.5,f2x,f2y)}
-    if(ws>.05){
-      ctx.moveTo(hipX-1,hipY+3);ctx.quadraticCurveTo(hipX-5.5+(h1x-hipX)*.25,hipY+9,h1x,h1y);
-      ctx.moveTo(hipX+2,hipY+3);ctx.quadraticCurveTo(hipX-2.5+(h2x-hipX)*.25,hipY+9,h2x,h2y);
+    function tail(){
+      ctx.lineWidth=3.5+c.arch*2.5;ctx.strokeStyle=ink;
+      ctx.beginPath();ctx.moveTo(b[0],b[1]);ctx.bezierCurveTo(b[2],b[3],b[4],b[5],b[6],b[7]);ctx.stroke();
+      line(ink,2.7+c.arch*2,b[6],b[7],b[6]-f*2+z,b[7]-4,b[8],b[9]);
+      if(detail){
+        line('#7b97b596',.74,b[6]+.9,b[7],b[6]-f*2+z+1,b[7]-4,b[8],b[9]-.4);
+        if(z<-.2)line('#486485',.65,b[0]+1,b[1],b[2]+1,b[3],(b[2]+b[4])*.5,(b[3]+b[5])*.5);
+      }
     }
-    ctx.stroke();
-    ctx.beginPath();
-    el(ctx,hipX,hipY,hipRx,hipRy,0,0,PI*2);
-    el(ctx,cx,cy,rx,ry,rot,0,PI*2);
-    if(w0>.05)el(ctx,3.5,-2.1,6.5*w0,2.1,0,0,PI*2);
-    if(ws>.05){
-      // Haunch, shoulder, the working shoulder blade and four paws.
-      el(ctx,hipX-2,hipY+3.6,5.4*ws,7*ws,.38,0,PI*2);
-      el(ctx,shX+.4,shY+.8,4.3*ws,6*ws,-.15,0,PI*2);
-      el(ctx,shX-2.5,cy-ry+1.6-s1*1.1*g-st*1.5,4.2*ws,2.3*ws*(g+st+ar*.6+.15),0,0,PI*2);
-      el(ctx,f1x+1,f1y+.5,2.5*ws,1.5*ws,0,0,PI*2);el(ctx,h1x+1,h1y+.5,2.5*ws,1.5*ws,0,0,PI*2);
-      el(ctx,h2x+1,h2y+.5,2.5*ws,1.5*ws,0,0,PI*2);
-      if(gr<.05&&bt<.05)el(ctx,f2x+1,f2y+.5,2.5*ws,1.5*ws,0,0,PI*2);
+    function leg(l){
+      const {front,ax,ay,px,py,shift,depth}=l;
+      const col=detail&&depth<-1?'#111829':ink;
+      const bend=front?-1.35-shift*2:3;
+      const kx=ease(ax,px,.39)+bend*f,ky=ease(ay,py,.44);
+      const ankle=ease(kx,px,.7)-f*(front?.38:2.9),heel=ease(ky,py,.59);
+      ctx.fillStyle=col;
+      oval(ax,ay+1.4,front?3.8:5.3,front?4.8:6.4,front?-.18*f:.32*f);
+      line(col,front?3.2:4,ax,ay,kx+f*bend,ky,ankle,heel);
+      line(col,3,ankle,heel,px-f*.8,py,px,py);
+      oval(px+f*.74,py,2.48,1.52);
+      if(detail&&depth>=-1)line('#8caad17f',.62,px-1.2,py-.85,px,py-1.6,px+1.35,py-.87);
+      ctx.fillStyle=ink;
     }
-    // Fur breaking the outline: chest ruff and tail tip (bristling when startled).
-    const qx=cx+rx*(.86-w0*.08),qy=cy+ry*(.3+w0*.12);
-    ctx.moveTo(qx-2,qy-3);ctx.lineTo(qx+2.9,qy+.6);ctx.lineTo(qx-.4,qy+1.2);ctx.lineTo(qx+1.8,qy+3.8);ctx.lineTo(qx-3,qy+3.4);
-    ctx.moveTo(tipX-1.8,tipY+1);ctx.lineTo(tipX+.4-up*.2,tipY-2.9);ctx.lineTo(tipX+1.9,tipY+1.2);
-    if(ar>.2){
-      const mx=(aX+bX)*.5,my=(aY+bY)*.5;
-      ctx.moveTo(mx-3,my);ctx.lineTo(mx-6.5*ar,my-2.5);ctx.lineTo(mx-2,my-3);ctx.lineTo(mx-5*ar,my-7);ctx.lineTo(mx+1,my-4);
-      ctx.moveTo(cx-6,cy-ry+1);ctx.lineTo(cx-4,cy-ry-3.2*ar);ctx.lineTo(cx-1,cy-ry+.6);ctx.lineTo(cx+1.5,cy-ry-3*ar);ctx.lineTo(cx+4,cy-ry+1);
+    function head(){
+      const hs=c.kit?1.19:1,dx=cos(h),dz=sin(h),front=max(0,dz);
+      const open=max(.045,1-max(1-abs(1-2*c.blink),.92*c.groom,c.yawn))*(1-c.loaf*.42*(1-st));
+      const eyeY=Y-.74-c.gaze*.9;
+      ctx.fillStyle=ink;
+      for(const side of [-1,1]){
+        const a=X+side*4.35*hs;
+        const tip=a+side*(1.22+c.ear*1.85)-dx*(c.arch*2+c.sleep*.8);
+        triangle(a-side*4.4*hs,Y-4.4*hs,tip,Y-12.2*hs+c.arch*2,a+side*2.5*hs,Y-1*hs);
+        if(detail&&dz>-.5){
+          ctx.fillStyle='#54404a';
+          triangle(a-side*2*hs,Y-5*hs,tip-side*.47,Y-9.7*hs+c.arch*2,a+side*1.5,Y-3);
+          ctx.fillStyle=ink;
+        }
+      }
+      oval(X,Y,7.25*hs,6.52*hs);
+      for(const side of [-1,1]){
+        triangle(X+side*4,Y-2,X+side*8.65*hs,Y+3.42,X+side*4,Y+3.6*hs);
+        triangle(X+side*5,Y+1,X+side*7.6*hs,Y+5.37,X+side*2,Y+5.5*hs);
+      }
+      const mx=X+dx*5.65*hs,my=Y+2.25;
+      if(dz>-.38)oval(mx,my,3.26*hs,2.52*hs);
+      if(!detail)return;
+      line('#9dbbd9a4',.83,X-3.36*hs,Y-4.76,X,Y-6.76*hs,X+3.5*hs,Y-4.8);
+      if(dz<-.56)return;
+      for(const side of [-1,1]){
+        const visible=clamp((dz*.88-side*dx*.49+.37)*2.6,0,1);
+        if(!visible)continue;
+        const ex=X+(dx*4.3+side*(2.14+front*1.45))*hs;
+        const lid=max(.065,open*(1-c.sleep*(1-c.peek)));
+        ctx.fillStyle=c.eye;oval(ex,eyeY,1.6*hs*visible,1.56*hs*lid);
+        if(lid>.34){
+          ctx.fillStyle=ink;oval(ex+.2*dx,eyeY,.36*visible,1.3*hs*lid);
+          ctx.fillStyle='#fff6dc';oval(ex-.53,eyeY-.61,.4*visible,.41);
+          if(c.shine>.01){
+            ctx.save();ctx.globalAlpha*=c.shine*.44;ctx.fillStyle='#fff5b7';
+            oval(ex,eyeY,visible*3,2.8);ctx.restore();
+          }
+        }
+      }
+      if(dz>-.26){
+        ctx.fillStyle='#b4887c';triangle(mx-1,my-.62,mx+1,my-.62,mx,my+.17);
+        for(const side of [-1,1])if(front>.14||side*dx>0){
+          const wx=mx+side*1.8;
+          for(let j=-1;j<=1;j++)line('#d6ebffc4',.52,wx,my+j*.55,wx+side*3,my+j*.83,wx+side*6.5,my+j*2+c.ear*.9);
+        }
+        if(c.yawn>.12){ctx.fillStyle='#bf596e';oval(mx,my+1.5,1.5*c.yawn,2*c.yawn)}
+      }
+      ctx.fillStyle=ink;
     }
-    ctx.fill();
-    ctx.lineWidth=8.6;ctx.beginPath();ctx.moveTo(nx,ny);ctx.lineTo(hx-1,hy+1.5);ctx.stroke();
-    // Head, muzzle, cheek tuft and ears.
-    const tw=c.ear*1.9,back=ar*2.2+c.sleep*.8;
-    ctx.beginPath();
-    el(ctx,hx,hy,7.1*hs,6.2*hs,0,0,PI*2);
-    el(ctx,hx+5.3*hs+c.look*.8,hy+2.3,3*hs,2.5*hs,0,0,PI*2);
-    ctx.moveTo(hx-6.4*hs,hy-2.2);ctx.lineTo(hx-5.2*hs-tw-back,hy-12.2*hs+back);ctx.lineTo(hx-.2,hy-5.6*hs);
-    ctx.moveTo(hx+.6,hy-5.6*hs);ctx.lineTo(hx+4.6*hs+tw*.4-back,hy-12.4*hs+back*.6);ctx.lineTo(hx+6.6*hs,hy-2.6);
-    ctx.moveTo(hx-5.4*hs,hy+.6);ctx.lineTo(hx-9.3*hs,hy+3.6);ctx.lineTo(hx-6.2*hs,hy+3.9);ctx.lineTo(hx-7.6*hs,hy+6.3);ctx.lineTo(hx-2.6*hs,hy+5.6*hs);
-    ctx.fill();
-    if(!detail)return;
-    // Wet fur: thin cold highlights that ride the back and slide as the pose changes.
-    const wet=.42+.15*sin(t*1.3+c.phase),sl=sin(t*.8+c.phase)*1.3;
-    ctx.strokeStyle='#b9d6f2';ctx.lineWidth=.8;ctx.globalAlpha*=wet;
-    ctx.beginPath();
-    ctx.moveTo(cx+rx*.5+sl,cy-ry*.66);ctx.quadraticCurveTo(cx+sl*.5-rot*4,cy-ry+1.1,cx-rx*.56+sl,cy-ry*.6+rot*5);
-    ctx.moveTo(hipX+hipRx*.2+sl,hipY-hipRy+1.3);ctx.quadraticCurveTo(hipX-hipRx*.5,hipY-hipRy+1.4,hipX-hipRx*.8,hipY-hipRy*.3+sl*.4);
-    ctx.moveTo(hx-2.6*hs,hy-4.6*hs);ctx.quadraticCurveTo(hx,hy-5.7*hs,hx+2.4*hs,hy-4.7*hs);
-    ctx.moveTo((rX+aX)*.5,(rY+aY)*.5-1.1);ctx.quadraticCurveTo((aX+bX)*.5-.5,(aY+bY)*.5-1.2,(bX+eX)*.5-.4,(bY+eY)*.5-.9);
-    ctx.stroke();
-    ctx.globalAlpha/=wet;
-    // Whiskers catch the light.
-    const wx=hx+6.4*hs+c.look*.8,wy=hy+2.7,wq=c.ear*.8+c.bat*sin(t*9)*.5;
-    ctx.strokeStyle='#dbe9f8';ctx.lineWidth=.6;ctx.globalAlpha*=.75;
-    ctx.beginPath();
-    ctx.moveTo(wx,wy-.3);ctx.lineTo(wx+6.4,wy-2.2-wq);ctx.moveTo(wx,wy);ctx.lineTo(wx+7.2,wy+.3);ctx.moveTo(wx,wy+.3);ctx.lineTo(wx+5.8,wy+2.5+wq);
-    ctx.moveTo(wx-3.2,wy+.2);ctx.lineTo(wx-5.2,wy+3.2+wq);
-    ctx.stroke();
-    ctx.globalAlpha/=.75;
-    // Eyes catch the lanterns; a turn of the head flashes them back at you.
-    const shut=max(c.blink>.5?(1-c.blink)*2:c.blink*2,gr*.9,c.yawn);
-    const open=max(.06,(1-min(1,shut))*(1-c.loaf*.42*(1-ws)));
-    const o1=max(.05,open*(1-c.sleep)),o2=max(.05,open*(1-c.sleep*(1-c.peek)));
-    const ex=hx+1.1*hs+c.look*1.7,ey=hy-.7-c.gaze*.9,gap=4.1*hs,er=1.55*hs;
-    ctx.fillStyle=c.eye;
-    ctx.globalAlpha*=.1;ctx.beginPath();el(ctx,ex+2,ey,4.6*hs,2.6*max(o1,o2),0,0,PI*2);ctx.fill();ctx.globalAlpha/=.1;
-    ctx.beginPath();el(ctx,ex,ey,er,1.5*hs*o1,0,0,PI*2);el(ctx,ex+gap,ey,er*.94,1.5*hs*o2,0,0,PI*2);ctx.fill();
-    if(o2>.5){
-      ctx.fillStyle='#050608';
-      if(o1>.5)ctx.fillRect(ex-.3+c.look*.3,ey-1.3,.6,2.6);
-      ctx.fillRect(ex+gap-.3+c.look*.3,ey-1.3,.6,2.6);
-      ctx.fillStyle='#fff6dc';ctx.globalAlpha*=.8;
-      if(o1>.5)ctx.fillRect(ex-.95,ey-1,.55,.55);
-      ctx.fillRect(ex+gap-.95,ey-1,.55,.55);
-      ctx.globalAlpha/=.8;
+    if(z>=0)tail();
+    for(const l of q.legs)if(l.depth<=0)leg(l);
+    line(ink,9,nx,ny,nx,ny-2,X,Y+1);
+    if(z<-.2)head();
+    oval(sit*f,cy,rx,ry,(sit*.3+c.stretch*.4+c.sniff*.12)*f);
+    oval(hx,hy,8+2*(sit+lo),7.68);
+    oval(sx,sy,6.4,6.96);
+    if(c.arch>.08){
+      triangle(-5,cy-ry+2,-3,cy-ry-3*c.arch,0,cy-ry+2);
+      triangle(-2,cy-ry+1,1,cy-ry-2*c.arch,4,cy-ry+2);
     }
-    if(c.shine>.04&&o2>.3){
-      const sh=c.shine*c.shine,r=er+.6+sh*1.5;
-      ctx.globalCompositeOperation='lighter';ctx.fillStyle='#fff3c4';ctx.globalAlpha*=sh*.85;
-      ctx.beginPath();
-      if(o1>.3)el(ctx,ex,ey,r,r*.9,0,0,PI*2);
-      el(ctx,ex+gap,ey,r,r*.9,0,0,PI*2);ctx.fill();
-      ctx.fillRect(ex+gap-r*2.2,ey-.2,r*4.4,.4);ctx.fillRect(ex+gap-.2,ey-r*1.7,.4,r*3.4);
-      ctx.globalAlpha/=sh*.85;ctx.globalCompositeOperation='source-over';
+    if(detail){
+      line('#b8daff81',.82,-rx*.61,cy-ry*.59,-f*3,cy-ry*1.23,rx*.62,cy-ry*.68);
+      line('#91b6df6a',.75,hx-5.4,hy-4.3,hx,hy-9.2,hx+5.4,hy-4.5);
     }
-    if(c.yawn>.2){
-      ctx.fillStyle='#c0586a';ctx.beginPath();
-      el(ctx,hx+5.6*hs,hy+3.4,1.5*c.yawn,2*c.yawn,0,0,PI*2);ctx.fill();
-    }
+    for(const l of q.legs)if(l.depth>0)leg(l);
+    if(z<0)tail();
+    if(z>=-.2)head();
   }
 
   function draw(ctx,s,worldX,t,reflections){
@@ -403,7 +447,7 @@
       const c=cats[i];
       if(abs(c.x-worldX-640)>760||c.b.goneUntil)continue;
       const b=c.b,depth=b.kind==='train'?8:b.thin?10:16;
-      const flip=(abs(c.turn)<.2?.2:abs(c.turn))*(c.turn<0?-1:1)*c.size,sg=flip<0?-1:1;
+      const q=rig(c,t);
       const near=1-min(1,c.lift/40);
       // A lantern close by warms the side that faces it.
       let warm=0,side=1;
@@ -416,24 +460,24 @@
       ctx.save();
       const ray=warm*side*.98+(1-warm)*.78;
       ctx.translate(c.x-ray*c.lift,b.y-.15*c.lift);
-      ctx.transform(flip,0,ray*c.size,.15*c.size,0,0);
+      ctx.transform(c.size,0,ray*c.size,.15*c.size,0,0);
       ctx.globalAlpha=.45+.39*near;ctx.fillStyle=ctx.strokeStyle='#03081a';
-      body(ctx,c,t,0);ctx.restore();
+      body(ctx,q,0);ctx.restore();
       if(reflections){
-        ctx.translate(c.x,b.y+1+c.lift);ctx.scale(flip,-.62*c.size);
+        ctx.translate(c.x,b.y+1+c.lift);ctx.scale(c.size,-.62*c.size);
         ctx.globalAlpha=.34;ctx.fillStyle=ctx.strokeStyle='#02050b';
-        body(ctx,c,t,0);
+        body(ctx,q,0);
       }
       ctx.restore();
       ctx.save();
-      ctx.translate(c.x,b.y-c.lift);ctx.scale(flip,c.size);
-      ctx.save();ctx.translate(-.95*sg,-1.15);ctx.globalAlpha=.86;
-      ctx.fillStyle=ctx.strokeStyle=RIM;body(ctx,c,t,0);ctx.restore();
+      ctx.translate(c.x,b.y-c.lift);ctx.scale(c.size,c.size);
+      ctx.save();ctx.translate(-.95,-1.15);ctx.globalAlpha=.86;
+      ctx.fillStyle=ctx.strokeStyle=RIM;body(ctx,q,0);ctx.restore();
       if(warm>.06){
-        ctx.save();ctx.translate(side*1.15*sg,-.25);ctx.globalAlpha=min(.8,warm*1.1);
-        ctx.fillStyle=ctx.strokeStyle=WARM;body(ctx,c,t,0);ctx.restore();
+        ctx.save();ctx.translate(side*1.15,-.25);ctx.globalAlpha=min(.8,warm*1.1);
+        ctx.fillStyle=ctx.strokeStyle=WARM;body(ctx,q,0);ctx.restore();
       }
-      ctx.fillStyle=ctx.strokeStyle=INK;body(ctx,c,t,1);
+      ctx.fillStyle=ctx.strokeStyle=INK;body(ctx,q,1);
       ctx.restore();
     }
   }
@@ -447,5 +491,35 @@
     }
   }
 
-  window.RainCats={draw,event,clear(){cats=[];street=null;friend=null},get count(){return cats.length},list:()=>cats};
+  // The conservatory and covered passages use the street rig too. Their
+  // paths are absolute in time, so leaving and returning does not teleport
+  // a leg or depend on how many frames that block was visible.
+  function passing(ctx,x,y,t,size,id,range,frequency,offset,pose,green){
+    const role=pose===2?'walk':pose===1?'loaf':'sit';
+    if(reduced)t=0;
+    const c=make(null,0,id%2?-1:1,role,id,()=>.5,size);
+    c.phase=id*1.72;c.eye=green?GREEN:AMBER;
+    c.blink=max(0,1-abs(((t*.24+id*.39)%1)-.86)*30);
+    c.ear=max(0,1-abs(((t*.17+id*.52)%1)-.8)*19);
+    if(pose===2&&!reduced){
+      const phase=t*frequency+offset,k=floor(phase/PI),leg=floor(phase/PI+.5);
+      const d=(phase-PI*(k+.5))/frequency;
+      const swivel=lead=>{
+        const a=clamp(.5+(d+lead)/.54,0,1);
+        return (k+a*a*(3-2*a))*PI;
+      };
+      x+=range*sin(phase);
+      c.step=(2*leg+1+sin(phase)*cos(leg*PI))*range*.2/size;
+      c.yaw=swivel(0);c.headYaw=swivel(.066);c.tailYaw=swivel(-.085);
+      c.gait=min(1,abs(cos(phase))*6);c.tail=.68+.18*sin(t*1.7);
+    }else if(pose===1){
+      c.sleep=.96;c.peek=max(0,sin(t*.54+id))**14;
+    }
+    const q=rig(c,t);
+    ctx.save();ctx.translate(x,y);ctx.scale(size,size);
+    ctx.save();ctx.translate(-.85,-1.22);ctx.globalAlpha*=.75;
+    ctx.fillStyle=ctx.strokeStyle=RIM;body(ctx,q,0);ctx.restore();
+    ctx.fillStyle=ctx.strokeStyle=INK;body(ctx,q,1);ctx.restore();
+  }
+  window.RainCats={draw,event,passing,clear(){cats=[];street=null;friend=null},get count(){return cats.length},list:()=>cats};
 })();

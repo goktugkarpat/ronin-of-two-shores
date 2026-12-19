@@ -8,6 +8,17 @@
   const blood=['#d9122b','#ff3e33','#8c0c24','#f02033','#b50625'];
   const bronze=['#ffd26e','#ffd799','#ff9b42','#fffbe2','#ff6340'];
   const ice=['#c1f8ff','#fffbea','#86ecff','#fffbee','#68c4ff'];
+  // Each construction sheds its own metal and enamel. Avoid full-scene
+  // flashes; the hot filament and the broken fragment carry the colour.
+  const arcSteel={flashes:ice,ink:'#13739e',glow:'#11c9ff6b'};
+  const boiler={flashes:bronze,ink:'#bf4313',glow:'#ff7b368a',warm:true};
+  const jade={flashes:['#7dffe6','#f9fffc','#7eecc5','#eaffbb','#26d6d0'],ink:'#006b72',glow:'#16dcbb70'};
+  const sun={flashes:['#ffcf5f','#fffeed','#ffba4f','#ffffbe','#ff7b4f'],ink:'#a53526',glow:'#f377298a',warm:true};
+  const silk={flashes:['#ffc7f0','#fffaf2','#f68bb6','#fff0ed','#c788ed'],ink:'#893973',glow:'#e57bcc65'};
+  const alloy={heavy:arcSteel,engineer:arcSteel,hunter:arcSteel,drone:arcSteel,ferryman:boiler,
+    peacock:silk,leech:jade,drowned:jade,railhunter:arcSteel,brute:boiler,mantis:jade,immortal:sun,basilisk:jade,emperor:sun};
+  const scaleChip=new Path2D('M-11 -4L-2 -8L10 -3L7 4L2 8L-4 5Z');
+  const scaleLine=new Path2D('M-9 -4L-2 -7L8 -3L-2 -4Z M-6 -1L1 3L7 -1L2 6Z');
   // One directional shape at the point of contact. The core tears away
   // into a sharp crest, leaving the defender's face visible.
   const ink=new Path2D('M-48 1 L-16 -3 L-24 -8 L-7 -5 L-1 -12 L5 -6 L24 -13 L17 -6 Q48 -10 97 -4 Q55 -3 21 5 L51 7 L12 8 L-2 14 L-6 6 L-22 7 L-13 3 Z');
@@ -127,13 +138,15 @@
       q.life=q.floor+(q.part ? (window.Nocturne?.active&&!reduced ? .62 : .34) : q.stream ? 1.28 : q.metal ? .068 : .55+rand()*.65);
     }
   }
-  function debris(x,y,face,platforms,count,drop,kind) {
+  function debris(x,y,face,platforms,count,drop,kind,quiet) {
     for(let i=0;i<count;i++){
       const b=scrap.take();
       const dir=i===1?-face:face;
       b.part=i===1||i===3 ? fin : circuit;
-      b.coil=i===0&&(kind==='heavy'||kind==='ferryman');
-      b.lens=i===0&&(kind==='drone'||kind==='hunter');
+      b.primary=i===0&&!quiet;
+      b.coil=i===0&&(kind==='heavy'||kind==='ferryman'||kind==='brute'||kind==='drowned');
+      b.lens=i===0&&(kind==='drone'||kind==='hunter'||kind==='leech'||kind==='peacock');
+      b.enamel=i===0&&!b.coil&&!b.lens?alloy[kind]:null;
       b.x=x+dir*(6+i);b.y=y-5+i*6;
       b.vx=dir*((i===0?323:135)+rand()*147);b.vy=-153-rand()*163-(i===0?51:0);
       if(drop&&i===0){b.vx*=.6;b.vy=218}
@@ -196,7 +209,89 @@
     const m=marks.take();m.kind=4;
     m.x=x;m.y=y;m.face=1;m.power=power;m.reach=reach;m.edge=edge;m.life=life;
   }
+  // A stopped blade makes a square bite on the plate. A returned blade
+  // makes two escaping hooks. Each shape leaves the owner's head clear.
+  const notch=new Path2D('M-14 -39 Q-5 -26 0 -12 L2 -25 L7 -11 L5 7 L-2 25 L-4 14 L-13 38 L-8 12 L-11 15 L-6 -3 Z M-26 -24 L-8 -8 L-14 -10 Z M12 -13 L16 -20 L11 -1Z');
+  const notchLight=new Path2D('M-9 -28 L0 -7 L3 -18 L2 5 L-4 15 L-2 3 L-8 6 L-3 -2 Z M-6 19 L-9 27 L-6 12Z');
+  const answer=new Path2D('M7 1 Q18 -4 26 -20 L25 -11 Q42 -35 65 -39 Q53 -35 41 -20 L56 -26 Q40 -11 20 -6 L24 -10 Q17 -3 7 1Z M24 -25 L29 -39 L30 -31 Z M44 -8 L69 -14 L53 -7Z');
+  const answerLight=new Path2D('M9 0 Q18 -4 29 -16 L27 -11 L52 -32 Q30 -9 9 0 Z M40 -18 L49 -20 L32 -13Z');
+  const snap=new Path2D('M-22 13 L-16 3 L-23 6 L-17 -12 L-4 -16 L-13 -8 L-11 -1 Z M14 -18 L27 -6 L20 0 L24 12 L15 7 L19 -4 Z M27 -11 L47 -21 L31 -8Z M-18 -17 L-32 -24 L-23 -13Z');
+  const fracture=new Path2D('M-33 6 L-17 -3 L-20 4 L-8 -4 L-5 3 L16 -9 L10 0 L38 -4 L8 5 L10 0 L-7 9 L-8 3 L-24 10 L-22 5Z');
+  function answerMark(ctx,m,opacity) {
+    const u=m.age/m.life,v=1-u,out=1-v*v*v;
+    ctx.scale(m.face*m.power,m.power);
+    ctx.globalAlpha=opacity*(1-u*u)*min(1,v*3)*(window.Nocturne?.active?.82:1);
+    if(m.kind===5){
+      ctx.translate(-3*sin(6*u),0);
+      ctx.scale(.58+v*.46,.6+.55*out);
+      ctx.lineWidth=2;ctx.strokeStyle='#351624';ctx.stroke(notch);
+      ctx.fillStyle='#f7a139';ctx.fill(notch);ctx.fillStyle='#ffefbc';ctx.fill(notchLight);
+    }else if(m.kind===6){
+      ctx.rotate(.12-.18*out);ctx.scale(.46+out*.62,.6+out*.7);
+      ctx.translate(16*out,0);
+      for(let side=0;side<2;side++){
+        ctx.lineWidth=1.35;ctx.strokeStyle='#092938';ctx.stroke(answer);
+        ctx.fillStyle=side?'#ffc665':'#65f5ff';ctx.fill(answer);
+        ctx.fillStyle='#fffeed';ctx.fill(answerLight);
+        ctx.scale(-.83,-.88);
+      }
+    }else{
+      ctx.rotate(m.angle);ctx.scale(.58+.78*out,.58+.78*out);
+      ctx.fillStyle=m.edge;ctx.strokeStyle=m.color;ctx.lineWidth=2.2;
+      ctx.stroke(snap);ctx.fill(snap);
+      ctx.scale(1.34+out*.25,v*.75+.29);
+      ctx.fillStyle='#fffbea';ctx.fill(fracture);
+    }
+  }
+  function accent(kind,x,y,face,power,life,edge,color,angle=0){
+    const m=marks.take();
+    m.kind=kind;m.x=x;m.y=y;m.face=face;m.power=power;m.life=life;
+    m.edge=edge;m.color=color;m.angle=angle;
+  }
+  // The plating that breaks loose during a stance change borrows a
+  // shape from each opponent. No extra particles, no floor danger circle.
+  // A feather, a timing pin, a sliver of jade all leave the playing lane.
+  function relief(body,inlay,edge,fill,bend){
+    return {body:new Path2D(body),inlay:new Path2D(inlay),edge,fill,bend};
+  }
+  const reliefs={
+    collector:relief('M-10 0L-5 -5L-1 -3L7 -4L7 -8L13 -7L12 5L5 6L5 3L-4 3Z','M-8 0L-4 -3L0 -1L10 -3L11 1L-3 1Z M9 -6L12 -6L11 -4Z','#ffd78e','#76294c',1.6),
+    ferryman:relief('M-15 -3Q-2 -7 9 -5L14 -2L10 4L-7 5Z','M-10 -2L10 -4L-4 0Z M-4 4L-2 1L12 -1L9 1Z','#ffae68','#235268',2.1),
+    janissary:relief('M-10 -7L9 -4L13 2L5 6L-12 2Z','M-9 -6L9 -3L10 -1L-5 -3Z M-9 1L4 1L11 0L5 4Z','#ffde9c','#97393c',2.7),
+    cranequeen:relief('M-20 5Q-9 -5 -3 -5L-6 -1L0 -5L17 -4L7 -1L12 0L3 3L-5 2L-13 5Z','M-17 4L-8 0L9 -3L-6 1Z M0 3L13 -2L7 1Z','#ffe2bd','#c53e68',.83),
+    basilisk:relief('M-13 -2L-9 -8L7 -5L13 2L0 7Z','M-10 -1L-7 -5L7 -4L-3 -2L0 4Z M2 4L9 -1L11 2Z','#79fff0','#136573',1.84),
+    emperor:relief('M-18 2L-5 -6L-6 -2L7 -7L5 -1L15 0L6 7L-3 4Z','M-13 1L-4 -4L-5 0L5 -5L-2 2Z M2 2L12 1L7 4Z','#ffdb73','#a12143',1.28)
+  };
+  function shedding(ctx,m,opacity){
+    const u=m.age/m.life,v=1-u,travel=1-v*v*v;
+    const c=m.crest;
+    ctx.scale(m.face,1);
+    for(let i=0;i<m.count;i++){
+      const odd=i&1, a=i*.26+.14, dir=odd?-1:1;
+      const r=(i===1||i===2?1.07:.74);
+      const dx=dir*(20+travel*(64+19*i)), dy=-(12+28*i)*travel+v*14+u*u*37;
+      ctx.save();
+      ctx.translate(dx,dy);
+      ctx.rotate(dir*(u*c.bend+a));ctx.scale(r,r*(.45+.55*abs(cos(7*u+a))));
+      ctx.globalAlpha=opacity*v*min(1,m.age*42);
+      ctx.strokeStyle='#170e25';ctx.lineWidth=2.8;ctx.stroke(c.body);
+      ctx.fillStyle=c.fill;ctx.fill(c.body);
+      ctx.lineWidth=1;ctx.strokeStyle=c.edge;ctx.stroke(c.body);
+      ctx.fillStyle=c.edge;ctx.fill(c.inlay);
+      ctx.restore();
+    }
+  }
   function extra(type,d,s){
+    if(d&&(type==='phase'||type==='victory')&&reliefs[d.kind]&&!reduced){
+      // Switch at the origin of the step. The moving silhouette and the
+      // optional challenge target remain clean as the armour comes apart.
+      const m=marks.take();
+      m.kind=8;m.crest=reliefs[d.kind];
+      m.x=d.x;m.y=d.y-(d.height||s?.boss?.stats.height||160)*.58;
+      m.face=d.face<0?-1:1;m.life=type==='victory'?.85:.51;
+      m.count=type==='victory'?5:d.phase===3?4:3;
+      return;
+    }
     if(!d||!(d.x===d.x))return;
     const platforms=s?.surfaces||s?.level?.platforms;
     const face=d.face<0?-1:1;
@@ -212,9 +307,15 @@
     }else if(type==='step'){
       if(!reduced&&d.speed>150)puff(d.x,d.y,-face,2,water,80,120,6,platforms,.26,.8);
     }else if(type==='guard'&&d.kind){
-      // A shield takes the edge: a dull knock, a few filings, no blood.
-      puff(d.x+face*20,d.y-58,face,reduced?2:7,dull,190,150,10,platforms,.32,1.5);
-      if(!reduced)ring(d.x+face*20,d.y-60,.8,.55,'#e0a85a',.2);
+      // A broken defence has an exact contact in the hit that follows.
+      // Avoid a second impact at the defender's feet.
+      if(d.puncture||d.broken)return;
+      const x=d.x+(d.rite?0:face*24),y=d.y-(d.rite?0:(d.height||120)*.59);
+      puff(x,y,face,reduced?2:6,d.rite?ice:dull,190,150,10,platforms,.32,1.5);
+      if(!reduced){
+        if(d.rite)accent(7,x,y,face,.8,.24,'#8ffaff','#215771',-.37);
+        else accent(5,x,y,face,1,.17);
+      }
     }else if(type==='slam'){
       const n=reduced?3:10;
       puff(d.x,d.y,1,n,water,360,330,20,platforms,.55,1.2);
@@ -224,8 +325,9 @@
       if(reduced)return;
       const m=marks.take();m.kind=3;
       m.x=d.x;m.y=d.y;m.face=1;m.power=type==='relic'?.62:.4;m.color='#fffbe2';m.edge='#ffd26e';m.life=.24;
-      puff(d.x,d.y,1,3,bronze,70,170,10,null,.3,.8);
-      puff(d.x,d.y,-1,3,bronze,70,170,10,null,.3,.8);
+      const count=type==='coin'&&spray.count>42?1:3;
+      puff(d.x,d.y,1,count,bronze,70,170,10,null,.3,.8);
+      puff(d.x,d.y,-1,count,bronze,70,170,10,null,.3,.8);
     }else if(type==='cargo'){
       if(!d.count)return;
       puff(d.x,d.y,1,reduced?2:7,splash,210,300,26,platforms,.5,1.35);
@@ -266,8 +368,11 @@
     const air=blade&&d.air&&!high&&!reply;
     const heavy=blade&&!reply&&!high&&d.combo===3;
     const rising=blade&&!air&&!reply&&!passing&&(high||d.combo===1);
-    const machine=!player&&!clash&&(d.kind==='engineer'||d.kind==='heavy'||d.kind==='drone'||d.kind==='hunter'||d.kind==='ferryman');
-    const cold=parry||d.kind==='engineer'||d.kind==='heavy'||d.kind==='drone'||d.kind==='hunter';
+    // Hits already know the victim's material. Matching a short list of
+    // original actor names here made the later automata bleed like humans.
+    const machine=!player&&!clash&&(d.material==='machine'||(!d.material&&!!alloy[d.kind]));
+    const metal=machine?alloy[d.kind]||arcSteel:null;
+    const cold=parry||machine&&!metal.warm;
     const face=d.face<0?-1:1;
     // An arrow on plate glances: filings and a small ring, never blood.
     const glance=bow&&!machine&&d.material==='armor';
@@ -275,11 +380,23 @@
     if(clash)sinceParry=0;
     const lean=reply||blade&&sinceParry<1.1;
     // In a crowd every new blow throws less, so silhouettes stay readable.
-    const load=spray.count>104?.42:spray.count>60?.68:1, crowded=marks.count>7||load<1;
+    // One stroke can connect with several bodies. Reserve the long spark
+    // trails and electrical arc for its leading contact. A glancing contact
+    // still gets a small burst at its own joint with its own material.
+    // Bloom paints a ribbon and petals over the same stroke. Keep the
+    // inlay but thin the extra scratches from the secondary parry hit.
+    const bloom=parry&&!clash&&!!s?.bloom?.strike;
+    let group=bloom?1:0;
+    if(!player&&!clash)for(let i=0;i<cuts.count;i++){
+      const before=cuts.list[i];
+      if(before.age<.082&&!before.clash&&abs(before.x-d.x)<480)group++;
+    }
+    const load=min(group>2?.26:group>1?.38:group?.56:1,spray.count>104?.42:spray.count>60?.68:1);
+    const crowded=marks.count>7||load<1;
     // The short low draw lifts, the second travels diagonally down, and the
     // overhead finisher drives the spray towards the wet deck.
     const angle=(player ? -.41 : bow ? -.09 : clash ? -1.16 : parry ? -.68 : reply ? -.05 : passing ? -.067 : plunge ? 1.406 : air ? 1.05 : d.crossCut?(rising?-1.19:.84):rising ? -.88 : heavy ? 1.226 : .59)+rand()*.12-.06;
-    const power=(reduced ? .73 : 1)*(player ? 1.07 : bow ? .72 : reply ? 1.13 : heavy ? 1.2 : parry ? 1.06 : rising ? .9 : 1)*(d.lethal?1.12:1);
+    const power=(group>1?.7:group?.83:1)*(reduced ? .73 : 1)*(player ? 1.07 : bow ? .72 : reply ? 1.13 : heavy ? 1.2 : parry ? 1.06 : rising ? .9 : 1)*(d.lethal?1.12:1);
     // Arrow contacts already carry their local entry point from the sim.
     // An extra silhouette offset would start the impact in empty air.
     let x=d.x-face*(clash||bow?0:player?6:machine?10:7), y=d.y;
@@ -323,7 +440,7 @@
     }
     const c=cuts.take();
     c.x=x;c.y=y;c.face=face;c.angle=angle;c.power=power;
-    c.clash=clash;c.soft=parry&&!clash;c.machine=machine;c.heavy=heavy;c.passing=passing||reply;c.plunge=plunge;
+    c.quiet=!!group;c.clash=clash;c.soft=parry&&!clash;c.machine=machine;c.heavy=heavy;c.passing=passing||reply;c.plunge=plunge;
     c.accent=clash||player?chipGlare:passing||reply||bow?thread:air||heavy?split:nick;
     c.life=c.stroke=player ? .204 : bow ? .148 : heavy||clash ? .23 : passing ? .141 : rising ? .162 : .192;
     c.edge=cold?'#7beeff':machine?'#ffb64e':player?'#ff305d':'#ff4025';
@@ -340,9 +457,13 @@
         c.deck=b.y;c.surface=b;
       }
     }
-    const sparks=cold?ice:bronze;
+    if(machine&&!parry){
+      c.edge=metal.flashes[0];c.ink=metal.ink;c.shine=metal.flashes[1];
+    }
+    const sparks=machine&&!parry?metal.flashes:cold?ice:bronze;
+    const glint=machine?metal.glow:cold?'#11c9ff6b':'#ff7b368a';
     const weighty=heavy||plunge||reply;
-    if(!parry&&!glance&&!(crowded&&!weighty&&!d.lethal)){
+    if(!parry&&!glance&&group<2&&!(crowded&&!weighty&&!d.lethal)){
       const m=marks.take();m.kind=0;
       m.x=x;m.y=y;m.face=face;m.angle=angle;m.power=power*(lean?.9:weighty?1.22:bow?.62:1);
       m.color=c.ink;m.edge=c.edge;m.reach=passing?1.45:1;
@@ -350,12 +471,17 @@
     }
     if(glance&&!reduced)ring(x,y,.5,1,'#ffd26e',.14);
     // The counter is one clean line; the hero's own ribbon carries the arc.
-    if(weighty&&!lean&&!reduced&&marks.count<12){
+    if(weighty&&!group&&!lean&&!reduced&&marks.count<12){
       const m=marks.take();m.kind=1;
       m.x=x;m.y=y;m.face=face;m.angle=angle;m.power=power;
       m.color=c.ink;m.edge=c.edge;m.reach=reply?.8:1;m.phase=rand()*6.28;m.life=.3;
     }
-    if(d.lethal&&!player&&!clash){
+    if(!reduced&&!player&&!clash&&!bloom){
+      if(d.restart)accent(7,x,y,face,1.04,.41,'#ffb752','#9d3f28',.1);
+      else if(d.lethal&&machine)accent(7,x,y,face,d.boss?1.44:1.12,.31,c.edge,c.ink,angle*.65);
+      else if(d.precise||d.broken)accent(7,x,y,face,d.precise?.73:.94,.258,'#ffe680','#84372d',angle);
+    }
+    if(d.lethal&&!machine&&!player&&!parry&&!glance){
       const m=marks.take();m.kind=2;
       m.x=x;m.y=y;m.face=face;m.power=power*(weighty?1.18:1);
       m.color=c.ink;m.edge=c.edge;m.life=.46;
@@ -372,12 +498,12 @@
     if(clash&&!reduced){
       const m=marks.take();m.kind=3;
       m.x=x;m.y=y;m.face=face;m.power=power;m.color=c.shine;m.edge=c.edge;m.life=.19;
-      ring(x,y,.72,1,c.edge,.15);
+      accent(6,x,y,face,.85,.202);
     }
     const model=player?fan.hero:bow?fan.arrow:parry?fan.counter:reply?fan.reply:passing?fan.pass:plunge?fan.plunge:air?fan.air:heavy?fan.cleave:rising?fan.rise:fan.cross;
     // Follow the front of the cut all the way to the roof. Only show a
     // ground response if the projected streak actually meets a solid deck.
-    if(heavy&&!reduced&&c.deck-y<149){
+    if(heavy&&group<2&&!reduced&&c.deck-y<149){
       const [vx,vy]=model[0];
       const flight=(sqrt(vy*vy+2*gravity*(c.deck-y))-vy)/gravity;
       const b=c.surface,offset=x-b.x+(face*vx-(b.ride?b.vx:0))*flight;
@@ -385,7 +511,7 @@
         c.offset=offset;c.scrape=flight;c.life=max(c.life,flight+.178);
       }
     }
-    if(machine)debris(x,y,face,platforms,reduced?1:heavy||d.lethal?4:bow?2:3,air||heavy,d.kind);
+    if(machine)debris(x,y,face,platforms,reduced||group?1:heavy||d.lethal?4:bow?2:3,air||heavy,d.kind,!!group);
     else if(!parry&&!glance&&!reduced)launchStreams(model,x,y,face,platforms,power,angle,lean||streams.count>12?2:load<1?3:9);
     const n=Math.ceil((reduced?(parry?4:8):clash?10:parry?5:player?18:lean?9:heavy?26:bow?(machine?10:glance?8:7):passing?19:rising&&!machine?16:machine?28:24)*load);
     const dx=cos(angle)*face,dy=sin(angle);
@@ -397,7 +523,7 @@
       const tone=(rand()*5)|0;
       const fine=rand()<.45;
       q.color=(metal?sparks:blood)[tone];
-      q.bright=metal&&!fine;
+      q.bright=metal&&!fine&&(!group||i<4);
       q.width=(fine ? .66+rand()*.86 : 1.24+rand()*1.31)*(metal ? .84 : 1.24);
       // A forward fan of tapering strokes with a little backscatter.
       if(parry){
@@ -411,7 +537,7 @@
         const a=(rand()-.57)*(clash?3.36:passing||lean?.94:rising?1.7:2.6)+angle*(blade ? .73 : .36);
         const speed=(361+rand()*529)*power;
         q.vx=dir*cos(a)*speed;q.vy=sin(a)*speed-46;
-        q.glow=cold?'#11c9ff6b':'#ff7b368a';
+        q.glow=glint;
       }else{
         const lane=model[i%model.length];
         q.vx=face*(lane[0]*(.52+.67*rand())+rand()*168-77);
@@ -424,7 +550,7 @@
     if(reduced)return;
     // Rain standing on cloth and steel is thrown clear by the blow. After a
     // deflection a few hot filings hang for a moment, then drop.
-    const drops=load<1?2:parry?2:bow?3:lean?4:weighty?10:6, filings=clash?3:0;
+    const drops=group>1?0:load<1?2:parry?2:bow?3:lean?4:weighty?10:6, filings=clash?3:0;
     for(let i=0;i<drops+filings;i++){
       const q=spray.take(), filing=i>=drops;
       q.x=x+(rand()-.5)*(filing?10:34);q.y=y+(rand()-.5)*(filing?10:40);
@@ -459,7 +585,7 @@
     ctx.translate(c.x,c.y);ctx.scale(c.face*c.power,c.power);
     ctx.rotate(c.angle);
     ctx.globalAlpha=opacity*min(1,light*1.55);
-    if(!window.Nocturne?.active)ctx.drawImage(c.glow,-89,-32,178,64);
+    if(!window.Nocturne?.active&&!reduced&&!c.quiet)ctx.drawImage(c.glow,-89,-32,178,64);
     // The contact light peaks immediately. The trailing shards separate as
     // the blade passes. A counter has one narrow, upright deflection.
     ctx.save();
@@ -488,7 +614,9 @@
     const dim=window.Nocturne?.active?.6:1;
     const foe=m.kind===2?m.foe:null;
     ctx.save();ctx.translate(foe?foe.x+m.ox:m.x,foe?foe.y+m.oy:m.y);
-    if(m.kind===0){
+    if(m.kind===8)shedding(ctx,m,opacity);
+    else if(m.kind>=5)answerMark(ctx,m,opacity);
+    else if(m.kind===0){
       // The stroke stays on the air for a moment and dries from both ends.
       const u=(m.age-m.delay)/(m.life-m.delay);
       if(u>=0){
@@ -686,7 +814,7 @@
       ctx.beginPath();ctx.rect(x-28,deck-58,56,58);ctx.clip();
     }
     const chip=b.part===circuit;
-    if(chip&&t<.26&&t<b.floor&&!reduced){
+    if(b.primary&&chip&&t<.26&&t<b.floor&&!reduced){
       // A transient filament bridges the broken connector and the impact.
       const d=x-b.x,h=y-b.y;
       ctx.beginPath();ctx.moveTo(b.x,b.y);
@@ -704,7 +832,7 @@
       ctx.globalAlpha=alpha;
     }
     ctx.translate(x,y);ctx.rotate(spin);ctx.scale(b.size,b.size*bank);
-    if(chip&&t<b.floor){
+    if(chip&&t<b.floor&&!reduced){
       const wave=4*sin(b.phase+t*41);
       ctx.lineWidth=1.13;
       ctx.beginPath();ctx.moveTo(6,-1);ctx.bezierCurveTo(10,-4,13,5+wave,17,-1+wave);
@@ -729,6 +857,9 @@
       ctx.beginPath();ctx.arc(-.6,-.6,2.65,0,6.284);
       ctx.fillStyle=t<.25?'#89ffff':'#1c85b3';ctx.fill();
       ctx.fillStyle='#fff';ctx.fillRect(-2,-2,1.6,1.6);
+    }else if(b.enamel){
+      ctx.fillStyle=b.enamel.ink;ctx.fill(scaleChip);ctx.strokeStyle='#141425';ctx.lineWidth=1.6;ctx.stroke(scaleChip);
+      ctx.fillStyle=b.enamel.flashes[0];ctx.fill(scaleLine);
     }
     ctx.restore();
   }

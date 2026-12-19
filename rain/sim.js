@@ -25,6 +25,14 @@
     collector: { hp:72, height:190, r:45, speed:185, reach:172, wind:.66, duration:.42, wait:.68 },
     ferryman:  { hp:126,height:238, r:60, speed:170, reach:214, wind:.78, duration:.47, wait:.74 }
   };
+  // Chapter II. Each combatant has a unique identity but moves on a proven
+  // skeleton. Keep the pose role separate from rewards, colliders and hit sounds.
+  const roles={};
+  function dynasty(kind,role,stats,material){
+    roles[kind]=role;
+    actors[kind]={...actors[role],...stats};
+    surfacesByKind[kind]=material||surfacesByKind[role];
+  }
   const combos = [
     {duration:.345, contact:.07125, reach:143, damage:2, push:136, drive:72},
     {duration:.385, contact:.07875, reach:149, damage:2, push:183, drive:104},
@@ -38,13 +46,29 @@
     collector:'armor',warden:'armor',guard:'armor',ronin:'armor',
     viper:'flesh',shade:'flesh',reaper:'flesh'
   };
+  dynasty('drowned','viper',{hp:8,speed:190,wind:.58,duration:.34},'machine');
+  dynasty('palace','warden',{hp:12,wind:.59});
+  dynasty('silk','shade',{hp:8,speed:237,wind:.52});
+  dynasty('bronze','hunter',{hp:7,wind:.92,wait:1.37},'armor');
+  dynasty('peacock','drone',{hp:6,wind:.97,wait:1.35});
+  dynasty('sentinel','heavy',{hp:18,speed:84,wind:.90},'armor');
+  dynasty('leech','drone',{hp:5,speed:150,reach:404,wind:.81});
+  dynasty('railhunter','viper',{hp:10,speed:287,reach:329,duration:.40,wind:.58},'machine');
+  dynasty('brute','heavy',{hp:20,wind:.78,speed:136});
+  dynasty('duelist','ronin',{hp:13,wind:.53});
+  dynasty('mantis','reaper',{hp:12,speed:178,wind:.63},'machine');
+  dynasty('immortal','warden',{hp:14,reach:155,speed:161,wind:.54},'machine');
+  dynasty('janissary','ferryman',{hp:82,height:215,speed:145,wind:.86,wait:.83},'armor');
+  dynasty('cranequeen','collector',{hp:90,height:169,r:34,speed:246,wind:.63,duration:.375,wait:.65},'flesh');
+  dynasty('basilisk','ferryman',{hp:104,height:247,wind:.87,wait:.88});
+  dynasty('emperor','ferryman',{hp:153,height:253,wind:.85,wait:.74});
   const cutOf=p=>p.passSwing===p.swingId?passCut:combos[p.combo-1];
   // The downward impulse survives a buffered follow-up until landing.
   // A fresh spring, dodge, guard or second leap cancels that commitment.
   const canopyDive=p=>p.canopy&&p.plungeSwing>p.canopyStart;
   // Fixed vertical origin per street. Keep the lower decks above the prompt
   // strip and draw the ronin, his targets and the street at the same native size.
-  const streetOrigin=[144,112,134,144,116,108,72];
+  const streetOrigin=[144,112,134,144,116,108,72,96,112,110,96,116,106,72];
   // A common 6000-unit promenade. The incoming end overlaps the previous
   // street so the camera and the player can change origin in the same tick.
   const length=6000, handoff=1064;
@@ -56,7 +80,7 @@
       const apron=Array.from({length:5},(_,i)=>({...first,x:(i-5)*600,w:600}));
       level.platforms=source.platforms.concat(apron);
     }
-    if(index+1<levels.length){
+    if(index!==6&&index+1<levels.length){
       const last=source.platforms.at(-1),next=levels[index+1];
       const origin=source.width+length;
       const spans=Array.from({length:10},(_,i)=>({...last,x:source.width+i*600,w:600,kind:i>=6?next.platforms[0].kind:last.kind}));
@@ -87,12 +111,12 @@
       const base=actors[spot.kind];
       // Faster pursuits and shorter recovery in the later streets. Keep
       // the tells, active windows and damage identical for learned parries.
-      const pressure=spot.kind===level.bossKind?.075:[.095,.125,.155,.165,.18,.20,.215][index];
+      const pressure=spot.kind===level.bossKind?.075:[.095,.125,.155,.165,.18,.20,.215,.15,.155,.16,.165,.18,.19,.20][index];
       const stats={...base,speed:base.speed*(1+pressure),
         wind:base.wind*(spot.kind===level.bossKind?.965:1-.042-.005*index),
         wait:base.wait*(spot.elite?.81:1)*(1-pressure)};
       if(spot.elite){stats.hp+=9;stats.height+=14}
-      return {...spot, stats, hp:stats.hp, maxHp:stats.hp, face:-1, phase:1, aim:PI, vx:0,vy:0,
+      return {...spot, role:roles[spot.kind]||spot.kind, stats, hp:stats.hp, maxHp:stats.hp, face:-1, phase:1, aim:PI, vx:0,vy:0,
         originX:spot.x, originY:spot.y, seed:i*2.96, action:'idle', progress:0, duration:0, actionTime:0,
         flash:0, push:0, stridePx:0, hitAt:-5, hitCombo:0, hitSource:'', cooldown:spot.entryDelay??.22, attackNumber:0, lastSwing:-1,
         boss:spot.kind===level.bossKind, move:'', range:stats.reach, hit:false, awake:false
@@ -122,14 +146,14 @@
     return s;
   }
   function updateLocks(s) {
-    const marks=s.enemies.filter(e=>e.marked && e.hp>0);
+    const marks=s.enemies.filter(e=>e.marked && e.hp>0).sort((a,b)=>a.originX-b.originX);
     s.targetsLeft=marks.length;
     s.nextTarget=marks[0]||null;
     if(!s.level.bossKind)s.cleared=!marks.length;
     if(!s.nextTarget){s.gate=null;return}
     const edge=s.nextTarget.surface;
     s.gate={
-      x:min(edge.x+edge.w-24,levels[s.index].exit.x-60),
+      x:min(edge.x+edge.w-(s.nextTarget.patrol||s.nextTarget.shallowExit?84:24),s.nextTarget.patrol?s.nextTarget.originX+242:Infinity,levels[s.index].exit.x-60),
       y:edge.y,target:s.nextTarget,notified:false
     };
   }
@@ -160,7 +184,7 @@
   function points(a) {return {x:a.x, y:a.y, face:a.face}}
   // One optional signature move per street. The normal token ledger also
   // remembers the street ID on retries, independently of patrol rewards.
-  const signatures=['boost','canopy','rail','seal','glass','sling','echo'];
+  const signatures=['boost','canopy','rail','seal','glass','sling','echo','sling','canopy','glass','sling','boost','rail','echo'];
   function flair(s,kind){
     if(s.flair||s.p.hp<=0||signatures[s.index]!==kind)return;
     s.flair=true;
@@ -255,7 +279,7 @@
     // Not every awning has a patrol beneath it. The long market gap
     // needs a midair dash there, never an invitation to dive into it.
     if(!s.flair&&(b?.kind==='awning'||p.canopy)&&s.enemies.some(e=>
-       e.hp>0&&e.kind!=='drone'&&e.y>p.y+20&&(e.x-p.x)*p.face>=-185&&(e.x-p.x)*p.face<425)){
+       e.hp>0&&e.role!=='drone'&&e.y>p.y+20&&(e.x-p.x)*p.face>=-185&&(e.x-p.x)*p.face<425)){
       if(b?.kind==='awning')return prompts.spring;
       if(!p.ground&&!p.duration&&!canopyDive(p))return prompts.canopy;
     }
@@ -269,8 +293,9 @@
       const e=s.boss,preparing=e.action==='windup'||e.action==='attack'&&!e.launched;
       // The useful moment to parry is after release. Wait until the
       // projectile actually passes before switching to a jump warning.
-      const seal=e.kind==='collector';
-      if(seal||e.phase>=2){
+      if(e.rite&&e.rite.hit==null&&s.time-e.rite.at<=e.rite.limit)return e.rite.prompt;
+      const seal=e.role==='collector';
+      if(seal||e.phase>=2||e.kind==='emperor'){
         if(p.action==='parry'&&p.deflected)return null;
         const until=guardTime(s,e,seal,preparing);
         if(until<Infinity){
@@ -312,32 +337,87 @@
     s.emit('break',{...points(e),kind:e.kind,boss:e.boss});
     if(e.marked){
       const gate=s.gate;
-      s.oldGate={x:gate.x,y:gate.y,at:s.time};
+      if(gate?.target===e)s.oldGate={x:gate.x,y:gate.y,at:s.time};
       updateLocks(s);
-      s.emit('seal',{...points(e),gateX:gate.x,gateY:gate.y,left:s.targetsLeft,id:e.id});
+      s.emit('seal',{...points(e),gateX:gate?.x??e.x,gateY:gate?.y??e.y,local:!!e.patrol,left:s.targetsLeft,id:e.id});
     }
     if(e.boss){
+      e.trap=null;
       s.cleared=true; s.clearedAt=s.time; s.finishDelay=s.index===6?3.5:2.4; s.bossLinger=.62;
       if(s.index===6)s.restoreTime=0;
       s.shots.length=0;
       s.emit('victory',{...points(e),kind:e.kind});
     }
   }
+  // An exposed posture is a short, optional way to break a committed
+  // attack. Tie the bonus to the technique actually begun, never combo #3.
+  function opening(e){
+    if(e.hp<=0||e.shiftTo!=null||e.action!=='windup'||e.progress<.12)return '';
+    if(e.finish&&e.move==='slash')return e.finish.opener;
+    if(e.move==='rush'||e.move==='lunge'||e.move==='chain')return 'pass';
+    if(e.move==='slam'||e.role==='guard'||e.role==='warden')return 'crown';
+    if(e.role==='ronin'||e.role==='drone'||(e.role==='reaper'&&e.setFeet))return 'air';
+    if(e.move==='shot'||e.move==='volley')return 'pass';
+    return '';
+  }
+  // The enamel joint, visor and exposed pressure chamber are intended
+  // targets for free aim. Auto aim still reaches the body on a moving deck.
+  function weakPoint(e){
+    if(e.hp<=0||e.shiftTo!=null||(e.boss&&!e.awake)||
+       (e.action!=='windup'&&e.action!=='run'&&e.action!=='idle'))return null;
+    if(e.kind==='drowned'&&e.ventAt==null)return .65;
+    if(e.role==='warden')return .90;
+    if(e.role==='drone')return .58;
+    if(e.role==='heavy')return .64;
+    if(e.role==='engineer'&&e.patient)return .69;
+    if(e.action!=='windup'||e.progress<.25)return null;
+    if(e.boss)return e.kind==='basilisk'?.79:.68;
+    if(e.move==='chain'||e.move==='shot')return .73;
+    return null;
+  }
+  function disrupt(s,e,span){
+    if(e.hp<=0||e.shiftTo!=null)return;
+    e.crackAt=s.time;e.guardUntil=s.time+span+.35;
+    e.vx=0;e.echo=null;
+    if(e.trap&&!e.trap.spent)e.trap=null;
+    action(e,'stunned',span);
+  }
+  // A reflected industrial bolt grounds nearby machinery. A returning arrow
+  // or a pressure wave must never cascade through the same group twice.
+  function discharge(s,e){
+    e.dischargeAt=s.time;
+    const reach=e.kind==='drowned'?510:335;
+    for(const ally of s.enemies){
+      if(ally===e||ally.hp<=0||ally.boss||surfacesByKind[ally.kind]!=='machine')continue;
+      if((ally.x-e.x)**2+(ally.y-e.y)**2>reach*reach)continue;
+      ally.arcFrom={x:e.x,y:e.y-e.stats.height*.58,at:s.time};
+      disrupt(s,ally,.88);
+    }
+  }
   function wound(s,e,amount,dir,push,source) {
     if(e.hp<=0) return;
     const p=s.p;
     const stagger=source==='parry';
+    if(stagger&&e.trap&&!e.trap.spent&&e.kind!=='emperor')e.trap=null;
     const combo=p.combo;
+    const precise=source==='bow'&&e.pin?.precise;
+    if(source==='blade'&&e.openBack>s.time&&dir===e.face){
+      amount+=e.boss?5:3;e.openBack=0;e.crackAt=s.time;
+      e.guardUntil=s.time+1.3;
+    }
+    const posture=source==='blade'?opening(e):'';
+    const broken=posture&&(posture==='crown'?(p.crownSwing===p.swingId||p.plungeSwing===p.swingId):
+      posture==='air'?p.aerialSwing===p.swingId:p.passSwing===p.swingId);
     // A frontal guard has a visible recharge. A plunge, a counter or a
     // finishing swing bypasses it. The duellist answers a light cut in kind.
-    const duel=e.kind==='ronin'&&source==='blade';
-    if((e.kind==='warden'||duel)&&!stagger&&dir===-e.face&&
+    const duel=e.role==='ronin'&&source==='blade';
+    if((e.role==='warden'||duel)&&!stagger&&!broken&&!precise&&dir===-e.face&&
        s.time>=(e.guardUntil||0)&&e.action!=='stunned'&&e.action!=='recover'&&
        e.action!=='hurt'&&e.action!=='attack'&&!(source==='blade'&&(combo===3||p.riposteSwing===p.swingId||!p.ground))){
       e.guardAt=s.time;
       e.guardUntil=s.time+(e.elite?1.85:2.6);
       e.pin=null;
-      s.emit('guard',{...points(e),kind:e.kind});
+      s.emit('guard',{...points(e),kind:e.kind,blocked:true,height:e.stats.height});
       if(duel){
         e.move='slash';e.range=144;e.attackNumber++;e.vx=0;
         // The answer never lands on the same beat as another patrol's
@@ -353,9 +433,34 @@
       }
       return;
     }
+    if(precise){
+      amount+=e.boss?3:2;e.guardUntil=s.time+1.5;
+      s.emit('guard',{...points(e),kind:e.kind,puncture:true,height:e.stats.height});
+      if(e.role==='engineer'||e.role==='drone')discharge(s,e);
+    }
+    if(broken){
+      e.crackAt=s.time;e.guardUntil=s.time+1.42;
+      p.energy=min(p.maxEnergy,p.energy+12);
+      amount+=e.boss?4:2;
+      e.trap=null;
+      s.emit('guard',{...points(e),kind:e.kind,broken:posture,height:e.stats.height});
+    }
+    // A diver's pressure vessel has one charge. A first interruption
+    // springs the valve, a second hit releases it. Cut the strap from
+    // behind, pass through, deflect or aim at the tank for an instant vent.
+    const tank=e.kind==='drowned'&&e.ventAt==null;
+    const leak=tank&&s.time<(e.leakAt??-1)+.68;
+    if(tank&&(stagger||broken||precise||leak||dir===e.face)){
+      e.ventAt=s.time;e.ventFace=e.face;
+      discharge(s,e);
+    }
+    // A counter shatters a gold heart before it can restart. Other lethal
+    // blows leave its bearer re-forming, defenceless and open to a finisher.
+    const restart=e.kind==='immortal'&&!e.restarted&&amount>=e.hp&&!stagger;
     amount=min(e.hp,amount);
     e.hpBefore=e.hp;
     e.hp-=amount;
+    if(restart){e.restarted=true;e.relitAt=s.time;e.hp=4;}
     e.flash=.098;
     e.hitDir=dir;e.hitPower=push;
     e.hitCombo=source==='blade'?combo:0;e.hitAt=s.time;e.hitSource=source;
@@ -365,9 +470,14 @@
     e.hitPlunge=source==='blade'&&p.plungeSwing===p.swingId;
     e.hitAir=source==='blade'&&p.aerialSwing===p.swingId;
     e.hitHigh=e.hitAir&&p.aerialHigh;
-    e.push=dir*push*(e.boss?.30:e.kind==='heavy'?.38:e.elite?.6:1);
-    s.emit('hit',{material:surfacesByKind[e.kind],crossCut:e.hitCrossCut,
+    e.push=dir*push*(e.boss?.30:e.role==='heavy'?.38:e.elite?.6:1);
+    s.emit('hit',{material:surfacesByKind[e.kind],crossCut:e.hitCrossCut,broken,precise,restart,
       riposte:e.hitRiposte,passCut:e.hitPassCut,plunge:e.hitPlunge,air:e.hitAir,x:e.x+(source==='bow'&&e.pin?e.pin.x:0),y:e.y+(source==='bow'&&e.pin?e.pin.y:-e.stats.height*.55),face:dir,kind:e.kind,amount,source,combo,lethal:e.hp<=0,boss:e.boss});
+    if(restart){
+      action(e,'stunned',1.04);e.vx=0;
+      e.guardUntil=s.time+1.3;
+      return;
+    }
     if(e.hp<=0){
       e.vx=0;
       action(e,'dead',.79);
@@ -376,27 +486,58 @@
     }
     const phase=e.hp<=e.maxHp*.333?3:e.hp<=e.maxHp*.67?2:1;
     if(e.boss && phase>e.phase){
+      e.trap=null;
       e.phase=phase;
+      if(e.kind==='emperor'){
+        // Shedding the throne exposes a smaller and faster swordsman.
+        e.oldHeight=e.stats.height;e.oldRadius=e.stats.r;
+        Object.assign(e.stats,phase===2?{wind:.755,speed:227}:
+          {wind:.69,speed:278,duration:.388,wait:.54});
+      }
       e.echo=null;
       // Yield ground at each phase, then lead with a ranged counter. The
       // dropped heart sits in reach of either build but still needs a detour.
       const dir=s.p.x<e.surface.x+640?1:-1;
       e.shiftTo=e.surface.x+(dir>0?1110:170);
+      // A heavy gunner sets his mortar down within a bow shot. He can
+      // retreat or cross the player, but cannot skate across a whole arena.
+      if(e.kind==='janissary')e.shiftTo=s.p.x+dir*335;
+      if(e.kind==='basilisk')e.shiftTo=s.p.x+dir*351;
       e.shiftFrom=e.x;
+      castRite(s,e,dir);
       e.attackNumber=1;
       e.cooldown=0;
-      e.move='';
+      e.move='';e.finish=null;e.yielding=null;
       e.hit=true;
       action(e,'run',.66);
       if(phase===3)s.level.pickups.push({kind:'heart',x:e.surface.x+(dir>0?95:1185),y:e.surface.y-54,
         id:e.id+'-phase-'+phase,taken:false});
-      s.emit('phase',{...points(e),kind:e.kind,phase});
+      s.emit('phase',{...points(e),kind:e.kind,phase,height:e.stats.height});
       return;
     }
+    if(tank&&e.ventAt===s.time&&!precise&&!broken&&!stagger){
+      disrupt(s,e,.61);return;
+    }
+    if(precise&&e.shiftTo==null){disrupt(s,e,e.boss?.5:.79);return}
+    if(broken&&e.shiftTo==null){
+      action(e,'stunned',e.boss?.64:.92);
+      e.vx=0;e.cooldown=.35;return;
+    }
     if(e.action==='stunned'&&(!stagger||e.duration-e.actionTime>.64))return;
-    const commit=e.kind==='heavy'?.12:e.elite?.35:e.kind==='shade'?.41:.58;
-    if(e.shiftTo==null && (stagger || (!e.boss && !(e.action==='attack' || (e.action==='windup' && e.progress>commit))))) {
-      action(e,'hurt',stagger?.64:e.hitCombo===3?.27:.165);
+    // A shield or paired hook can steady its next warning after being
+    // interrupted. All hits still deal full damage. A heavy stroke, rear
+    // attack or successful opening always breaks through.
+    const warning=e.action==='windup';
+    const brace=warning&&e.setFeet;
+    const force=stagger||e.hitCombo===3||e.hitRiposte||e.hitPlunge||dir===e.face;
+    if(brace&&!force){e.push=0;return}
+    const commit=e.role==='heavy'?.12:e.elite?.35:e.role==='shade'?.41:.58;
+    if(e.shiftTo==null && (stagger||brace||(!e.boss&&!(e.action==='attack'||(warning&&e.progress>commit))))) {
+      if(warning&&!brace&&!force&&(e.role==='reaper'||e.role==='warden'))e.plantBy=s.time+.92;
+      else if(force)e.plantBy=0;
+      const hiss=tank&&e.ventAt==null&&warning;
+      if(hiss)e.leakAt=s.time;
+      action(e,'hurt',stagger?.64:hiss?.41:e.hitCombo===3?.27:.165);
       e.vx=0;
       e.cooldown=max(e.cooldown,stagger?.35:.15);
     }
@@ -588,7 +729,7 @@
     p.aim=Number.isFinite(aim)?aim:e?atan2(e.y-e.stats.height*.52-p.y+114,e.x-p.x):p.face<0?PI:0;
     p.face=unit(cos(p.aim),p.face);
     p.inputBow=0;
-    p.postAim=postal;p.drawTarget=postal?null:e;p.fired=false;
+    p.postAim=postal;p.drawTarget=postal?null:e;p.fired=false;p.freeAim=!auto;
     s.emit('nock',points(p));
     action(p,'bow',.34);
   }
@@ -598,8 +739,9 @@
     const x=p.x+cos(p.aim)*63, y=p.y-114+sin(p.aim)*63;
     shot(s,x,y,p.aim,1050,true,null,2,'arrow');
     const arrow=s.shots[s.shots.length-1];
-    arrow.trail=0;arrow.a=p.aim;
+    arrow.trail=0;arrow.a=p.aim;arrow.freeAim=p.freeAim;
     arrow.fixture=p.knotAim||(p.postAim?s.post:null);
+    if(p.thunder)arrow.chain=p.thunder;
     s.emit('bow',{x,y,face:p.face,aim:p.aim});
   }
   function bladeHeight(p,e) {
@@ -645,6 +787,7 @@
       trick(s,'rail',p.x,p.y,p.face);
     }
     if(!p.ground)p.aerialSwing=p.swingId;
+    if(crown)p.crownSwing=p.swingId;
     if(reply){p.riposteSwing=p.swingId;p.riposteUntil=-1}
     if(passing){
       p.passSwing=p.swingId;
@@ -696,6 +839,7 @@
   }
   function strike(s) {
     const p=s.p, c=cutOf(p);
+    cutRite(s,p,c);
     const pane=p.surface;
     if(pane?.linked&&pane.lastSwing!==p.swingId){
       pane.lastSwing=p.swingId;
@@ -755,7 +899,7 @@
     // cross-throughs outside the combo remain free.
     const p=s.p;
     for(const e of s.enemies){
-      if(e.hp<=0 || e.kind==='drone' || abs(e.y-p.y)>40 || e.shiftTo!=null)continue;
+      if(e.hp<=0 || e.role==='drone' || abs(e.y-p.y)>40 || e.shiftTo!=null)continue;
       const d=(e.x-p.x)*p.face;
       if(d<0 || d>155)continue;
       const reach=54+e.stats.r;
@@ -841,6 +985,7 @@
   function controls(s,input,dt) {
     const p=s.p;
     advance(p,dt);
+    if(p.machineMounted&&p.hp>0)return;
     inputStep(s,input,dt);
     if(p.hp<=0) return;
     if(p.hook){ride(s,dt);return}
@@ -925,7 +1070,7 @@
       if(p.progress>=.30)releaseBow(s);
     }
     if(!p.grip){
-      let speed=RUN;
+      let speed=RUN*(1+(p.crosswind||0));
       if(p.ground){
         if(p.action==='parry')speed*=guardPace;
         if(p.action==='bow')speed*=.51;
@@ -1089,7 +1234,7 @@
   }
   function walk(s,input,dt) {
     const p=s.p;
-    if(p.hook) return;
+    if(p.hook||p.machineMounted&&p.hp>0) return;
     const prevX=p.x, prevY=p.y, wasGround=p.ground;
     if(p.action!=='dash') p.vy=min(1210,p.vy+GRAVITY*dt*(p.vy<0?p.liftScale:1));
     if(p.drift){
@@ -1200,12 +1345,165 @@
     }
   }
 
+  // Palace side attacks are anchored to the deck at launch. Never retarget a
+  // warning, continue a defeated boss's attack or stack two hits in one step.
+  // Each phase drops a piece of the boss's equipment on the old line.
+  // It is an opportunity, never an extra source of damage. Catching it
+  // prevents the next attack. Ignoring it preserves the entire duel.
+  const rites={
+    collector:['watch','parry','Parry the toll'],
+    ferryman:['anchor','jump','Clear the anchor chain'],
+    janissary:['powder','attack','Slice the fuse'],
+    cranequeen:['plume','attack','Jump and cut the feather'],
+    basilisk:['pearl','bow','Shoot the pearl'],
+    emperor:['diadem','dash','Dash through the crown']
+  };
+  function castRite(s,e,dir){
+    const [type,action,text]=rites[e.kind];
+    const y=e.surface.y,p=s.p;
+    const x=clamp(p.x,e.surface.x+45,e.surface.x+1235);
+    const t=type==='watch'||type==='anchor';
+    const at=s.time,beat=e.phase===2?1.13:1;
+    const distance=type==='pearl'?192:type==='diadem'?149:113;
+    e.rite={type,at,dir,impact:beat,limit:t?beat+.14:e.phase===2?1.48:1.31,
+      cx:x,cy:y,x:x+dir*distance,y:y-94,distance,from:e.x,fromY:e.y-.55*e.stats.height,
+      prompt:{action,text,ready:false},initialSwing:p.swingId};
+    riteStep(s,e); // Seed the first painted frame at the launch point.
+  }
+  function crackRite(s,e,r){
+    if(r.hit!=null||e.hp<=0)return;
+    r.hit=s.time;
+    const p=s.p;
+    if(r.type==='watch')counter(s,e,r.dir);
+    else{
+      p.energy=min(p.maxEnergy,p.energy+22);
+      s.emit('guard',{x:r.x,y:r.y,face:r.dir,kind:e.kind,rite:r.type});
+    }
+    e.crackAt=s.time;
+    // A shift owns its motion until the boss lands. He can stagger on
+    // landing, but must never freeze in the middle of the arena.
+    if(e.shiftTo==null)disrupt(s,e,.86);
+  }
+  function riteStep(s,e){
+    const r=e.rite,p=s.p,t=s.time-r.at,a=t/r.impact;
+    if(e.hp<=0||t>=r.limit+.38||(e.shiftTo==null&&r.hit!=null&&s.time-r.hit>=.38)){
+      e.rite=null;return;
+    }
+    if(r.hit!=null||t>r.limit)return;
+    const v=clamp(t/.36,0,1),w=1-(1-v)**3;
+    const k=r.type;
+    if(k==='anchor'||k==='watch'){
+      // The returning brass travels in from a visible point. Intersect
+      // it with the actual ronin: leaving the original mark is allowed.
+      const run=k==='watch'?309:422;
+      const high=k==='watch'?107:22;
+      const old=r.x;
+      r.x=r.cx+r.dir*run*(1-a);
+      r.y=r.cy-high-(k==='watch'?103*sin(PI*min(a,1)):0);
+      if(t<.22)return;
+      const toward=(r.x-p.x)*r.dir;
+      const near=abs(toward)<35||(r.x-p.x)*(old-p.x)<0;
+      if(k==='watch'){
+        r.prompt.ready=toward<.24*run/r.impact+31&&toward>=-35&&!p.parryCd;
+        if(near&&p.action==='parry'&&p.y-r.y>=0&&p.y-r.y<145)crackRite(s,e,r);
+      }else{
+        r.prompt.ready=toward<.53*run/r.impact&&toward>0;
+        if(near&&r.cy-p.y>62&&!p.ground)crackRite(s,e,r);
+      }
+      return;
+    }
+    // The crane's quill flutters down through the jump arc. It is
+    // reachable late in the window, but still needs an airborne cut.
+    const drop=k==='plume'?clamp((t-.30)/(r.limit-.30),0,1):0;
+    const lift=k==='plume'?214-52*drop+4*sin(11*drop):k==='diadem'?77:k==='pearl'?108+9*sin(5*t):83;
+    r.x=r.from+(r.cx+r.dir*(r.distance+(drop?11*sin(drop*7):0))-r.from)*w;
+    r.y=r.fromY+(r.cy-lift-r.fromY)*w-62*sin(PI*v);
+    const ready=t>=.25;
+    const reach=abs(p.x-r.x);
+    if(k==='plume'){
+      r.prompt.action=p.ground?'jump':'attack';
+      r.prompt.text=p.ground?'Leap for the feather':'Cut the feather';
+      r.prompt.ready=p.ground||reach<166&&p.y-r.y>=-56&&p.y-r.y<=164;
+    }else if(k==='diadem'){
+      r.prompt.ready=ready&&reach<=210&&!p.dashCd&&(p.ground||p.airDash||p.wind&&!p.extraDashUsed);
+      if(ready&&p.action==='dash'&&reach<38&&abs(p.y-r.y)<102)crackRite(s,e,r);
+    }else if(k==='pearl'){
+      r.prompt.action=p.energy<21?'attack':'bow';
+      r.prompt.text=p.energy<21?(reach>=166?'Close in and cut':'Cut the pearl'):'Shoot the pearl';
+      r.prompt.ready=ready&&reach<(p.energy<21?166:700);
+    }
+    else r.prompt.ready=ready&&reach<166;
+  }
+  function cutRite(s,p,c){
+    const e=s.boss,r=e?.rite;
+    if(!r||r.hit!=null||r.initialSwing===p.swingId||s.time-r.at<.25||s.time-r.at>r.limit)return;
+    if(r.type!=='powder'&&r.type!=='plume'&&r.type!=='pearl')return;
+    if(r.type==='plume'&&p.ground)return;
+    const dx=(r.x-p.x)*p.face,dy=p.y-r.y;
+    if(dx< -22||dx>c.reach+25||dy< -56||dy>164)return;
+    p.contactAt=s.time;p.contactPhase=p.progress;p.contactSwing=p.swingId;
+    p.contactDistance=max(14,dx);p.contactHeight=max(14,dy);p.contactMetal=true;
+    crackRite(s,e,r);
+  }
+  function deployTrap(s,e){
+    if(e.trap||!e.boss)return;
+    const x=e.surface.x, y=e.surface.y, toDeck=v=>clamp(v,x+70,x+1210);
+    const marker=toDeck(s.p.x);
+    let style,centres,width,duration,top;
+    switch(e.kind){
+      case 'janissary':
+        if(e.move!=='volley')return;
+        // Brownout at the marked position. A short jump clears the blast.
+        style='mortar';centres=[marker];width=66;duration=1.29;top=74;
+        break;
+      case 'cranequeen':
+        if(e.move!=='rush')return;
+        // Her abandoned scabbard flicks a second sword behind the dash.
+        style='feather';centres=[toDeck(e.x+e.face*40)];width=79;duration=.91;top=135;
+        break;
+      case 'basilisk':
+        if(e.move!=='slam')return;
+        // Two pressure vents at a fixed distance from the jaw.
+        style='gusher';centres=[e.x-291,e.x+291].filter(q=>q>x+50&&q<x+1230);
+        width=59;duration=1.07;top=181;
+        break;
+      case 'emperor':{
+        if(e.phase===3||e.move!=='volley')return;
+        // The throne closes both flanks. Stand your ground between the blades
+        // and return the spread, or dash beyond one of the outer swords.
+        style='edict';centres=[marker-169,marker+169].filter(q=>q>x+40&&q<x+1240);
+        width=43;duration=1.16;top=260;
+        break;
+      }
+      default:return;
+    }
+    e.trap={style,centres,width,y,top,duration,at:s.time,spent:false};
+  }
+  function trapStep(s,e) {
+    const f=e.trap;
+    if(!f)return;
+    const age=s.time-f.at;
+    if(age>=f.duration+.4||e.hp<=0||e.shiftTo!=null){e.trap=null;return}
+    if(age<f.duration||f.spent)return;
+    f.spent=true;
+    const p=s.p;
+    let touch=false;
+    for(const x of f.centres){
+      s.emit('slam',{x,y:f.y,kind:e.kind,face:e.face});
+      if(abs(p.x-x)<f.width&&p.y>f.y-f.top&&p.y<f.y+60)touch=true;
+    }
+    if(!touch)return;
+    if(p.action==='parry'){
+      counter(s,e,unit(e.x-p.x,p.braceFace));f.returned=true;
+      wound(s,e,3,-e.face,235,'parry');
+    }else hurt(s,unit(p.x-e.x,e.face));
+  }
   function spawnVolley(s,e) {
     const x=e.x+e.face*32, y=e.y-e.stats.height*.58;
-    const n=e.phase>=2?2:1;
+    const n=e.lanes??(e.phase>=2?2:1);
     for(let i=-n;i<=n;i++){
-      const speed=e.kind==='collector'?410:378;
-      shot(s,x,y,e.aim+i*.17,speed,false,e);
+      const speed=e.role==='collector'?410:378;
+      shot(s,x,y,e.aim+i*(e.spread??.17),speed,false,e);
     }
     s.emit('fire',{x,y,kind:e.kind,face:e.face});
   }
@@ -1221,7 +1519,7 @@
     // A later tide rebounds at the original contact, never at a new target.
     // Both waves reference this specific echo, so returning an old wave
     // cannot cancel the next one.
-    if(e.kind==='ferryman'&&e.phase>=2)
+    if(e.role==='ferryman'&&(e.phase>=2||e.kind==='emperor'))
       e.echo={x,y,at:s.time+(e.phase===2?.86:.76),face:e.face};
     for(const dir of [-1,1]){
       shot(s,x,y,dir===1?0:PI,342+e.phase*34,false,e,1,'wave');
@@ -1231,31 +1529,80 @@
   function rushSpeed(e) {
     return e.move==='rush' ? 885+46*e.phase : 681;
   }
+  // The captains' grounded answers replace a close-range wave. The same
+  // data governs the blade path, jump clearance and the damage interval.
+  const finishes={
+    collector:{high:96,reach:139,style:'cane',opener:'pass'},
+    ferryman:{high:58,reach:177,style:'trawl',opener:'air'},
+    janissary:{high:84,reach:157,style:'kilij',opener:'air'},
+    cranequeen:{high:125,reach:143,style:'cross',opener:'pass'},
+    basilisk:{high:73,reach:148,style:'bite',opener:'air'},
+    emperor:{high:116,reach:133,style:'draw',opener:'pass'}
+  };
+  function signature(e,distance){
+    if(e.phase<2||e.move==='volley')return null;
+    const criterion=finishes[e.kind];
+    if(!criterion||distance>criterion.reach)return null;
+    const n=e.attackNumber;
+    switch(e.kind){
+      case 'collector':return n%4===2?criterion:null;
+      case 'ferryman':return n%3===2?criterion:null;
+      case 'janissary':return n%5===3?criterion:null;
+      case 'cranequeen':return n%5===2?criterion:null;
+      case 'basilisk':return n%6===2?criterion:null;
+      case 'emperor':return e.phase===3&&n%3!==2?criterion:null;
+    }
+    return null;
+  }
   function planAttack(s,e,dx) {
     const a=e.stats;
     e.face=unit(dx,e.face);
+    e.evaded=false;
+    e.vaultGap=abs(dx);
     if(e.boss){
       // Different rhythms give the two guardians different tells, even at low HP.
-      const pattern=e.kind==='collector'
+      const pattern=e.kind==='janissary'?['slam','volley','slam','rush','slam']:
+        e.kind==='cranequeen'?['rush','volley','rush','rush','slam']:
+        e.kind==='basilisk'?['volley','slam','rush','volley','slam','slam']:
+        e.kind==='emperor'?[
+          ['slam','volley','volley','slam'],
+          ['slam','volley','rush','slam','rush'],
+          ['rush','rush','slam','rush']
+        ][e.phase-1]:
+        e.role==='collector'
         ? ['rush','volley','rush','slam']
         : ['slam','volley','rush','slam','rush','volley'];
       e.move=pattern[e.attackNumber%pattern.length];
       if(e.move==='slam' && abs(dx)>a.reach+90) e.move='rush';
       if(e.move==='rush' && abs(dx)<132) e.move='slam';
       if(e.phase===3&&e.attackNumber%3===2)e.move=abs(dx)<168?'slam':'rush';
-    } else if(e.kind==='guard'||e.kind==='warden') e.move='slash';
-    else if(e.kind==='viper'||e.kind==='shade') e.move='lunge';
-    else if(e.kind==='ronin') e.move=abs(dx)>145?'lunge':'slash';
-    else if(e.kind==='reaper') e.move=abs(dx)<120?'slash':'chain';
-    else if(e.kind==='heavy') e.move=e.attackNumber%2?'slash':'slam';
+      e.finish=signature(e,abs(dx));
+      if(e.finish)e.move='slash';
+    } else if(e.role==='guard'||e.role==='warden') e.move='slash';
+    else if(e.role==='viper'||e.role==='shade') e.move='lunge';
+    else if(e.role==='ronin') e.move=abs(dx)>145?'lunge':'slash';
+    else if(e.role==='reaper') e.move=abs(dx)<120?'slash':'chain';
+    else if(e.role==='heavy') e.move=e.attackNumber%2?'slash':'slam';
     else e.move='shot';
-    e.range=e.move==='slash'?min(155,a.reach):a.reach;
+    // These lanes are shared by the pre-shot tell and the launch itself.
+    // A gunner has one deliberate shot plus his marked mortar.
+    // Narrow the other salvos so the deflection lane remains visible.
+    e.lanes=e.move==='volley'?(e.kind==='janissary'?0:
+      e.kind==='basilisk'?1:e.kind==='cranequeen'||e.kind==='emperor'?1:e.phase>=2?2:1):
+      e.kind==='bronze'||e.kind==='peacock'?1:0;
+    // At distance the Peacock first parts its feathers into a V. Holding
+    // the centreline lets the first pair pass. A full fan follows next time.
+    e.parted=e.kind==='peacock'&&abs(dx)>292&&!(e.attackNumber%2);
+    e.spread=e.kind==='bronze'?.145:e.parted?.43:e.kind==='peacock'?.31:e.kind==='basilisk'?.30:e.kind==='cranequeen'?.24:.17;
+    e.range=e.finish?e.finish.reach:e.move==='slash'?min(155,a.reach):a.reach;
     if(e.move==='rush' || e.move==='lunge'){
       // Integrate the sine-shaped lunge so the danger line matches contact.
       const edge=e.face>0?e.surface.x+e.surface.w-e.x:e.x-e.surface.x;
       const travel=rushSpeed(e)*a.duration*1.37*2/(PI*1.10);
       e.range=(e.move==='rush'?113:80)+max(0,min(travel,edge-a.r));
     }
+    e.setFeet=e.plantBy>s.time;
+    e.plantBy=0;
     e.aim=atan2(s.p.y-76-(e.y-a.height*.58),dx);
     e.vx=0;
     e.attackNumber++;
@@ -1280,22 +1627,38 @@
     const launching=e.progress>=release&&!e.launched;
     if(launching){
       e.launched=true;
+      deployTrap(s,e);
       if(e.move==='shot') {
         const x=e.x+e.face*29,y=e.y-a.height*.58;
-        shot(s,x,y,e.aim,(e.kind==='hunter'?407:338)*(1.055+.012*s.index),false,e);
+        // The chasing camera normally leaves roughly 416 px behind the
+        // runner. Don't fire out of view if a dash took them past the tell.
+        if(p.x-e.x>372||e.x-p.x>700){e.vx=0;action(e,'recover',.4);return}
+        if(!e.parted)shot(s,x,y,e.aim,(e.role==='hunter'?407:338)*(1.055+.012*s.index),false,e);
+        if(e.kind==='peacock'||e.kind==='bronze'){
+          const spread=e.spread;
+          for(const sign of [-1,1])shot(s,x,y,e.aim+spread*sign,344,false,e);
+        }
         s.emit('fire',{x,y,face:e.face,kind:e.kind});
       } else if(e.move==='volley') spawnVolley(s,e);
       else if(e.move==='slam') strikeGround(s,e);
       else s.emit('swipe',{...points(e),kind:e.kind});
+    }
+    if(!e.evaded&&charge&&p.action==='dash'&&p.face===-e.face&&
+      e.progress>=.10&&e.progress<.89&&abs(p.x-e.x)<80&&abs(p.y-e.y)<130){
+      // Passing a committed charge is a different opening from a parry:
+      // the pursuer finishes moving and remains vulnerable from behind.
+      e.evaded=true;e.openBack=s.time+.83;p.energy=min(p.maxEnergy,p.energy+8);
     }
     if(!e.hit && e.progress>=release && e.progress<=(charge?.9:.59) && e.move!=='shot' && e.move!=='volley'){
       const gap=(p.x-e.x)*e.face;
       const reach=charge?(rush?113:80):e.range;
       // The ground strike lands once on the marked point. After that
       // only the two moving waves can catch a landing or a cross-over.
-      const band=charge&&chargeBand[e.kind],dy=p.y-e.y;
+      const band=charge&&chargeBand[e.role],dy=p.y-e.y;
+      const finish=e.finish&&e.move==='slash';
       const contact=slam
         ? launching&&abs(gap-98)<=64&&dy> -64&&dy<72
+        : finish ? gap>=0&&gap<=reach&&dy>=-e.finish.high&&dy<80
         : gap>=-12&&gap<=reach&&(band?dy>=band[0]&&dy<=band[1]:dy> -a.height*.88&&dy<114);
       if(contact){
         e.hit=true;
@@ -1315,7 +1678,7 @@
     // The Viper's blade reaches the player before the body does. Once it
     // connects, decelerate into the stagger instead of skating through it.
     // A dodge or a deliberate cross-over still goes through freely.
-    if(e.move==='lunge'&&e.connected&&e.action==='attack'&&p.action!=='dash'){
+    if(e.move==='lunge'&&e.connected&&e.action==='attack'&&p.action!=='dash'&&e.kind!=='railhunter'){
       const space=(p.x-e.x)*e.face;
       if(space>=0 && abs(p.y-e.y)<114)
         e.vx=e.face*min(e.vx*e.face,max(0,space-50)*18);
@@ -1323,9 +1686,34 @@
     if(e.progress>=1 && e.action==='attack'){
       e.vx=0;
       action(e,'recover',a.wait-(e.phase-1)*.10);
+      // When the serpent reaches a wall, let the spine recoil as the bite
+      // ends. Open a punishable gap while the original recovery clock runs.
+      if(e.kind==='basilisk'&&e.move==='rush'&&abs(p.x-e.x)<129){
+        const wall=p.x-e.surface.x<168?-1:e.surface.x+e.surface.w-p.x<168?1:0;
+        if(wall&&wall===e.face){
+          e.backstepPx=139-(p.x-e.x)*wall;
+          e.backstep=0;
+        }
+      }
+      // A missed hammer at a closed exit leaves both figures stacked
+      // against the seal. Catch the weight on the rear foot and reset one
+      // blade apart during the usual recovery. Keep the player's space.
+      if(!e.connected&&e.role==='heavy'&&e.marked&&s.gate?.target===e&&
+          s.gate.x-p.x<100&&e.face===1&&p.x>=e.x&&p.x-e.x<(a.reach-5)){
+        const room=e.x-e.surface.x-a.r;
+        e.backstepPx=max(0,min(108,a.reach-(p.x-e.x),room));
+        e.backstep=0;
+      }
+      // A missed jet charge exhausts the rail hunter. Leave its back
+      // facing the runner for one punishable beat instead of snapping
+      // round in place. Other fighters keep their normal catch step.
+      if(e.kind==='railhunter'&&e.move==='lunge'&&!e.connected){
+        e.exhaustAt=s.time;
+        if((p.x-e.x)*e.face<0){e.openBack=s.time+a.wait;return}
+      }
       // A lunge may end inside the player's silhouette. Step back on the
       // same deck, within normal recovery. A new hit interrupts the step.
-      if(e.move==='lunge' && abs(p.x-e.x)<77 && abs(p.y-e.y)<105){
+      if(!e.evaded&&e.move==='lunge' && abs(p.x-e.x)<77 && abs(p.y-e.y)<105){
         e.face=unit(p.x-e.x,e.face);
         const room=e.face>0?e.x-e.surface.x-a.r:e.surface.x+e.surface.w-a.r-e.x;
         e.backstepPx=max(0,min(60,77-abs(p.x-e.x),room));
@@ -1338,7 +1726,7 @@
   function crowded(s,e,d){
     for(const o of s.enemies){
       if(o===e||o.hp<=0||o.boss||o.surface!==e.surface||
-         o.kind==='drone'||o.kind==='hunter'||o.kind==='engineer')continue;
+         o.role==='drone'||o.role==='hunter'||o.role==='engineer')continue;
       const gap=abs(o.x-e.x), od=abs(s.p.x-o.x);
       if(gap<64&&(od<d||od===d&&o.seed<e.seed))return gap;
     }
@@ -1346,9 +1734,34 @@
   }
   function chase(s,e,dx,dy,dt) {
     const a=e.stats, d=abs(dx);
-    const far=e.kind==='hunter'||e.kind==='drone'||e.kind==='engineer';
+    const far=e.role==='hunter'||e.role==='drone'||e.role==='engineer';
+    // Do not pin the runner to either lock. Reclaim one sword length of
+    // floor on the boss's OWN feet between blows, never during a live tell.
+    // The endpoint is fixed at commitment so a dash out cannot drag him.
+    if(e.boss){
+      const left=e.surface.x,right=left+e.surface.w;
+      const wall=s.p.x-left<168?-1:right-s.p.x<168?1:0;
+      if(!e.yielding&&wall&&d<136&&s.time>=(e.yieldUntil||0)){
+        const space=e.kind==='basilisk'?186:161;
+        e.yielding={side:wall,x:s.p.x-wall*space,until:s.time+.86};
+        e.yieldUntil=s.time+1.2;
+      }
+      if(e.yielding){
+        const b=e.yielding,gap=(e.x-b.x)*b.side;
+        if(gap>3&&s.time<b.until&&wall===b.side){
+          e.face=unit(dx,e.face);e.push=0;
+          e.vx=-b.side*min(448,gap*13,abs(e.vx)+dt*3200);
+          return;
+        }
+        e.vx=0;e.yielding=null;
+      }
+    }
     const targetY=abs(dy);
-    const within=e.boss?d<660:far?d<a.reach&&targetY<390:d<a.reach-5&&targetY<133;
+    const within=e.boss?d<660:far?dx<=372&&d<a.reach&&targetY<390:d<a.reach-5&&targetY<133;
+    if(e.kind==='sentinel'&&!e.woken){
+      if(d>395&&e.hp===e.maxHp){e.vx=0;return}
+      e.woken=true;e.cooldown=max(e.cooldown,.16);
+    }
     if(e.sentry){
       if(d>385&&e.hp===e.maxHp&&!e.sentry.spent){e.face=unit(dx,e.face);e.vx=0;return}
       e.sentry=null;
@@ -1368,7 +1781,7 @@
     if(e.cooldown===0 && within && turn){
       // A visible service pulse replaces a shot. Each mechanic carries two
       // cells, so there is no infinite healing loop between patrols.
-      if(e.kind==='engineer'&&(e.repairs||0)<2){
+      if(e.role==='engineer'&&(e.repairs||0)<2){
         for(const ally of s.enemies){
           if(ally.hp<=0||ally.hp>=ally.maxHp||!['drone','hunter','heavy'].includes(ally.kind))continue;
           if(abs(e.x-ally.x)>410||abs(e.y-ally.y)>255)continue;
@@ -1405,17 +1818,30 @@
   function enemyStep(s,e,dt) {
     const p=s.p, a=e.stats;
     e.flash=tick(e.flash,dt);
+    // Fan dancers vault instead of skating over a ground opponent. During
+    // the apex a crouched silhouette clears the blade. An interrupted vault
+    // descends in the original world, not relative to a moved target.
+    if(e.kind==='silk'||e.kind==='cranequeen'){
+      const vault=e.action==='attack'&&(e.move==='lunge'||e.move==='rush');
+      const h=e.kind==='silk'?87:(e.vaultGap??0)>300?74:48;
+      const y=vault?e.originY-h*sin(PI*clamp((e.progress+.03)/.90,0,1)):
+        min(e.originY,e.y+650*dt);
+      e.vy=(y-e.y)/dt;e.y=y;
+    }
     if(e.hp<=0){
       e.echo=null;
       advance(e,dt);
       // Carry the impact through the collapse, including the killing blow.
-      const side=e.kind==='drone'?85:-a.r;
+      const side=e.role==='drone'?85:-a.r;
       e.x=clamp(e.x+e.push*dt,e.surface.x-side,e.surface.x+e.surface.w+side);
       e.push=approach(e.push,0,dt*1510);
       if(e.progress>=1)e.removed=true;
       return;
     }
     const dx=p.x-e.x, dy=p.y-e.y;
+    if(e.rite)riteStep(s,e);
+    if(e.trap)trapStep(s,e);
+    if(e.hp<=0)return;
     if(e.echo&&s.time>=e.echo.at){
       const {x,y,face}=e.echo;
       e.echo=null;
@@ -1442,26 +1868,34 @@
     advance(e,dt);
     if(e.shiftTo!=null){
       const t=e.progress;
+      if(e.kind==='emperor'){
+        const u=t*t*(3-2*t);
+        e.stats.height=e.oldHeight+((e.phase===2?213:171)-e.oldHeight)*u;
+        e.stats.r=e.oldRadius+((e.phase===2?47:33)-e.oldRadius)*u;
+      }
       const next=e.shiftFrom+(e.shiftTo-e.shiftFrom)*t*t*(3-2*t);
       e.vx=(next-e.x)/dt;
       e.face=unit(e.vx,e.face);
       e.stridePx+=abs(next-e.x);
       e.x=next;
       if(t===1){
-        e.vx=0;e.shiftTo=null;
-        action(e,'idle');
+        e.vx=0;e.shiftTo=null;e.face=unit(s.p.x-e.x,e.face);
+        if(e.rite?.hit!=null)disrupt(s,e,.86);
+        else action(e,'idle');
       }
       return;
     }
     e.cooldown=tick(e.cooldown,dt);
-    const flying=e.kind==='drone';
+    const flying=e.role==='drone';
     if(flying){
-      const height=e.originY+sin(s.time*2.6+e.seed)*19;
+      const height=e.originY+sin(s.time*2.6+e.seed)*19+
+        (e.kind==='leech'?24*sin(s.time*1.7+e.seed):0);
       e.vy=(height-e.y)/dt;
       e.y=height;
     }
     if(e.action==='windup'){
-      if(e.progress<.63 && e.move!=='rush' && e.move!=='lunge'&&e.move!=='chain'){
+      // A blade commits when lifted. Only sights can track a sidestep.
+      if(e.progress<.63 && (e.move==='shot'||e.move==='volley')){
         e.face=unit(dx,e.face);
         // Lead a runner only during the visible aiming window. Freeze before release.
         const lead=e.move==='shot'&&p.ground&&abs(dx)>240?clamp(p.vx*(.11+.014*s.index),-75,75):0;
@@ -1470,7 +1904,7 @@
       if(e.progress>=1){
         // A marksman never looses a bolt at a target that has left the
         // screen during the tell. He lowers the weapon and aims afresh.
-        if(e.move==='shot'&&abs(dx)>700){
+        if(e.move==='shot'&&(dx>372||dx< -700)){
           e.vx=0;e.cooldown=max(e.cooldown,.4);
           action(e,'idle');
         }else{
@@ -1487,7 +1921,7 @@
     }
     else if(e.action==='recover'||e.action==='hurt'||e.action==='stunned'){
       if(e.backstepPx && e.backstep<1){
-        const t=min(1,e.actionTime/.31), u=t*t*(3-2*t);
+        const t=min(1,e.actionTime/(e.role==='heavy'?0.54:.31)), u=t*t*(3-2*t);
         e.x-=e.face*e.backstepPx*(u-e.backstep);
         e.backstep=u;
       }
@@ -1557,19 +1991,31 @@
             s.emit('manifest',{x:m.x,y:m.y,face:p.face});
           }
         }
+        const r=s.boss?.rite;
+        if(q.life>0&&r?.type==='pearl'&&r.hit==null&&s.time-r.at>=.25&&s.time-r.at<=r.limit){
+          const dx=r.x-q.x,dy=r.y-q.y;
+          const back=clamp(-(dx*q.vx+dy*q.vy)/(1050*1050),0,span);
+          if(back>=span-near&&(dx+back*q.vx)**2+(dy+back*q.vy)**2<35**2){
+            crackRite(s,s.boss,r); // Piercing a hollow pearl never consumes the shot.
+          }
+        }
         if(enemy){
           const e=enemy;q.life=0;
           const offX=(q.x-q.vx*(span-near)-e.x)*.55,offY=clamp(q.y-q.vy*(span-near)-e.y,-e.stats.height+8,-14);
-          e.pin={x:offX,y:offY,angle:q.a,at:s.time};
+          const weak=q.freeAim?weakPoint(e):null;
+          const precise=weak!=null&&abs(offY+e.stats.height*weak)<15;
+          e.pin={x:offX,y:offY,angle:q.a,at:s.time,precise,metal:surfacesByKind[e.kind]==='machine'};
           wound(s,e,q.damage,unit(q.vx),174,'bow');
+          if(q.chain)q.chain(s,e,q);
         }
       }else if(q.friendly){
         for(const e of s.enemies){
           if(e.hp<=0 || (e.boss&&!e.awake) || abs(e.x-q.x)>e.stats.r+q.r) continue;
           if(q.y>e.y+q.r || q.y<e.y-e.stats.height-q.r) continue;
           q.life=0;
+          if(q.source===e&&(e.role==='drone'||e.role==='engineer')&&q.returnOf==='bolt')discharge(s,e);
           wound(s,e,q.damage,unit(q.vx),174,'parry');
-          const seal=q.source===e&&e.kind==='collector'&&q.returnOf==='bolt';
+          const seal=q.source===e&&e.role==='collector'&&q.returnOf==='bolt';
           if(seal)flair(s,'seal');
           if(seal&&e.hp>0&&e.shiftTo==null&&s.time-(e.sealAt??-2)>1.1){
             e.sealAt=s.time;e.vx=0;
@@ -1590,7 +2036,18 @@
           q.returnOf=q.kind;q.kind='return';q.life=1.7;q.damage=3;
           if(dest?.boss && abs(dest.x-q.x)<135) dest.hit=true;
         } else {
-          if(!q.echo?.guarded)hurt(s,unit(q.vx));
+          if(!q.echo?.guarded){
+            const hp=p.hp;
+            hurt(s,unit(q.vx));
+            if(q.source?.kind==='leech'&&p.hp<hp){
+              const target=q.source;
+              if(target.hp>0&&p.energy>=16){
+                target.siphon={at:s.time,x:p.x,y:p.y-82};
+                target.hp=min(target.maxHp,target.hp+2);
+              }
+              p.energy=max(0,p.energy-16);
+            }
+          }
           q.life=0;
         }
       }
@@ -1630,10 +2087,10 @@
     }
     if(s.bossLinger){
       s.bossLinger=tick(s.bossLinger,dt);
-      if(!s.bossLinger){s.boss=null;if(s.index!==6)s.lockX=null}
+      if(!s.bossLinger){s.boss=null;if(s.index!==6&&s.index!==13)s.lockX=null}
     }
     transitStep(s,dt);
-    if(s.index===5)for(const item of s.level.pickups){
+    if(s.index===5||s.index===7||s.index===10)for(const item of s.level.pickups){
       if(item.carrier!=null&&!item.taken){
         const deck=s.rides[item.carrier];
         item.x=deck.x+item.dx;item.y=deck.y+item.dy;
@@ -1722,5 +2179,5 @@
     }
     return s;
   }
-  window.RainSim={levels,create,cross,update,camera};
+  window.RainSim={levels,create,cross,update,camera,wound,opening,updateLocks,weakPoint};
 })();
