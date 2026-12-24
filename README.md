@@ -1,10 +1,12 @@
-# Ronin of Two Shores
-
-[Play Ronin of Two Shores](https://goktugkarpat.github.io/ronin-of-two-shores/)
+# Ronin of Two Shores 🗡️🌧️
 
 A rain-soaked cyberpunk action platformer set in Istanbul, for PC and Mac. A retired swordsman follows a brass ticket across New Bosphorus to open the city's last ferry gate.
 
 Two chapters, fourteen streets, six bosses. The streets run into each other without a break: a covered passage joins one to the next, and a piece of the story waits inside it. Read it there or later from Pause → Story so far.
+
+**Play:** https://goktugkarpat.github.io/ronin-of-two-shores/
+
+![Title screen](ekran/title.jpg)
 
 ## How it moves
 
@@ -30,6 +32,11 @@ Each street has one optional trick worth an extra Ferry Token. The map shows it 
 | Last Pier | Kuzguncuk | Cut two lanterns or foes in one leap. |
 | The Ferry Gate | Üsküdar, the Iron Ferryman | Parry wave one. Up close, stop its echo too. |
 
+| | |
+|---|---|
+| ![Rain Street, Eminönü](ekran/rain_street.jpg) | ![Lantern Market, Karaköy](ekran/lantern_market.jpg) |
+| ![Switchyard, Kabataş](ekran/switchyard.jpg) | ![Tollhouse, Ortaköy](ekran/tollhouse.jpg) |
+
 | Chapter II · The Sunken Empire | Place | Trick |
 | --- | --- | --- |
 | Ghost Harbour | Sirkeci | Swing three anchors without landing. |
@@ -39,6 +46,11 @@ Each street has one optional trick worth an extra Ferry Token. The map shows it 
 | The Forgotten Line | Yenikapı | Swing three anchors without landing. |
 | The Black Arsenal | Samatya | Cut two lanterns or foes in one leap. |
 | The Emperor's Tomb | Yedikule, the Immortal Emperor | Parry wave one. Up close, stop its echo too. |
+
+| | |
+|---|---|
+| ![The Silent Palace, Topkapı](ekran/silent_palace.jpg) | ![Beneath the Crown, Sultanahmet](ekran/beneath_the_crown.jpg) |
+| ![The Drowned Cathedral, Basilica Cistern](ekran/drowned_cathedral.jpg) | ![The Emperor's Tomb, Yedikule](ekran/emperors_tomb.jpg) |
 
 The map follows the real city. The drowned tunnels, the arsenal and the imperial machines are fictional.
 
