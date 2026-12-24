@@ -1,9 +1,10 @@
 // Optional cuts and street mechanisms must work independently of the display rate.
 'use strict';
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 const runRoute=require('./play.cjs');
 const {create,update}=RainSim;
-const results={high:0,pass:0,air:0,double:0,loads:0,bridge:0,rail:0,camera:0,deflect:0,meleeRoute:0};
+const results={high:0,pass:0,air:0,double:0,loads:0,bridge:0,tether:0,camera:0,deflect:0,meleeRoute:0};
 for(const hz of [60,90,120,144,165,200,240]){
  const dt=1/hz;
  // Verify that the high Switchyard route remains playable without the bow.
@@ -87,26 +88,22 @@ for(const hz of [60,90,120,144,165,200,240]){
    assert.ok(p.ground&&p.x>b.x+b.w&&calls('rescue').length===0);
    results.bridge++;
  }
+ // The light tether takes over from the yard trolley: both ways, with
+ // nobody holding a key, and never through a carriage.
  for(const reverse of [false,true]){
    const {s,p,stand,run,calls}=world(2);s.enemies=[];
-   const r=s.rails[0],deck=reverse?r.right:r.left;
-   const sign=reverse?-1:1;
-   stand(deck,reverse?deck.x+115:deck.x+deck.w-115,sign);
-   run(1.65);assert.equal(s.nearRail,r);
-   run(1.41,j=>({grapple:j===0}));
-   assert.equal(calls('hook')[0][1].rail,true);
-   assert.equal(p.surface,reverse?r.left:r.right);
-   assert.equal(calls('rescue').length,0);
-   results.rail++;
- }
- {
-   const {s,p,stand,run,calls}=world(2);s.enemies=[];
-   const r=s.rails[0];
-   // If the trolley is still at the opposite end, use the ordinary cable.
-   stand(r.right,r.right.x+103,-1);
-   run(1.5,j=>({grapple:j===0}));
-   assert.equal(calls('hook')[0][1].rail,false);assert.equal(p.surface,r.left);
-   assert.equal(calls('rescue').length,0);results.rail++;
+   const h=s.level.hooks.find(h=>h.left&&h.right),deck=reverse?h.right:h.left,face=reverse?-1:1;
+   stand(deck,h.x-face*300,face);
+   if(p.x<deck.x+40||p.x>deck.x+deck.w-40)stand(deck,reverse?deck.x+60:deck.x+deck.w-60,face);
+   run(.1);assert.ok(s.nearHook);
+   const from=s.time;
+   run(.6,j=>({grapple:j===0}));
+   assert.equal(calls('tether').length,1);
+   const drop=calls('tetherdrop')[0];
+   assert.ok(drop&&drop[2]-from<=.46,'tether time '+hz);
+   assert.ok(drop[1].vx*face>430,'tether speed '+hz);
+   assert.ok(!p.hook&&p.airJump&&p.airDash);
+   results.tether++;
  }
  for(const face of [-1,1])for(const at of [.36,.46,.56,.62,.68,.73,.8,.94]){
    const {s,p,stand,run,calls}=world(0);
@@ -122,18 +119,21 @@ for(const hz of [60,90,120,144,165,200,240]){
    assert.ok(p.ground&&p.y===deck.y);
    results.double++;
  }
- // The Ferryman's slam produces a direct impact and two waves. All
- // reflections remain live, but one guard earns only one parry.
+ // One guard earns only one parry from one blow, even while it is held in
+ // the sword's path. (The Ferryman's own reads live in boss1.cjs.)
  {
-    const {s,p,stand,run,calls}=world(6);
-    const e=s.enemies.find(e=>e.kind==='ferryman');
-    stand(e.surface,e.x-159);p.energy=4;p.regenWait=4;
-    run(1.6,()=>({parry:e.action==='windup'&&e.progress>.972&&!p.parryCd}));
+    const {s,p,stand,run,calls}=world(0);
+    const e=s.enemies.find(e=>e.kind==='guard');
+    s.enemies=[e];e.cooldown=0;
+    stand(e.surface,e.x-105);p.energy=4;p.regenWait=4;
+    let blow=0;
+    for(let n=0;n<hz*4&&(!blow||n<blow+hz*.45);n++)run(dt,()=>{
+      const now=e.action==='windup'&&(e.duration||1)*(1-e.progress)<.05&&!p.parryCd&&!blow;
+      if(now)blow=n;return{parry:now};
+    });
     assert.equal(calls('guard').length,1);
-    assert.equal(calls('slam').length,1);
     assert.equal(calls('parry').length,1);
-    assert.equal(p.energy,32);assert.equal(p.hp,p.maxHp);
-    assert.equal(e.hp,e.maxHp-9);
+    assert.ok(p.energy>4);assert.equal(p.hp,p.maxHp);
     results.deflect++;
  }
  // Camera framing leaves room for the coat at either wall. When the

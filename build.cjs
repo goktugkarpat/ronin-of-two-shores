@@ -16,7 +16,7 @@ const html=read('index.html')
   .replace(/<link[^>]*>/g,'').replace(/<script>[^<]*manifest\.webmanifest[^<]*<\/script>/,'')
   .replace('</head>',()=>'<style>'+css+'</style><link rel="icon" href="'+inline('rain/art/small.png')+'"></head>')
   .replace('<body>',()=>'<body><script>window.RainTextures='+JSON.stringify(art)+'</script>')
-  .replace(/<script src="(rain\/[a-z]+\.js)"><\/script>/g,(_,name)=>{
+  .replace(/<script src="(rain\/[a-z0-9-]+\.js)"><\/script>/g,(_,name)=>{
     const code=read(name).replace(/^.*navigator\.serviceWorker\.register.*$/m,'');
     new vm.Script(code,{filename:name});
     return '<script>\n'+code.replace(/<\/script/gi,'<\\/script')+'\n</script>';

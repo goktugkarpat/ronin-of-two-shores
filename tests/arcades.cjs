@@ -1,6 +1,7 @@
 // Run across every seam on foot and in midair, including the height
 // difference at the Tollhouse. No fixture is shipped in the game itself.
 global.window=global;
+require('./sabit.cjs');
 require('../rain/levels.js');
 require('../rain/sim.js');
 const assert=require('node:assert/strict');

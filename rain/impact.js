@@ -335,23 +335,6 @@
     }else if(type==='bow'){
       // Rain shaken off the string at release.
       if(!reduced)puff(d.x,d.y,face,3,water,230,70,6,platforms,.2,.7);
-    }else if(type==='seal'&&d.gateX===d.gateX){
-      // The wax seal on the gate gives way: one brittle crack, then chunky
-      // shards in the seal's own red drop straight down and fade.
-      const x=d.gateX+5,y=d.gateY-120,n=reduced?4:11;
-      for(let i=0;i<n;i++){
-        const q=spray.take(),a=i/n*6.283+rand()*.5,v=60+rand()*170;
-        q.x=x+cos(a)*7;q.y=y+sin(a)*9;
-        q.metal=true;q.bright=false;q.color=wax[i%wax.length];
-        q.width=i%3?1.9+rand()*1.5:3.2+rand()*1.4;
-        q.vx=cos(a)*v;q.vy=sin(a)*v*.8-150;
-        q.trail=.013;q.life=.5+rand()*.4;
-        contact(q,platforms);
-      }
-      if(reduced)return;
-      const m=marks.take();m.kind=3;
-      m.x=x;m.y=y;m.face=1;m.power=.5;m.color='#fffece';m.edge='#fb462b';m.life=.16;
-      ring(x,y,.66,1,'#ff7a55',.2);
     }else if(type==='rope'||type==='bridge'){
       // A cut knot: a few pale hemp fibres drift down. No sparks, no blood.
       if(!reduced)puff(d.x,d.y,face,6,hemp,90,130,10,null,.6,2.3);
@@ -359,6 +342,7 @@
   }
   let sinceParry=9;
   function trigger(type,d,s) {
+    window.RainFeel?.trigger(type,d,s);
     const clash=type==='parry';
     if(type!=='hit'&&type!=='hurt'&&!clash){extra(type,d,s);return}
     const player=type==='hurt', parry=clash||d.source==='parry', bow=d.source==='bow';
@@ -395,7 +379,9 @@
     const crowded=marks.count>7||load<1;
     // The short low draw lifts, the second travels diagonally down, and the
     // overhead finisher drives the spray towards the wet deck.
-    const angle=(player ? -.41 : bow ? -.09 : clash ? -1.16 : parry ? -.68 : reply ? -.05 : passing ? -.067 : plunge ? 1.406 : air ? 1.05 : d.crossCut?(rising?-1.19:.84):rising ? -.88 : heavy ? 1.226 : .59)+rand()*.12-.06;
+    let angle=(player ? -.41 : bow ? -.09 : clash ? -1.16 : parry ? -.68 : reply ? -.05 : passing ? -.067 : plunge ? 1.406 : air ? 1.05 : d.crossCut?(rising?-1.19:.84):rising ? -.88 : heavy ? 1.226 : .59)+rand()*.12-.06;
+    const aimed=!player&&!clash&&!parry&&Number.isFinite(d.angle);
+    if(aimed)angle=face>0?d.angle:Math.PI-d.angle;
     const power=(group>1?.7:group?.83:1)*(reduced ? .73 : 1)*(player ? 1.07 : bow ? .72 : reply ? 1.13 : heavy ? 1.2 : parry ? 1.06 : rising ? .9 : 1)*(d.lethal?1.12:1);
     // Arrow contacts already carry their local entry point from the sim.
     // An extra silhouette offset would start the impact in empty air.
@@ -440,6 +426,7 @@
     }
     const c=cuts.take();
     c.x=x;c.y=y;c.face=face;c.angle=angle;c.power=power;
+    window.RainFeel?.strike({x,y,face,angle,power,group,heavy,plunge,player,clash,machine,d,s});
     c.quiet=!!group;c.clash=clash;c.soft=parry&&!clash;c.machine=machine;c.heavy=heavy;c.passing=passing||reply;c.plunge=plunge;
     c.accent=clash||player?chipGlare:passing||reply||bow?thread:air||heavy?split:nick;
     c.life=c.stroke=player ? .204 : bow ? .148 : heavy||clash ? .23 : passing ? .141 : rising ? .162 : .192;
@@ -571,6 +558,7 @@
   }
   function advance(dt){
     if(dt<=0)return;
+    window.RainFeel?.advance(dt);
     sinceParry+=dt;
     cuts.tick(dt);spray.tick(dt);scrap.tick(dt);streams.tick(dt);wakes.tick(dt);marks.tick(dt);
   }
@@ -981,6 +969,6 @@
       ctx.strokeStyle='#dcf6ff';ctx.stroke();ctx.restore();
     }
   }
-  function clear(){sinceParry=9;marks.reset();cuts.reset();spray.reset();scrap.reset();streams.reset();wakes.reset();lastDash=null;lastSwing=-1}
+  function clear(){window.RainFeel?.clear();sinceParry=9;marks.reset();cuts.reset();spray.reset();scrap.reset();streams.reset();wakes.reset();lastDash=null;lastSwing=-1}
   window.RainImpact={trigger,advance,draw,clear,ground,region:e=>regions.get(e)};
 })();

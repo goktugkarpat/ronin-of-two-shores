@@ -1,5 +1,6 @@
 /* Mina's signal. One living encounter in the middle of each street.
-   A recovered name bypasses one seal or buys an extra life in the arena.
+   A recovered name thins the next ambush, mends a wound, or buys an extra life
+   from the captain at the end of the street.
    No blocking panel, no new key and no mid-street respawn. */
 (() => {
  'use strict';
@@ -23,11 +24,11 @@
  ];
  function create(s,run){
     const [edge,kind,title,hint,key,total]=stages[s.index];
-    const b=s.level.platforms.find(x=>x.x===edge&&!x.thin);
+    const b=s.level.works?.stage||s.level.platforms.find(x=>x.x===edge&&!x.thin);
     if(!b)return;
     const id=s.level.id+'-rescue';
     const done=run.ids.includes(id);
-    const a=s.signal={id,kind,title,hint,key,total,x:edge+95,y:b.y,w:b.w-190,age:0,hits:0,mark:-1,done,visible:false,off:0,
+    const a=s.signal={id,kind,title,hint,key,total,x:b.x+95,y:b.y,w:b.w-190,age:0,hits:0,mark:-1,done,visible:false,off:0,
       t:0,start:-1,cut:-1,swing:-1,last:0,switches:[],lastParry:-5,positions:[],spawn:-1,claimed:false};
     if(done)a.hits=total;
     return a;
@@ -36,15 +37,12 @@
    if(a.done)return;
    a.done=true;a.won=s.time;a.visible=false;
    const p=s.p;
-   const mark=s.enemies.findLast(e=>e.marked&&!e.patrol&&!e.watch&&e.hp>0);
-   if(mark){
-     const gate=s.gate;
-     mark.marked=false;
-     RainSim.updateLocks(s);
-     if(gate&&mark===gate.target)s.oldGate={x:gate.x,y:gate.y,at:s.time};
-   }else if(s.level.bossKind)a.claimed=true;
+   // Word gets round: one wave of the next ambush never turns up.
+   let thinned=false;
+   if(s.level.bossKind)a.claimed=true;
+   else if(!(thinned=RainArena.mercy(s)))RainSim.kit.heal(s,p.x,p.y-100);
    p.energy=p.maxEnergy;p.regenWait=0;
-   s.emit('nameSaved',{id:a.id,x:p.x,y:p.y-100,unlocked:!!mark,title:a.title,ward:a.claimed});
+   s.emit('nameSaved',{id:a.id,x:p.x,y:p.y-100,thinned,title:a.title,ward:a.claimed});
  }
  function point(s,a,i,x,y){
    if(a.done||a.switches[i]||a.off>s.time)return false;
@@ -99,7 +97,7 @@
    const a=s.signal,p=s.p;
    if(!a||s.done||p.hp<=0||a.done)return;
    const {x,y,w,kind}=a;
-   const near=p.x>x-525&&p.x<x+w+460&&!s.machine?.active&&abs(p.y-y)<456;
+   const near=s.lockX==null&&p.x>x-525&&p.x<x+w+460&&!s.machine?.active&&abs(p.y-y)<456;
    a.inFrame=p.x>x-1200&&p.x<x+w+1020;
    if(!near&&a.inFrame){a.t+=dt;a.positions=targets(a)}
    a.visible=near;
@@ -593,7 +591,7 @@
  }
  function hud(c,s){
    const a=s.signal;
-   if(!a?.visible||a.done||s.p.hp<=0||s.machine?.active||s.p.hook)return;
+   if(!window.RainHud?.words()||!a?.visible||a.done||s.p.hp<=0||s.machine?.active||s.p.hook)return;
    const order=a.kind==='order';
    const nearFoe=armed(a)&&s.enemies.some(e=>e.hp>0&&abs(e.x-s.p.x)<275);
    const desc=order?(a.hits===0?'Step on I':a.hits===1?'Find II on the right  →':'←  Turn back to III'):

@@ -1,6 +1,7 @@
 'use strict';
 // Exercise uninterrupted crossings, rather than restarting with full
 // health and a new camera at every street. Same inputs as the menu game.
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 const {controller}=require('./play.cjs');
 for(const f of ['techniques','contraptions','journey','signal','bloom','patrol','finale'])require('../rain/'+f+'.js');
@@ -24,7 +25,7 @@ for(const hz of [60,120,165,240])for(const start of [0,7])for(const plan of ['up
   RainSignal.create(s,run);RainBloom.create(s);RainPatrol.setup(s);RainFinale.create(s);
   if(cross){transfers++;assert.equal(!!s.journey.gift,plan!=='none')}
   const p=s.p,began=s.time;
-  for(let k=0;k<120*hz&&!outcome;k++){
+  for(let k=0;k<(s.level.bossKind?200:120)*hz&&!outcome;k++){
    const input=controller(s);
    if(plan!=='none'&&s.cleared&&s.level.link&&s.p.x>=s.level.link.start+1690)input[plan]=true;
    RainJourney.advance(s,input);

@@ -1,3 +1,4 @@
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 const run=require('./play.cjs');
 require('../rain/techniques.js');
@@ -14,6 +15,8 @@ function intention(s){
     return {move:1,jump:p.ground&&x>218&&x<350||p.ground&&x>745&&x<857,
       dash:x>480&&x<612||x>1062};
   }
+  if(f.kind==='rose'&&x>-190&&x<40)return {move:1,jump:p.ground&&x<-90,attack:!p.ground&&x>-120};
+  if(f.kind==='gong'&&Math.abs(x)<150)return {move:1,parry:true};
   if(f.kind==='kiln'&&x>-206&&x< -64)return {move:1,attack:true};
   return input;
 }
@@ -38,7 +41,7 @@ function full(i,hz,directed){
   if(directed){
     assert.notEqual(f.won,null,'Never triggered '+label);
     assert.equal(awards.length,1);
-    const end=events.findIndex(([e,d])=>e==='seal'&&d.left===0);
+    const end=events.findIndex(([e,d])=>e==='arenaclear'&&d.left===0);
     assert(end>=0&&end<events.findIndex(([e])=>e==='finale'));
   }
   return awards.length;

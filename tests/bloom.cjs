@@ -1,5 +1,6 @@
 // Contact diversity, combo interruption and a complete real dash across a patrol.
 'use strict';
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 global.window=global;
 for(const n of ['levels','sim','techniques','contraptions','journey','signal','bloom'])require('../rain/'+n+'.js');
@@ -9,7 +10,7 @@ for(const hz of [60,90,120,144,165,240])for(let facing of [-1,1]){
  let s=RainSim.create(0,{},(k,d)=>{calls.push(k);RainBloom.event(s,k,d)});
  const a=RainBloom.create(s),p=s.p,e=s.enemies.find(u=>u.kind==='warden'&&u.marked);
  const home=e.x;
- s.enemies=[e];RainSim.updateLocks(s);
+ s.enemies=[e];
  const move=(x,face)=>Object.assign(p,{x,y:e.y,face,ground:true,vx:0,vy:0,action:'idle',surface:e.surface,invulnerable:9,duration:0,dashCd:0});
  const tick=input=>{RainSim.update(s,input,1/hz);RainBloom.step(s)};
  const hit=k=>s.emit('hit',{source:k});

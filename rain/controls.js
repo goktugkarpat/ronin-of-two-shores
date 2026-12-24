@@ -42,7 +42,7 @@
   }
   const buttons=['jump','dash','attack','grapple','parry','grapple',null,'bow', 'controls','pause',null,null,'up','down','left','right'];
   const held=new Map(), pressed=new Set(), padWas=new Set();
-  let mouseX=0,mouseY=0,stick=0,stickAim=NaN,using='keyboard',menuHeld=0,nextMenuAt=0;
+  let mouseX=0,mouseY=0,stick=0,stickAim=NaN,using='keyboard',menuHeld='',nextMenuAt=0;
   let gamepad=null, blocked=false, focused=true, resync=false, neutralMenu=false, bowSource='';
   let onCommand=()=>{},inPlay=()=>false;
   function setDevice(kind){
@@ -65,11 +65,11 @@
     return false;
   };
   function clear(){
-    held.clear();pressed.clear();stick=0;stickAim=NaN;menuHeld=0;bowSource='';
+    held.clear();pressed.clear();stick=0;stickAim=NaN;menuHeld='';bowSource='';
   }
   function disconnected(){
     const pause=using==='pad';
-    gamepad=null;stick=0;stickAim=NaN;padWas.clear();menuHeld=0;
+    gamepad=null;stick=0;stickAim=NaN;padWas.clear();menuHeld='';
     held.delete('padDown');held.delete('padUp');
     for(let i=0;i<buttons.length;i++)held.delete('pad'+i);
     if(pause){
@@ -95,7 +95,11 @@
       const key=(!inPlay()&&event.code==='Home'?'locate':null)||(!inPlay()&&arrows[event.code])||keys[event.code];
       if(!key||event.metaKey||event.altKey||event.ctrlKey)return;
       event.preventDefault();
-      if(event.repeat)return;
+      if(event.repeat){
+        // A held arrow keeps walking through a menu, never through the game.
+        if(!inPlay()&&['up','down','left','right'].includes(key))onCommand(key);
+        return;
+      }
       if(using==='pad'||key==='attack'||key==='bow')setDevice('keyboard');
       down(event.code,key);
     });
@@ -136,7 +140,8 @@
     window.addEventListener('pointercancel',()=>{
       held.delete('mouse0');held.delete('mouse2');held.delete('mouse3');
     });
-    stage.addEventListener('contextmenu',e=>e.preventDefault());
+    // The right button steps back out of any page.
+    stage.addEventListener('contextmenu',e=>{e.preventDefault();if(!inPlay()&&e.button===2&&!listen)onCommand('dash')});
     window.addEventListener('blur',blur);
     window.addEventListener('focus',()=>{focused=true});
     document.addEventListener('visibilitychange',()=>{
@@ -198,15 +203,17 @@
     if(inPlay()){
       if(y>.56)held.set('padDown','down');else held.delete('padDown');
       if(y<-.61)held.set('padUp','up');else held.delete('padUp');
-      menuHeld=0;
+      menuHeld='';
     }else{
-      const dir=Math.abs(y)>.55?Math.sign(y):0;
+      // Stick and D-pad share one repeat clock; the wider lean wins.
+      const lean=Math.abs(y)>.55||Math.abs(x)>.6?(Math.abs(y)>=Math.abs(x)?(y>0?'down':'up'):x>0?'right':'left'):'';
+      const cross=[12,13,14,15].find(i=>pad.buttons[i]?.pressed);
+      const dir=lean||(cross?buttons[cross]:'');
       if(!dir)neutralMenu=false;
       if(neutralMenu)return;
-      if(dir&&(dir!==menuHeld||performance.now()>nextMenuAt)){
-        onCommand(dir>0?'down':'up');
-        nextMenuAt=performance.now()+(dir===menuHeld?145:380);
-      }
+      const now=performance.now();
+      if(dir&&dir!==menuHeld){if(lean)onCommand(dir);nextMenuAt=now+380}
+      else if(dir&&now>nextMenuAt){onCommand(dir);nextMenuAt=now+120}
       menuHeld=dir;
     }
   }
@@ -221,10 +228,11 @@
     const aim=bow==='mouse3'?Math.atan2(aimY-p.y+114,aimX-p.x):bow===bindings.bow?NaN:stickAim;
     const input={move:(Number(isHeld('right'))-Number(isHeld('left')))||stick,aim,
       up:isHeld('up')||pressed.has('up'),down:isHeld('down')||pressed.has('down'),attack:isHeld('attack')||pressed.has('attack'),bow:isHeld('bow')||pressed.has('bow'),
-      jump:pressed.has('jump'),parry:pressed.has('parry'),dash:pressed.has('dash'),grapple:pressed.has('grapple')};
+      jump:pressed.has('jump'),jumpHeld:isHeld('jump'),parry:pressed.has('parry'),dash:pressed.has('dash'),grapple:pressed.has('grapple')};
     if(bow==='mouse3'){input.aimX=aimX;input.aimY=aimY}
     pressed.clear();
     return input;
   }
-  window.RainInput={init,poll,read,clear,rumble,get device(){return using},label,mouseLabels,configure,keyName,bind,listen:cb=>{clear();listen=cb}};
+  // Pressed but not yet read: lets main.js replay a press made during a hit pause.
+  window.RainInput={init,poll,read,clear,tapped:key=>pressed.has(key),rumble,get device(){return using},label,mouseLabels,configure,keyName,bind,listen:cb=>{clear();listen=cb}};
 })();

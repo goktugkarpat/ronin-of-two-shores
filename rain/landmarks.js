@@ -15,7 +15,7 @@ window.ShoreArt=(()=>{
       c.beginPath();c.moveTo(points[0],points[1]);
       for(let i=2;i<points.length;i+=2)c.lineTo(points[i],points[i+1]);
       if(f){c.closePath();c.fillStyle=f;c.fill()}
-      if(s){c.strokeStyle=s;c.lineWidth=width;c.stroke()}
+      if(s){c.strokeStyle=s;c.lineWidth=s===night?width*.45:width*.8;c.stroke()}
     }
     function dot(x,y,r,f){
       c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()
@@ -32,19 +32,26 @@ window.ShoreArt=(()=>{
     function wall(x,y,w,h,tone=0){
       const colors=tone===1?['#915458','#f5bc82','#ad6351','#41364a']:
         tone===2?['#3f344d','#92605a','#59465b','#252842']:['#583f52','#bf7c60','#92514b','#352d47'];
-      rect(x-1,y,w+2,h,night);rect(x,y,w,h,wash(x,y,w,0,...colors));
+      rect(x-.35,y,w+.7,h,night);rect(x,y,w,h,wash(x,y,w,0,...colors));
+      // Courses of worn stone: no two blocks take the light alike.
+      for(let v=y+1,r=0;v<y+h-1;v+=2.1,r++)for(let u=x+(r%2?-1.6:0);u<x+w;u+=3.3){
+        const n=Math.sin(u*12.9+v*78.2)*43758.5,k=n-Math.floor(n);
+        if(k<.34)continue;
+        const a=Math.max(x,u),b=Math.min(x+w,u+3);if(b<=a)continue;
+        rect(a,v,b-a,1.75,k>.72?'#ffd9a01c':k>.5?'#1a102836':'#3a1c3426')
+      }
       rect(x,y,w,h,wash(x,y,0,h,'#070e266e','#63241e00','#160c2866'));
       rect(x+1,y,1,h,'#ffc58c9c')
     }
     function ledge(x,y,w,bright=true){
-      rect(x-.7,y-.3,w+1.4,2.9,night);rect(x,y,w,1.65,bright?brass:'#584962');
+      rect(x-.3,y-.1,w+.6,2.2,'#0b1730b0');rect(x,y,w,1.65,bright?brass:'#584962');
       rect(x+.2,y+.05,w-.4,.69,bright?milk:'#a48984')
     }
     function arch(x,y,w,h,lit=true,divided=false){
       const top=y+w/2;
       c.beginPath();c.arc(x,top,w/2,Math.PI,2*Math.PI);
       c.lineTo(x+w/2,y+h);c.lineTo(x-w/2,y+h);c.closePath();
-      c.strokeStyle=night;c.lineWidth=Math.min(1.6,w*.48);c.stroke();
+      c.strokeStyle=night;c.lineWidth=Math.min(.8,w*.24);c.stroke();
       c.fillStyle=lit?wash(x,y,0,h,'#fff4c0','#ffbb60','#bd4126'):'#172139';c.fill();
       if(divided){
         rect(x-.5,y,1,h,night);rect(x-w/2,top,w,.9,night);
@@ -55,7 +62,7 @@ window.ShoreArt=(()=>{
     function dome(x,y,r,rise){
       c.beginPath();c.ellipse(x,y,r,rise,0,Math.PI,2*Math.PI);c.closePath();
       c.fillStyle=wash(x-r,0,r*2,0,'#a26f69','#435073','#152744','#091327');c.fill();
-      c.strokeStyle=night;c.lineWidth=1.1;c.stroke();
+      c.strokeStyle=night;c.lineWidth=.5;c.stroke();
       for(let j=-3;j<=3;j++){
         c.beginPath();c.moveTo(x,y-rise);c.quadraticCurveTo(x+j*r*.22,y-rise*.77,x+j*r*.31,y);
         c.lineWidth=.7;c.strokeStyle=j<0?'#ffc69f80':'#627d9a8c';c.stroke()

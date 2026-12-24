@@ -18,7 +18,19 @@ function createArena(index,upgrades,emit){
    levels[index]=full;
  }
 }
+// Live streets branch and climb: rota.cjs finds the way. The scripted runner
+// below knows the frozen streets only (see sabit.cjs).
+let guide;
+function pathfinder(){
+  if(guide===undefined){
+    try{guide=require('./rota.cjs').controller||null}catch(e){if(e instanceof SyntaxError)throw e;guide=null}
+  }
+  return guide;
+}
 function controller(s,style='normal'){
+  if(!window.RainLevels.frozen&&pathfinder())return guide(s,style==='normal'||style==='arena'?'any':style);
+  // The rebuilt captains need their own answers on the frozen streets too.
+  if(s.boss&&style!=='rush')for(const n of ['./boss1.cjs','./boss2bot.cjs']){let duel;try{duel=require(n)}catch(e){if(e instanceof SyntaxError)throw e}const own=typeof duel==='function'&&duel(s);if(own)return own}
   const {p,level}=s;
   const i={move:1};
   if(!p.hook&&p.hp>0){
@@ -49,6 +61,10 @@ function controller(s,style='normal'){
       else if(style!=='melee')i.bow=true;
       if(enemy.action==='windup'&&enemy.progress>.9&&enemy.move!=='volley'&&enemy.move!=='shot'&&p.parryCd===0&&Math.abs(d)<210)i.parry=true;
     }
+    // A red mark cannot be parried. Leave the ground as the blow arrives.
+    const red=s.enemies.find(e=>e.peril&&e.hp>0&&(e.action==='windup'&&e.duration-e.actionTime<.11||e.tech==='stomp'&&e.air?.u>.80)&&Math.abs(e.x-p.x)<(e.tech==='charge'?330:235));
+    if(red&&p.ground){i.parry=false;i.attack=false;i.bow=false;i.jump=true}
+    else if(red)i.parry=false;
     if(s.shots.some(q=>!q.friendly&&Math.abs(q.x-p.x)<83&&(q.x-p.x)*q.vx<0)&&p.parryCd===0)i.parry=true;
     if(style==='rush'&&s.boss){i.move=Math.abs(d)<100?0:Math.sign(d);i.attack=true}
     if(style==='tickets'&&s.post?.near&&!s.post.testFired&&!i.jump&&!i.attack&&p.ground&&!p.duration&&!p.surface?.waiting){
@@ -85,13 +101,13 @@ function run(index, rate=120, style='normal',upgrades={},debug=false){
  assert.equal(frameScale,1);
  assert.ok(Number.isFinite(frameLift));
  if(style==='parkour'){s.enemies=s.enemies.filter(e=>e.boss)}
- for(let n=0;n<rate*100&&!s.done;n++){
+ for(let n=0;n<rate*(level.bossKind?200:100)&&!s.done;n++){
   const i=controller(s,style);
   update(s,i,dt);
   assert(Number.isFinite(p.x+p.y+p.vx+p.vy+p.energy+p.progress));
   assert(p.y<=860);
-  // Streets must stay fixed during traversal, impacts and recovery on every route.
-  assert.equal(p.frameLift,frameLift);
+  // The view may follow a climb, but never turns into NaN or zooms.
+  assert(Number.isFinite(p.frameLift));
   assert.equal(p.frameScale,frameScale);
  }
  outcome.result=events.at(-1)?.[0];

@@ -15,7 +15,7 @@ const ctx=new Proxy({
   translate:finite,rotate:finite,transform:finite,scale:finite,drawImage:finite,
   lineTo:finite,moveTo:finite,arc:finite,quadraticCurveTo:finite,bezierCurveTo:finite
 },{get:(obj,name)=>obj[name]??pass});
-const world={console,URL,Path2D:class{},Image:class{set src(url){this.onload()}},
+const world={console,URL,Path2D:class{},Image:class{width=512;height=512;naturalWidth=512;naturalHeight=512;set src(url){this.onload()}},
   document:{currentScript:{src:'https://local.invalid/rain/foes.js'},createElement:()=>({getContext:()=>ctx})}};
 world.window=world;
 const js=fs.readFileSync(process.argv[2]||path.join(root,'foes.js'),'utf8');
@@ -35,7 +35,7 @@ function contactOf(f,heavy){
   return {x:f.x+px*(c-1)-py*s,y:f.y+Math.max(...shape.map(([x,y])=>x*s+y*c))};
 }
 const {RainFoes}=world;
-for(const file of ['levels.js','sim.js'])vm.runInNewContext(fs.readFileSync(path.join(root,file),'utf8'),world);
+for(const file of ['levels.js','levels-a.js','levels-b.js','levels-c.js','levels-d.js','sim.js','parkour.js','newfoes.js','boss1.js','boss2.js'])vm.runInNewContext(fs.readFileSync((/^levels/.test(file)?path.join(__dirname,'sabit',file):path.join(root,file)),'utf8'),world);
 const {RainSim}=world;
 const actors={};
 for(const [index] of RainSim.levels.entries())

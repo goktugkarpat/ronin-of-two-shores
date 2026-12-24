@@ -1,5 +1,6 @@
 // These checks run against the real simulation; no renderer is needed.
 'use strict';
+require('./sabit.cjs');
 const assert=require('node:assert/strict');require('./play.cjs');
 const {create,update}=RainSim;let n=0;
 for(const hz of [60,90,120,144,165,200,240]){
@@ -15,10 +16,10 @@ for(const hz of [60,90,120,144,165,200,240]){
  p.face=1;enemy.face=-1;
  Object.assign(enemy,{hp:100,maxHp:100,action:'attack',move:'cut',duration:.26,actionTime:.043,hit:false});
  update(s,{parry:true},1/hz);
- assert.equal(p.energy,28+10*rank);
+ assert.equal(p.energy,42+10*rank); // 28, and 14 more for the last moment
  update(s,{attack:true},1/hz);
  for(let j=0;j<hz*.65;j++)update(s,{},1/hz);
- const hit=log.find(([t,d])=>t==='hit'&&d.riposte);assert.ok(hit);assert.equal(hit[1].amount,2+2*rank);
+ const hit=log.find(([t,d])=>t==='hit'&&d.riposte);assert.ok(hit);assert.equal(hit[1].amount,3+2*rank);
  // Compare actual hits to the workshop display. A standalone overhead
  // shares the finisher pose, but must not get its linked-cut bonus.
  for(const up of [false,true]){
@@ -31,7 +32,7 @@ for(const hz of [60,90,120,144,165,200,240]){
  }
  const range=create(0,{focus:rank});
  range.enemies=[];
- for(let i=0;i<hz*.3&&!range.shots.length;i++)update(range,{bow:true},1/hz);
+ for(let i=0;i<hz*.3&&!range.shots.length;i++)update(range,{bow:i<2},1/hz); // A tap; holding draws the heavy arrow
  assert.equal(range.shots[0].damage,2);
  assert.equal(range.p.energy,79+rank*10);
  const regen=create(0,{focus:rank});

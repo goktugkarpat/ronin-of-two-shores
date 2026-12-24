@@ -1,5 +1,6 @@
 // Inspect actual sprite placements, independently of collision coordinates.
 // No browser or downloads are required. Run with node tests/motion.cjs.
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 require('./play.cjs');
 global.RainTextures={'hero-head.webp':'head','hero-cloth.webp':'cloth'};
@@ -32,8 +33,21 @@ const c={
 };
 for(const k of ['arc','beginPath','bezierCurveTo','clip','closePath','fill','lineTo','moveTo','quadraticCurveTo','rect','stroke'])c[k]=()=>{};
 let poses=0;
-// Two full chains from either side. The accents swap slots while the
-// impact landmark, damage window and duration stay on the same beat.
+// Two full chains from either side, the second on a fresh press. The accents
+// swap slots while the impact landmark, damage window and duration stay on
+// the same beat. Holding on after the third beat gathers a charged cut.
+for(const face of [-1,1]){
+  const s=RainSim.create(0),p=s.p,base=s.enemies[0].surface,order=[];
+  s.enemies=[];s.gate=null;
+  Object.assign(p,{surface:base,ground:true,x:base.x+base.w*.5,y:base.y,face});
+  for(let i=0;i<300;i++){
+    RainSim.update(s,{attack:i<215},1/120);
+    const now=p.action==='attack'?p.strokeId===p.swingId?p.stroke.type:'cut'+p.combo:p.action;
+    if(order.at(-1)!==now)order.push(now);
+  }
+  assert.deepEqual(order,['cut1','cut2','cut3','charge','charged','idle']);
+  assert.ok(p.charged&&p.charge===1);
+}
 for(const face of [-1,1]){
   const events=[],s=RainSim.create(0,{},(k,d)=>{if(k==='sheathe')events.push(d.linked)});
   const p=s.p,base=s.enemies[0].surface;
@@ -41,7 +55,7 @@ for(const face of [-1,1]){
   Object.assign(p,{surface:base,ground:true,x:base.x+base.w*.5,y:base.y,face});
   const seen=[];
   for(let i=0;i<330;i++){
-    RainSim.update(s,{attack:i<260},1/120);
+    RainSim.update(s,{attack:i<125||i>=146&&i<250},1/120);
     if(p.action!=='attack'||p.swingId===seen.length)continue;
     seen.push(p.crossCut);
     assert.equal(p.duration,[.345,.385,.5][p.combo-1]);
@@ -53,7 +67,7 @@ for(const face of [-1,1]){
     assert.ok(Math.abs(wrist(phase,true).angle-wrist(phase,false).angle)>.45);
   }
   assert.deepEqual(seen,[false,true,false,true,false,false]);
-  assert.deepEqual(events,[true,true,true,true,true,false]);
+  assert.deepEqual(events,[true,true,false,true,true,false]);
 }
 for(const rate of [60,90,120,144,165,200,240])for(const side of [-1,1]){
   for(const deck of ['still','contact','tram','skiff']){
@@ -94,28 +108,31 @@ for(const rate of [60,90,120,144,165,200,240])for(const side of [-1,1]){
 
 // A high cut must lift the hands above the head, wind the upper trunk
 // independently from the hips and extend it through the point of contact.
-for(const hz of [60,90,120,144,165,200,240])for(const dir of [-1,1]) {
+for(const lift of [false,true])for(const hz of [60,90,120,144,165,200,240])for(const dir of [-1,1]) {
   const s=RainSim.create(0),p=s.p,surface=s.enemies[0].surface;
   Object.assign(p,{x:surface.x+surface.w*.45,y:surface.y,surface,ground:true,face:dir});
   s.enemies=[];
   let high=-Infinity,load=Infinity,follow=-Infinity,torsoLo=Infinity,torsoHi=-Infinity,bladeError=0,contactFrames=0;
-  for(let i=0;i<hz*.90;i++){
+  for(let i=0;i<hz*(lift?.90:1.55);i++){
     const steps=Math.ceil(120/hz);
-    for(let j=0;j<steps;j++)RainSim.update(s,{attack:i===Math.round(hz*.15),up:true},1/(hz*steps));
+    // Up and strike throws the edge skyward. The falling cut is the third beat.
+    for(let j=0;j<steps;j++)RainSim.update(s,lift?{attack:i===Math.round(hz*.15),up:true}:{attack:i<hz*.9},1/(hz*steps));
     feet=[];
     Ronin.draw(c,p,s.time,null,pose=>{
-      if(p.action!=='attack')return;
-      assert.equal(p.combo,3);
+      if(p.action!=='attack'||!lift&&p.combo<3)return;
+      assert.equal(p.combo,3);assert.equal(p.strokeId===p.swingId&&p.stroke.launch===true,lift);
       const {head,pelvis,near,far,sternum,lumbar}=pose;
       const lean=head.x-pelvis.x;
       const trunk=sternum.x-lumbar.x;
       if(p.progress<.275){
-        high=Math.max(high,head.y-Math.max(near.palm.y,far.palm.y));
-        load=Math.min(load,lean);
-        torsoLo=Math.min(torsoLo,trunk);
+        // The launcher unfolds the other way: coiled over the knee, then open.
+        if(!lift)high=Math.max(high,head.y-Math.max(near.palm.y,far.palm.y));
+        load=lift?Math.min(load,-lean):Math.min(load,lean);
+        torsoLo=Math.min(torsoLo,lift?-trunk:trunk);
       }else if(p.progress<.62){
-        follow=Math.max(follow,lean);
-        torsoHi=Math.max(torsoHi,trunk);
+        if(lift)high=Math.max(high,head.y-near.palm.y);
+        follow=Math.max(follow,lift?-lean:lean);
+        torsoHi=Math.max(torsoHi,lift?-trunk:trunk);
         if(p.progress<=.332){
           const contact=Ronin.contact(p);
           bladeError=Math.max(bladeError,Math.hypot(near.palm.x-contact.x,near.palm.y-contact.y));
@@ -125,7 +142,7 @@ for(const hz of [60,90,120,144,165,200,240])for(const dir of [-1,1]) {
     });
     assert.equal(stack.length,0);
   }
-  const label='Overhead at '+hz+' Hz facing '+dir;
+  const label=(lift?'Launcher':'Overhead')+' at '+hz+' Hz facing '+dir;
   assert.ok(high>25,label+' did not raise both hands above the head');
   assert.ok(follow-load>42&&torsoHi-torsoLo>17,label+' trunk stayed rigid');
   assert.ok(contactFrames>0&&bladeError<.5,label+' contact drift '+bladeError);
@@ -165,7 +182,7 @@ for(const hz of [60,90,120,144,165,200,240])for(const side of [-1,1])for(const b
   if(beat)assert.ok(changes>=4,'Could not complete quick turns at '+hz+' Hz');
   else assert.equal(changes,2);
 }
-console.log('Verified '+poses+' grounded poses, 14 overhead swings, 28 turns and 56 sidestep sequences.');
+console.log('Verified '+poses+' grounded poses, 14 overhead swings, 14 launchers, 28 turns and 56 sidestep sequences.');
 
 // Chain locomotion and action changes through the actual pose solver.
 // Rendering alone must never move the collision body or consume input.
@@ -225,13 +242,16 @@ for(const [i,level] of RainSim.levels.entries())for(const h of level.hooks)for(c
   for(let k=0;k<180;k++){
     RainSim.update(game,k===0?{move:dir,grapple:true}:{},1/120);
     if(!p.hook)break;
-    const end=Ronin.hookHand(p);
+    // The cord of light is painted over him, so it reads the hand just drawn.
+    let end=Ronin.hookHand(p),palm;
     feet=[];
     Ronin.draw(c,p,game.time,null,q=>{
-      const gap=Math.hypot(p.x+q.face*q.far.palm.x-end.x,p.y+q.far.palm.y-end.y);
-      peak=Math.max(peak,gap);
-      swings++;
+      const hand=p.hook.tether?q.near.palm:q.far.palm;
+      palm={x:p.x+q.face*hand.x,y:p.y+hand.y};
     });
+    if(p.hook.tether)end=Ronin.hookHand(p);
+    peak=Math.max(peak,Math.hypot(palm.x-end.x,palm.y-end.y));
+    swings++;
   }
 }
 assert.ok(swings>0&&peak<.001,"Cable detached from hand by "+peak);

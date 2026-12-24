@@ -174,27 +174,36 @@
    else {c.moveTo(-12,2);c.bezierCurveTo(0,4,-2,-14,9,-6);c.quadraticCurveTo(0,-6,5,2);c.quadraticCurveTo(9,5,13,1);c.bezierCurveTo(7,14,-6,5,-12,2)}
    c.fill();c.restore();
  }
+ const band=col=>{
+   const a=document.createElement('canvas');a.width=332;a.height=84;const g=a.getContext('2d');
+   let r=g.createLinearGradient(0,0,332,0);r.addColorStop(0,col+'00');r.addColorStop(.1,col+'d8');r.addColorStop(.62,col+'b4');r.addColorStop(1,col+'00');
+   g.fillStyle=r;g.fillRect(0,0,332,84);g.globalCompositeOperation='destination-in';
+   r=g.createLinearGradient(0,0,0,84);r.addColorStop(0,'#0000');r.addColorStop(.3,'#000');r.addColorStop(.7,'#000');r.addColorStop(1,'#0000');g.fillStyle=r;g.fillRect(0,0,332,84);
+   return a;
+ };
+ const drawn=typeof document!=='undefined'&&!!document.createElement?.('canvas')?.getContext;
+ const bandNight=drawn&&band('#030e1f'),bandEmber=drawn&&band('#6a1f1c'),bandTide=drawn&&band('#0c4650');
  function hud(c,s){
    const j=s.journey;if(!j)return;
    c.save();c.textAlign='left';c.textBaseline='middle';
    const type=j.gift;
    if(type&&(!s.level.link||s.p.x<s.level.link.start)&&!j.used){
      const fire=['cinder','spark','volley','echo'].includes(type),a=fire?warm:cold;
-     c.fillStyle='#040e1edb';c.fillRect(48,102,132,27);
-     glyph(c,49,115,a,fire,.74);c.fillStyle=paper;c.font='bold 13px system-ui';c.fillText(gifts[type][0].toUpperCase()+(type==='tide'?'  '+j.parries+'/3':''),69,116)
+     // The gift is a small lit emblem; the tide counts its three parries in drops.
+     glyph(c,40,100,a,fire,.8);
+     if(type==='tide')for(let k=0;k<3;k++){c.globalAlpha=k<j.parries?1:.3;c.fillStyle=a;c.beginPath();c.arc(60+k*9,101,2.6,0,2*PI);c.fill()}
+     c.globalAlpha=1;
    }
    if(j.active){
      c.globalAlpha=j.active;
-     c.translate(914,650);
-     c.fillStyle='#061123ef';c.fillRect(-229,-68,458,28);
-     c.textAlign='center';c.font='bold 13px system-ui';c.fillStyle=paper;
-     c.fillText('NEXT STREET    ·    CHOOSE A GIFT       /       '+(j.riding?'TAILWIND':RainInput.label('dash')+'  FAST CROSSING'),0,-53);
+     c.translate(914,656);
      offerings[s.index].forEach((gift,i)=>{
        const color=i?cold:warm, on=j.choice===(i?'tide':'ember');
        const key=RainInput.device==='pad'?(i?'↓':'↑'):RainInput.keyName(i?'down':'up');
        c.save();c.translate(i?8:-312,on?-4:0);
-       c.fillStyle=on?(i?'#0d3c44f8':'#592022fa'):'#030e1ff2';c.strokeStyle=on?color:'#876f54';c.lineWidth=on?2:1;
-       c.beginPath();c.moveTo(9,-36);c.lineTo(304,-36);c.lineTo(295,35);c.lineTo(0,35);c.closePath();c.fill();c.stroke();
+       // Painted light instead of a box: a soft band, brighter under the choice.
+       c.drawImage(on?(i?bandTide:bandEmber):bandNight,-14,-42,332,84);
+       if(on){c.fillStyle=color;c.fillRect(20,34,270,1.6)}
        glyph(c,40,0,color,!i,on?1.14:1);
        c.textAlign='left';c.fillStyle=color;c.font='bold 21px Georgia';c.fillText(gifts[gift][0],72,-12);
        c.fillStyle=paper;c.font='500 15px system-ui';c.fillText(gifts[gift][1],72,12);

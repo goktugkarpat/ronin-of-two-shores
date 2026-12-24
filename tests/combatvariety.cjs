@@ -1,6 +1,7 @@
 'use strict';
 // Standalone deterministic checks of deck hazards, committed facing and
 // posture counters. Use real simulation steps rather than visible debug modes.
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 global.window=global;
 require('../rain/levels.js');
@@ -22,10 +23,10 @@ function encounter(index,kind){
   if(e.boss){s.boss=e;s.lockX=floor.x}
   return {s,e,p:s.p,events};
 }
-let locks=0, breaks=0, traps=0, restarts=0;
+let locks=0, breaks=0, restarts=0;
 for(const hz of rates){
   const dt=1/hz;
-  for(const [index,kind] of [[0,'guard'],[0,'viper'],[2,'heavy'],[8,'palace'],[10,'sentinel'],[11,'mantis'],[13,'emperor']]){
+  for(const [index,kind] of [[0,'guard'],[0,'viper'],[2,'heavy'],[8,'palace'],[10,'sentinel'],[11,'mantis']]){
     const {s,e,p}=encounter(index,kind);
     if(kind==='mantis')p.x=e.x-165;
     update(s,{},dt);assert.equal(e.action,'windup',kind);
@@ -37,7 +38,7 @@ for(const hz of rates){
     }
     locks++;
   }
-  for(const [index,kind,pose] of [[0,'guard','crown'],[0,'viper','pass'],[8,'palace','crown'],[8,'silk','pass'],[9,'duelist','air'],[11,'railhunter','pass'],[12,'brute','crown'],[13,'emperor','crown']]){
+  for(const [index,kind,pose] of [[0,'guard','crown'],[0,'viper','pass'],[8,'palace','crown'],[8,'silk','pass'],[9,'duelist','air'],[11,'railhunter','pass'],[12,'brute','crown']]){
     const {s,e,p}=encounter(index,kind);
     update(s,{},dt);
     for(let i=0;i<hz&&e.progress<.24;i++)update(s,{},dt);
@@ -49,31 +50,6 @@ for(const hz of rates){
     assert.equal(e.action,'stunned',kind);
     assert.equal(hp-e.hp,e.boss?6:4);assert.equal(p.energy,37);
     breaks++;
-  }
-  for(const [index,kind,move,style] of [[8,'janissary','volley','mortar'],[9,'cranequeen','rush','feather'],[10,'basilisk','slam','gusher'],[13,'emperor','volley','edict']]){
-    for(const result of ['dodge','parry','land','cancel']){
-      const {s,e,p}=encounter(index,kind);
-      p.x=e.surface.x+620;
-      Object.assign(e,{move,action:'attack',duration:e.stats.duration,actionTime:e.stats.duration*.29,launched:false});
-      update(s,{},dt);
-      const f=e.trap;
-      assert(f&&f.style===style,kind+' '+result);
-      const anchor=f.centres.slice();
-      e.echo=null;s.shots.length=0;
-      // Isolate the already launched secondary hazard from direct sword hits.
-      Object.assign(e,{hit:true,action:'recover',actionTime:0,duration:4,vx:0});
-      p.x=result==='dodge'?f.centres[0]+f.width+8:f.centres[0];
-      if(result==='cancel')wound(s,e,e.maxHp,1,80,'blade');
-      const hp=p.hp;
-      for(let i=0;i<Math.ceil(hz*(f.duration+.08));i++){
-        const age=s.time-f.at;
-        update(s,{parry:result==='parry'&&age>=f.duration-.1&&age<f.duration-.1+dt},dt);
-      }
-      assert.deepEqual(f.centres,anchor);
-      assert.equal(p.hp,hp-(result==='land'?1:0),kind+' '+result+' '+hz);
-      if(result==='parry')assert(f.returned);
-      traps++;
-    }
   }
   for(const method of ['blade','parry']){
     const {s,e,events}=encounter(13,'immortal');
@@ -121,7 +97,7 @@ for(const hz of rates){
 let vaults=0,crossings=0,discharges=0;
 for(const hz of rates){
  const dt=1/hz;
- for(const [i,kind] of [[8,'silk'],[9,'cranequeen']]){
+ for(const [i,kind] of [[8,'silk']]){
    const {s,e,p}=encounter(i,kind);
    p.x=e.x-200;
    const floorY=e.y;
@@ -134,7 +110,7 @@ for(const hz of rates){
    }
    assert(landed,kind+' vault '+hz);vaults++;
  }
- for(const [i,kind] of [[0,'viper'],[8,'silk'],[11,'railhunter'],[9,'cranequeen']]){
+ for(const [i,kind] of [[0,'viper'],[8,'silk'],[11,'railhunter']]){
    const {s,e,p}=encounter(i,kind);
    p.x=e.x-165;
    update(s,{},dt);
@@ -160,7 +136,7 @@ for(const hz of rates){
  assert.equal(soft.action,'idle');
  discharges++;
 }
-console.log({locks,breaks,traps,restarts,aimChecks,cuts,vaults,crossings,discharges});
+console.log({locks,breaks,restarts,aimChecks,cuts,vaults,crossings,discharges});
 
 // A fighter who has lost a warning braces exactly once. A light hit still
 // scores, and all the strong or tactical responses can break that posture.
@@ -266,7 +242,8 @@ for(const hz of rates){
   const {s,e,p}=encounter(11,'railhunter');
   const floor=s.level.platforms[0];e.surface=p.surface=floor;
   e.x=e.originX=floor.x+555;e.y=p.y=e.originY=floor.y;
-  p.x=e.x+side*122;
+  // Nobody turns on the spot any more: he starts facing the runner.
+  p.x=e.x+side*122;e.face=side;
   update(s,{},dt);
   assert.equal(e.action,'windup');assert.equal(e.face,side);
   p.x=e.x-side*64;
@@ -286,16 +263,18 @@ console.log({vents,exhausted});
 let hammerResets=0;
 for(const hz of [30,...rates]){
   for(const miss of [false,true]){
-    const s=create(12,{},()=>{}),e=s.gate.target,p=s.p;
-    assert.equal(e.kind,'brute');
-    s.enemies=[e];p.x=s.gate.x-23;p.y=e.surface.y;p.ground=true;p.surface=e.surface;
+    const s=create(12,{},()=>{}),e=s.enemies.find(q=>q.kind==='brute'),p=s.p;
+    assert(e);
+    s.enemies=[e];const post=e.surface.x+640;p.x=post;p.y=e.surface.y;p.ground=true;p.surface=e.surface;
     e.x=p.x-73;e.y=p.y;e.face=1;e.action='attack';e.duration=e.stats.duration;
     e.move='slam';e.actionTime=e.duration*.999;e.progress=.999;e.launched=true;e.connected=!miss;
+    // The runner stands with the closed curtain at his back.
+    const a=s.arenas[0];Object.assign(a,{state:'live',wave:0,left:1,plan:[[]],x0:post-500,x1:post+80,y:p.y,top:p.y-430});s.arena=a;e.fight=a.n;
     const x=e.x;
     update(s,{},1/hz);
     assert.equal(e.action,'recover');
     for(let k=0;k<.57*hz;k++)update(s,{},1/hz);
-    assert.equal(p.x,s.gate.x-23);
+    assert.equal(p.x,post);
     if(miss)assert(Math.abs(p.x-e.x-e.stats.reach)<1e-4);
     else assert.equal(x,e.x);
     hammerResets++;
@@ -348,106 +327,9 @@ if(process.argv.includes('--routes')){
  assert.equal(departures,RainLevels.length);
  assert(arcs>0&&Object.values(ripostes).every(n=>n>0));
  console.log({arcs,departures,ripostes});
-}let bonus=0,expired=0;
-for(const hz of rates)for(const [i,kind] of [[3,'collector'],[6,'ferryman'],[8,'janissary'],[9,'cranequeen'],[10,'basilisk'],[13,'emperor']])for(const dir of [1,-1])for(const next of [2,3])for(const complete of [false,true]){
- const {s,e,p}=encounter(i,kind);
- const dt=1/hz;
- p.x=e.surface.x+(dir>0?310:970);
- p.face=dir;
- e.x=p.x+dir*193;
- e.phase=next-1;
- p.energy=76;
- wound(s,e,Math.ceil(e.maxHp*(next===2?.35:.70)),dir,60,'blade');
- const r=e.rite;
- assert.equal(e.phase,next);
- assert(r);
- let t=0,hit=false,done=false;
- while(t<r.limit+.48){
-   const input={};
-   if(complete){
-     if(i===3&&t>r.impact-.15)input.parry=true;
-     if(i===6&&t>r.impact-.39&&t<r.impact-.32)input.jump=true;
-     if(i===8&&t>.37)input.attack=true;
-     if(i===9){
-       if(t>.28&&t<.34)input.jump=true;
-       if(t>.45)input.attack=true;
-     }
-     if(i===10&&t>.43){input.bow=true;input.aim=dir>0?0:Math.PI}
-     if(i===13&&t>.37){input.dash=true;input.move=dir}
-   }
-   update(s,input,dt);t+=dt;
-   if(e.action==='stunned'&&r.hit!=null)hit=true;
-   if(!e.rite)done=true;
- }
- assert(done,kind+' rite persists');
- assert.equal(hit,complete,kind+' '+hz+' phase '+next);
- assert(!e.shiftTo);
- if(hit)bonus++;
- else expired++;
 }
-console.log({bonus,expired});
-let walls=0,locked=0;
-for(const hz of rates)for(const [i,kind] of [[3,'collector'],[6,'ferryman'],[8,'janissary'],[9,'cranequeen'],[10,'basilisk'],[13,'emperor']]){
- for(const side of [-1,1])for(const jump of [true,false]){
-   const {s,p,e}=encounter(i,kind);
-   p.x=e.surface.x+(side>0?e.surface.w-29:29);
-   e.x=p.x-side*56;
-   const x=p.x;
-   for(let n=0;n<Math.ceil(.49*hz);n++){
-     update(s,jump&&!n?{jump:true}:{},1/hz);
-     if(e.action==='windup')break;
-   }
-   assert((p.x-e.x)*side>=145,kind+' corner '+side+' '+hz);
-   assert(Math.abs(p.x-x)<3);
-   walls++;
- }
- for(const [style,expected] of [['cane',3],['trawl',6],['kilij',8],['cross',9],['bite',10],['draw',13]]){
-   if(i!==expected)continue;
-   for(const side of [-1,1])for(const result of ['contact','jump','guard','behind','dash']){
-     const {s,p,e}=encounter(i,kind);
-     p.x=e.surface.x+546;
-     e.x=p.x+side*109;e.attackNumber=i===8||i===13?3:2;
-     e.phase=i===13?3:2;
-     update(s,{},1/hz);
-     assert.equal(e.finish?.style,style);
-     const hp=p.hp;
-     let triggered=false;
-     for(let n=0;n<hz*1.56;n++){
-       const j={};
-       if(e.action==='windup'){
-         const diff=e.duration-e.actionTime;
-         if(!triggered&&diff<.25&&result==='jump'){j.jump=true;triggered=true}
-         if(!triggered&&diff<.09&&result==='guard'){j.parry=true;triggered=true}
-         if(!triggered&&diff<.38&&result==='behind'){p.x=e.x+side*67;triggered=true}
-         if(!triggered&&diff<.15&&result==='dash'){j.dash=true;j.move=side;triggered=true}
-       }
-       update(s,j,1/hz);
-       if(e.action==='recover'||e.action==='hurt')break;
-     }
-     assert.equal(hp-p.hp,result==='contact'?1:0,style+' '+result+' '+hz);
-     if(result==='guard')assert(e.hp<e.maxHp);
-     locked++;
-   }
- }
-}
-let worstPin=0;
-for (let side of [-1,1])for(let rate of [60,120,165,240])for(let phase of [1,2,3]){
-   const {s,p,e}=encounter(10,'basilisk');
-   p.x=e.surface.x+(side>0?e.surface.w-29:29);
-   p.invulnerable=50;
-   p.hp=500;
-   e.x=p.x-side*56;e.phase=phase;
-   let streak=0,worst=0;
-   for(let n=0;n<17*rate;n++){
-     update(s,{jump:p.ground},1/rate);
-     let d=Math.abs(p.x-e.x);
-     streak=d<136?streak+1:0;
-     worst=Math.max(streak,worst);
-   }
-   assert(worst/rate<.72);
-   worstPin=Math.max(worstPin,worst/rate);
- }
-console.log({walls,locked,worstPin});
+// The three dynasty captains (cranequeen, basilisk, emperor) have their own
+// scripted fights now: see boss2.cjs.
 // Exercise every boss hit pose and its tell on a finite-coordinate
 // canvas. No test hooks or test assets in the playable build.
 async function checkDrawing(){
@@ -500,7 +382,7 @@ async function checkDrawing(){
      artist.draw(ctx,e,s.time);artist.tell(ctx,e,s.time);frames++;
      assert.equal(stack,0);
    }
-   assert(e.finish);
+   assert(s.b1&&s.b1.e===e||e.haz||e.finish); // the captains of boss1.js and boss2.js keep their own script
    for(const friendly of [true,false])for(const kind of ['bolt','wave']){
      const shot={kind,x:e.x,y:e.y,vx:420,vy:34,source:e,friendly};
      const active=artist.projectile(ctx,shot,3.5);

@@ -88,9 +88,7 @@
     const {x,y,w,kind}=a,sign=kind==='sign',lift=kind==='crane';
     const h=sign?w*.126:w*.113;
     for(const dir of [-1,1]){
-      const u=x+w*(.5+dir*.41),v=u+dir*(sign?15:-12);
-      beam(c,u,y+7,v,-355,4,'#040e1c');
-      beam(c,u+1,y+5,v+1,-355,1,sign?'#8e8167':'#64788c');
+      const u=x+w*(.5+dir*.41);
       c.fillStyle='#1e293b';c.fillRect(u-5,y-18,10,21);
       c.fillStyle='#b79667';c.fillRect(u-4,y-15,8,2);c.fillRect(u-4,y-7,8,3);
     }
@@ -101,6 +99,22 @@
       if(light)glow(c,u,y+h*.42,25,sign?'#ffac3a72':'#4af6ff54');
     }
   }
+  // The bazaar cloth in the street's own second colour, with a live strip
+  // sewn under the rail. Its timber ends keep their painted wood.
+  function awningCloth(i){
+    return plate('awning-'+i,1042,82,c=>{
+      c.drawImage(transit,44,560,2084,164,0,0,1042,82);
+      const q=window.RainUnity?.palette(i);if(!q)return;
+      c.save();c.beginPath();c.rect(36,18,970,64);c.clip();
+      c.globalCompositeOperation='source-atop';
+      for(const [mode,al] of [['hue',.9],['multiply',.22]]){c.globalCompositeOperation=mode;c.globalAlpha=al;c.fillStyle=q.second;c.fillRect(0,0,1042,82)}
+      c.restore();
+      c.save();c.globalCompositeOperation='destination-in';c.drawImage(transit,44,560,2084,164,0,0,1042,82);c.restore();
+      c.fillStyle='#070b16';c.fillRect(38,14,966,11);
+      for(let x=44;x<996;x+=22){c.fillStyle=q.neon;c.fillRect(x,16,15,7);c.fillStyle='#ffffffc0';c.fillRect(x+3,18,9,2.6)}
+    },1);
+  }
+  let clothStreet=0;
   function gallery(c,a,p,t,light){
     const {x,y,w,kind,startY}=a,cloth=kind==='awning',glass=kind==='glass';
     const h=w*(cloth?.134:glass?.096:.13),col=glass?'#58dbe7':'#ffc865';
@@ -111,11 +125,11 @@
     }else{
       // Deflect just the cloth. The two bolted ends and their stays stay put.
       const load=y-startY,centre=p.surface===a?max(.16,min(.84,(p.x-x)/w)):.5;
-      const panels=Math.abs(load)<.35?1:22;
+      const panels=Math.abs(load)<.35?1:22,cover=awningCloth(clothStreet);
       for(let i=0;i<panels;i++){
         const f=(i+.5)/panels,k=f<centre?f/centre:(1-f)/(1-centre);
         const offset=load*(1-(1-k)**2);
-        c.drawImage(transit,44+2084*i/panels,560,2084/panels,164,
+        c.drawImage(cover,cover.width*i/panels,0,cover.width/panels,cover.height,
           x+w*i/panels,startY+offset,w/panels+.51,h-offset*.34);
       }
       // Cloth targets are marked with a pair of stitched chevrons.
@@ -130,8 +144,6 @@
     }
     for(const u of [.05,.95]){
       const edge=x+w*u;
-      beam(c,edge,startY+8,edge,-355,3.7,'#08172b');
-      beam(c,edge+1,startY+8,edge+1,-355,.88,'#697385');
       c.fillStyle='#0d1626';c.fillRect(edge-4,startY-12,8,13);
       c.fillStyle=col;c.fillRect(edge-3,startY-9,6,2);
     }
@@ -189,8 +201,9 @@
     const strike=t-(b.rungAt??-10),kick=sin(strike*18.8)*Math.exp(-strike*2.7);
     for(const u of [x+42,x+w-42]){
       for(const dx of [-7,7]){
-        beam(c,u+dx,y+35,u+dx,-365,5,'#050c18');
-        beam(c,u+dx+1,y+29,u+dx+1,-365,1.35,'#6f6760');
+        const roof=min(-365,(window.RainGround?.view?.top??0)-20);
+        beam(c,u+dx,y+35,u+dx,roof,5,'#050c18');
+        beam(c,u+dx+1,y+29,u+dx+1,roof,1.35,'#6f6760');
       }
       c.fillStyle='#132438';c.fillRect(u-16,y-16,32,27);
       c.fillStyle='#9d6529';c.fillRect(u-13,y-13,26,6);
@@ -230,8 +243,9 @@
     if(!ship){
       for(const r of [.044,.956]){
         const u=x+r*w,v=startX+w*r;
-        beam(c,v,-308,u,y+17,5,'#070e24');
-        beam(c,v+1,-308,u+1,y+17,1.4,'#8c7670');
+        const roof=min(-308,(window.RainGround?.view?.top??0)-20);
+        beam(c,v,roof,u,y+17,5,'#070e24');
+        beam(c,v+1,roof,u+1,y+17,1.4,'#8c7670');
         c.fillStyle='#050e20';c.fillRect(u-4,y-14,9,21);
         c.fillStyle='#aa6937';c.fillRect(u-3,y-12,7,8);
         c.fillStyle='#fff2ae';c.fillRect(u-2,y-11,4,3);
@@ -317,71 +331,6 @@
       pivot(c,0,0,6);
     },3);
   }
-  function railSkin(span){
-    // The top of the gantry is a catenary cable rather than a walkable deck.
-    return plate('line-'+span,span+184,155,c=>{
-      c.translate(92,92);
-      const n=Math.ceil((span+128)/164),step=(span+128)/n;
-      for(let i=0;i<n;i++){
-        const x=-64+i*step;
-        for(let j=0;j<2;j++){
-          c.strokeStyle=j?'#7c7065':iron;c.lineWidth=j?1.2:4;
-          c.beginPath();c.moveTo(x,-25-j);
-          c.quadraticCurveTo(x+step*.5,-4-j,x+step,-25-j);c.stroke();
-        }
-        for(let j=1;j<6;j++){
-          const p=j/6,u=x+p*step;
-          beam(c,u,-25+42*p*(1-p),u,-5,1.1,'#182032');
-        }
-      }
-      beam(c,-65,6,span+65,6,14,iron);
-      beam(c,-65,4,span+65,4,7,'#394353');
-      beam(c,-65,1,span+65,1,2,'#e4bb82');
-      beam(c,-65,5,span+65,5,1,'#8296a2');
-      beam(c,-65,10,span+65,10,1.7,'#7e4f32');
-      for(let i=0;i<=n;i++){
-        const u=-64+i*step;
-        c.fillStyle=iron;c.fillRect(u-4,-35,8,49);
-        beam(c,u-2,-32,u-2,-6,1,'#b59164');
-        for(let j=0;j<3;j++){
-          beam(c,u-7,-31+j*4,u+7,-31+j*4,3,iron);
-          beam(c,u-6,-32+j*4,u+6,-32+j*4,1,'#7fa2a7');
-        }
-        c.fillStyle='#50392b';c.fillRect(u-5,0,10,14);
-        pivot(c,u,5,4);
-        if(i===0||i===n){
-          c.save();c.translate(u,0);c.scale(i?-1:1,1);
-          c.drawImage(hardware,848,1,265,192,-25,-51,51,37);
-          c.drawImage(hardware,939,194,96,730,-11,-15,22,56);
-          c.drawImage(transit,0,385,160,149,-18,0,40,35);
-          c.restore();
-        }else{
-          c.fillStyle=iron;c.fillRect(u-12,12,24,7);
-          c.fillStyle=brass;c.fillRect(u-8,14,16,1.6);
-        }
-      }
-    });
-  }
-  function shuttleBody(){
-    return plate('shuttle',122,80,c=>{
-      c.translate(61,11);c.lineJoin='round';
-      const rim=new Path2D('M-49 -5L-23 -5L-12 4H12L23 -5H49L42 18L29 22L18 39H-18L-29 22L-42 18Z');
-      c.lineWidth=6;c.strokeStyle=iron;c.stroke(rim);
-      c.fillStyle=enamel(c,39,'#be9158','#332834','#655137','#16131f');
-      c.fill(rim);c.lineWidth=1.8;c.strokeStyle='#deb06d';c.stroke(rim);
-      for(const d of [-1,1]){
-        c.save();c.scale(d,1);pivot(c,29,1,5.7);
-        beam(c,15,8,39,8,1.7,'#ffdf9a');
-        beam(c,22,14,35,14,2.5,'#121b26');
-        c.fillStyle=iron;c.fillRect(47,-2,7,15);
-        c.fillStyle='#ffd07a';c.fillRect(48,0,4,11);
-        c.restore();
-      }
-      // The same tulip chassis as the fixed grapple, shortened for the rail.
-      c.drawImage(keeper,161,174,230,408,-18,-6,36,50);
-      pivot(c,0,32,9);
-    });
-  }
   // Broken bands of reflected light on moving decks. Keep the brightest seam
   // inside the traffic surface, so a passing light never looks like a pickup.
   function wetMark(tone){
@@ -411,74 +360,6 @@
       c.drawImage(a,0,j*19,a.width,19,x-size+u,deck.y+(j-1.52)*h/3,size*2,h/3+.55);
     }
     c.restore();
-  }
-  function trolley(c,s,r,t,light){
-    const p=s.p,h=p.hook?.rail===r?p.hook:null,lit=s.nearRail===r;
-    const dx=r.x2-r.x,dy=r.y2-r.y,angle=Math.atan2(dy,dx),span=Math.hypot(dx,dy);
-    const x=h?h.x:(r.carX??((r.endSide===1||(r.endSide==null&&p.x>r.x+dx*.5))?r.x2:r.x));
-    const u=sat((x-r.x)/dx),v=u*span;
-    // A recalled carriage keeps pointing toward the calling platform up
-    // to the stop. The arrows then show the available outbound direction.
-    const empty=!h&&x>r.x+1&&x<r.x2-1;
-    const dir=h?p.face:empty?r.endSide:x>r.x+dx*.5?-1:1;
-    const speed=h?sat(Math.abs(p.vx)/740):empty?.28:0;
-    if(light){
-      const tint=h?'ice':'amber',power=h?.65:lit?.48:.27;
-      shimmer(c,r.left,x,t,tint,77,power);
-      shimmer(c,r.right,x,t,tint,77,power);
-    }
-    c.save();c.translate(r.x,r.y-89);c.rotate(angle);
-    const n=Math.ceil((span+128)/164),step=(span+128)/n;
-    for(let i=0;i<=n;i+=2){
-      const a=-64+i*step;
-      beam(c,a,-21,a-14,-432,4,iron);beam(c,a-1,-21,a-15,-432,.9,'#827d73');
-    }
-    if(n%2){
-      beam(c,span+64,-21,span+78,-432,4,iron);beam(c,span+65,-21,span+79,-432,.9,'#827d73');
-    }
-    c.drawImage(railSkin(span),-92,-92,span+184,155);
-    for(let i=0;i<n;i++){
-      const mid=-64+step*(i+.5),wave=.5+.5*cos(mid*.012-dir*t*4.8);
-      if(light&&wave>.48)glow(c,mid,7,30,h?'#51f4ff74':'#ffc24b66',wave);
-      for(let j=0;j<3;j++){
-        const a=mid+dir*(j-1)*10;
-        const color=h?teal:'rgb(255 '+(155+Math.floor(70*wave))+' 115)';
-        beam(c,a-dir*3,1,a+dir*2,6,2.2,color);
-        beam(c,a-dir*3,11,a+dir*2,6,2.2,color);
-      }
-    }
-    c.translate(v,0);
-    for(const d of [-1,1]){
-      c.save();c.translate(d*29,-13);c.rotate(v/16);
-      c.drawImage(carriageWheel(),-20,-20,40,40);c.restore();
-    }
-    c.drawImage(shuttleBody(),-61,-25,122,80);
-    if(light){
-      for(const d of [-1,1])glow(c,50*d,-8,24,h?'#57eaffbd':'#ffc3489a');
-      if(speed>.25){
-        for(let j=0;j<12;j++){
-          const k=(t*(5.5+.64*sin(j*4))+j*.618034)%1;
-          const a=-dir*(30+k*107*speed),b=2+k*(9+22*sin(j*17))+k*k*26;
-          beam(c,a,b,a+dir*(3+5*sin(j)),b-2,.88+(1-k)*1.7,j%2?'#ffbc5ab9':'#fff6bfbf');
-        }
-        glow(c,-dir*33,1,57,'#ff842c94',speed);
-      }
-    }
-    c.rotate(-angle);
-    const off=h?0:sin(t*2.3)*3.6;
-    for(const d of [-1,1]){
-      beam(c,d*8,30,off+d*8,54,5,iron);beam(c,d*8,30,off+d*8,54,2,'#d09956');
-    }
-    c.drawImage(keeper,52,570,434,378,off-28,46,56,54);
-    const shine=h?teal:lit?gleam:brass;
-    if(light)glow(c,off,84,lit?75:39,h?'#69efff66':'#ff922c71',.85+sin(t*5)*.15);
-    beam(c,off-17,96,off+17,96,2.45,shine);
-    c.restore();
-    if(h){
-      const q=window.Ronin.hookHand(p);
-      beam(c,q.x,q.y,h.x,h.y+8,5.1,iron);
-      beam(c,q.x,q.y,h.x,h.y+8,2.25,brass);
-    }
   }
   // The lacquered hitch is the common target for a cargo sling and the
   // bridge winch. Its vermilion loops visibly come apart on contact.
@@ -1183,20 +1064,22 @@
   }
   const cargoPad=196;
   function draw(c,s,cam,t,light){
-    if(staged!==s.index)stageMachinery(s);
+    clothStreet=s.index;if(staged!==s.index)stageMachinery(s);
     if(s.cargo)for(const a of s.cargo){
       // A closed load's widest part is its 160px warning mark. Only loose
       // freight needs the full margin for flying fragments and cloth.
       const pad=(a.openAt==null?cargoPad:510)+Math.max(0,640/(s.p?.frameScale||1)-640);
       if(a.x>cam-pad&&a.x<cam+1280+pad)cargo(c,a,s,light);
     }
-    if(s.rails)for(const r of s.rails)if(r.x2>cam-335&&r.x<cam+1615)trolley(c,s,r,s.time,light);
     for(const a of s.rides||[]){
-      if(a.startX+a.travel+a.w<cam-320||a.startX>cam+1610)continue;
-      if(a.kind==='skiff'||a.kind==='sling')harbor(c,a,s.time,light);
-      if(a.kind==='sign'||a.kind==='crane')suspended(c,a,t,light);
-      if(a.kind==='awning'||a.kind==='balcony')gallery(c,a,s.p,t,light);
-      if(a.kind==='glass')vitrage(c,a,s.p,s.time,light);
+      if(a.move){if(a.x+a.w<cam-320||a.x>cam+1610||window.RainRigging?.gone(a)||window.RainRigging?.owns(a))continue}
+      else if(a.startX+a.travel+a.w<cam-320||a.startX>cam+1610)continue;
+      const own=window.RainGround?.ride?.(c,s,a,t,light);
+      if(own){}
+      else if(a.kind==='skiff'||a.kind==='sling')harbor(c,a,s.time,light);
+      else if(a.kind==='sign'||a.kind==='crane')suspended(c,a,t,light);
+      else if(a.kind==='awning'||a.kind==='balcony')gallery(c,a,s.p,t,light);
+      else if(a.kind==='glass')vitrage(c,a,s.p,s.time,light);
       if(a.kind==='winch'){
         // The lift's lights and lines move with its cabin. Its old
         // arrival and departure points don't need a winch pass.
@@ -1288,21 +1171,6 @@
     if(live||pulling){
       glow(c,x,y-51,65,'#ff8e2b91',.8+.15*cos(6*t));
       beam(c,x-15,y+8,x+15,y+8,2.5,'#fff9bb');
-    }
-    c.restore();
-  }
-  function lock(c,b,cam,age){
-    const {x,y}=b;
-    if(x<cam-280||x>cam+1540||age>.54)return;
-    c.save();
-    const lift=age?Math.max(0,age-.07)/.47:0;
-    c.beginPath();c.rect(x-62,y-263,124,268);c.clip();
-    c.translate(x+5,y+lift*lift*249);
-    c.drawImage(keeper,1084,2,391,1008,-39,-231,78,233);
-    glow(c,0,-120,48,age?'#3be7efb7':'#fb462b61');
-    if(age){
-      c.globalAlpha=max(0,1-3*age);
-      beam(c,-37,-119,40,-119,1.8,'#fffece');
     }
     c.restore();
   }
@@ -1410,7 +1278,7 @@
   // the water; the silhouettes sit behind the railing, never on the path.
   function angler(amber){
     return plate('angler-'+amber,212,218,g=>{
-      const coat=amber?'#96562c':'#205467',trim=amber?'#ffbd69':'#6bc5c9';
+      const coat=amber?'#4d3436':'#1d3548',trim=amber?'#e59a5c':'#6bc5c9';
       function paint(path,color,edge=iron,w=1.6){
         const p=new Path2D(path);if(color){g.fillStyle=color;g.fill(p)}
         g.strokeStyle=edge;g.lineWidth=w;g.stroke(p)
@@ -1433,6 +1301,12 @@
       pivot(g,82,143,5);
       for(const x of [75,83]){disk(g,x,x===75?137:126,4,iron);disk(g,x,x===75?136:125,2,'#ad7247')}
       for(let i=0;i<15;i++)disk(g,29+9*cos(i*19),127+sin(4.1*i)*21,.51,'#aad5d586');
+      // Oilskin in the rain: folds in shadow, the span lamps along the near edge.
+      g.save();g.globalCompositeOperation='source-atop';
+      let q=g.createLinearGradient(12,90,78,150);q.addColorStop(0,'#050a1ccc');q.addColorStop(.5,'#0a10283c');q.addColorStop(1,'#ffc98a30');g.fillStyle=q;g.fillRect(0,80,90,130);
+      q=g.createLinearGradient(0,140,0,208);q.addColorStop(0,'#060a1c00');q.addColorStop(1,'#060a1cc8');g.fillStyle=q;g.fillRect(0,140,90,70);
+      g.lineCap='round';for(let i=0;i<26;i++){g.globalAlpha=.16+.2*(i%3)/2;g.strokeStyle=i%4?'#04081a':trim;g.lineWidth=i%4?2.2:.9;const x=20+(i*17)%44,y=112+(i*23)%60;g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x-3,y+9,x-1-(i%5),y+18+(i%4)*4);g.stroke()}
+      g.restore();
     },1.5)
   }
 
@@ -1586,17 +1460,11 @@
     const rides=new Set((s.rides||[]).map(r=>r.kind));
     if(rides.has('tram'))parts.unshift(tramSheen,travellers,viaduct,pierCap);
     if(rides.has('bridge'))parts.push(serviceLeaf,abutment);
+    if(rides.has('awning'))parts.push(()=>awningCloth(index));
     if(s.level?.niche!=null)parts.push(()=>pressPlate(false),()=>pressPlate(true));
     for(const v of new Set((s.cargo||[]).map(a=>a.variant))){
       const factory=cargoArtist(v);
       for(let i=0;i<3;i++)parts.push(()=>factory(i));
-    }
-    if(s.rails?.length){
-      parts.push(shuttleBody);
-      for(const r of s.rails){
-        const span=Math.hypot(r.x2-r.x,r.y2-r.y);
-        parts.push(()=>railSkin(span));
-      }
     }
     let next=0;
     function wait(){
@@ -1622,5 +1490,5 @@
     else if(style==='tile')c.drawImage(eaves,12,304,2148,118,x,y,w,h);
     else c.drawImage(eaves,9,492,2157,197,x,y,w,h);
   }
-  window.RainPassage={ready,cornice,carriageWheel,crossing,draw,lantern,signal,arrow,lock,pulley,manifest,openingCargo};
+  window.RainPassage={ready,cornice,carriageWheel,crossing,draw,lantern,signal,arrow,pulley,manifest,openingCargo};
 })();

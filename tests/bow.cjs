@@ -1,4 +1,5 @@
 'use strict';
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 require('./play.cjs');
 const {create,update}=RainSim;

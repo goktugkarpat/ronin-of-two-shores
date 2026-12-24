@@ -6,7 +6,7 @@
   const {sin,cos,min,max,abs,PI}=Math;
   const clamp=(v,a=0,b=1)=>max(a,min(b,v));
   const TAU=2*PI;
-  // Local offsets from the last marked patrol's initial position.
+  // Local offsets from the point where the last street fight ends.
   // Keep the illustrated crossings themselves and their approach clear.
   const scenes={
     0:['rod',4330,373,'DASH','boost'],
@@ -22,9 +22,10 @@
     const config=scenes[s.index];
     s.finale=null;
     if(!config||!s.level.link)return;
-    const last=s.level.encounters.filter(e=>e.marked).at(-1);
+    const last=s.arenas?.at(-1);
     if(!last)return;
-    const [kind,offset,y,call,tone]=config,x=last.x+offset;
+    const [kind,offset,groundY,call,tone]=config,at=s.level.works?.finale;
+    const x=at?at.x:last.x1-430+offset,y=at?at.y:groundY;
     s.finale={kind,x,y,call,tone,armed:!!s.cleared,last:s.p.x,start:null,won:null,
       miss:false,dash:-10,guard:-10,cut:-10,drop:-10,bits:0,charge:0,trip:0,
       pulse:null,trigger:null,hit:0,angle:0,victims:[]};
@@ -32,7 +33,7 @@
   function event(s,type,d){
     const f=s.finale;
     if(!f)return;
-    if(type==='seal'&&!d.left){f.armed=true;return}
+    if(type==='arenaclear'&&!d.left){f.armed=true;return}
     if(!f.armed||f.won!==null||f.miss)return;
     if(type==='dash')f.dash=s.time;
     if(type==='parry'||type==='guard'&&!d?.kind)f.guard=s.time;
@@ -49,7 +50,7 @@
       if(!q.friendly&&q.life>0&&abs(q.x-x)<r&&abs(q.y-y)<300)s.shots.splice(i,1);
     }
     for(const e of s.enemies){
-      if(e.boss||e.marked||e.hp<=0||abs(e.x-x)>r||abs(e.y-y)>190||e.shiftTo!=null)continue;
+      if(e.boss||e.hp<=0||abs(e.x-x)>r||abs(e.y-y)>190||e.shiftTo!=null)continue;
       if(e.action==='stunned'&&e.duration-e.actionTime>stun)continue;
       Object.assign(e,{action:'stunned',progress:0,actionTime:0,duration:stun,
         hitAt:s.time,hitSource:'glass',hitPower:110,hitDir:e.x<x?-1:1,

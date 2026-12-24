@@ -58,6 +58,7 @@
       }
       r.victims.push(e);
       a.fx.push({t,x:e.x,y:e.y-e.stats.height*.53,dir:r.face,seed:(a.uses*13+r.victims.length)*.3});
+      window.RainFeel?.flower(e.x,e.y-e.stats.height*.53,r.face,s);
       RainSim.wound(s,e,e.boss?7:5,r.face,255,'parry')
    }
  }
@@ -72,11 +73,8 @@
    if(col){c.fillStyle=col;c.fill(a)}
    if(edge){c.lineWidth=w;c.strokeStyle=edge;c.stroke(a)}
  }
- function glow(c,x,y,r,col){
-   const g=c.createRadialGradient(x,y,0,x,y,r);
-   g.addColorStop(0,col+'a6');g.addColorStop(.46,col+'48');g.addColorStop(1,col+'00');
-   c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)
- }
+ // The shared atlas already holds this light; no gradient is built per frame.
+ const glow=(c,x,y,r)=>window.RainFeel?.glow(c,x,y,r,'red',.6);
  function tulip(c,colors,n){
    for(let j of [0,2,1]){
      c.save();c.translate(0,11);
@@ -148,20 +146,15 @@
  }
  function hud(c,s,fps){
    const a=s.bloom;if(!a||!a.chain.length||s.p.hp<=0||s.journey?.active||s.machine?.active)return;
-   const last=a.chain.at(-1),n=a.chain.length,t=s.time;
-   const x=38,y=126+(s.journey?.gift?33:0)+(fps?29:0);
-   c.save();c.translate(x,y);
+   const n=a.chain.length,t=s.time;
+   // Three petals under the life thread. They open with each new move.
+   const x=40,y=94+(s.journey?.gift?38:0);
+   c.save();c.translate(x,y);c.scale(1.12,1.12);
    const r=clamp((a.until-t)/life);
    c.globalAlpha=a.full?1:clamp(.75*r*9);
    if(s.p.y<y+170&&s.p.x-s.p.surface?.x<176)c.globalAlpha*=.48;
-   const text=a.full?'Bloom   ·   '+RainInput.label('dash'):labels[last]+'   '+n+'/3';
-   c.font='bold 14px system-ui';
-   const span=c.measureText(text).width+55;
-   shape(c,'M-6 -16H'+span+'l-6 32H-6Z','#040f21eb',a.full?'#dc783d':'#604d42',1);
-   if(a.full)glow(c,15,2,28,'#cf1448');
-   c.save();c.translate(15,1);tulip(c,a.full?[ruby,'#ffc988',ruby]:a.chain.map(k=>tones[k]),(1<<n)-1);c.restore();
-   c.textAlign='left';c.textBaseline='middle';c.fillStyle=a.full?cream:tones[last];c.fillText(text,39,0);
-   if(!a.full){c.fillStyle=tones[last];c.fillRect(39,11,(span-48)*r,1.5)}
+   if(a.full)glow(c,0,1,30,'#cf1448');
+   tulip(c,a.full?[ruby,'#ffc988',ruby]:a.chain.map(k=>tones[k]),(1<<n)-1);
    c.restore()
  }
  window.RainBloom={create,event,step,draw,hud};

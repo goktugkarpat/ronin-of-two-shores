@@ -39,7 +39,7 @@ window.Nocturne=(()=>{
   function pools(c,s,left,right){
     c.save();
     for(const p of s.surfaces){
-      if(p.thin||p.goneUntil||p.x>right||p.x+p.w<left)continue;
+      if(p.thin||p.goneUntil||p.x>right||p.x+p.w<left||!p.ride&&window.RainGround?.skin(s.level,p))continue;
       c.save();c.beginPath();c.rect(p.x,p.y-15,p.w,67);c.clip();
       c.globalCompositeOperation='lighter';
       c.strokeStyle='#bdfaff59';c.beginPath();
@@ -73,17 +73,19 @@ window.Nocturne=(()=>{
     let b=null,h=310;
     for(const p of street.surfaces){
       if(p.goneUntil||a.x<p.x||a.x>p.x+p.w)continue;
-      const d=p.y-a.y;
+      const d=(p.slope||p.dome?window.RainGround?.topY(p,a.x)??p.y:p.y)-a.y;
       if(d>=-4&&d<h){h=d;b=p}
     }
     return b
   }
   function shade(c,a,b,pose,scale){
-    const lift=max(0,b.y-a.y),fade=1-lift/310;
+    const deck=b.slope||b.dome?window.RainGround?.topY(b,a.x)??b.y:b.y;
+    const lift=max(0,deck-a.y),fade=1-lift/310;
     if(fade<=0)return;
-    const depth=b.kind==='train'?8:b.thin?9:RainCity.three?22:15;
+    const depth=b.kind==='train'?8:b.thin||window.RainGround?.skin(street.level,b)?9:RainCity.three?22:15;
     const left=b.x-a.x;
-    c.save();c.translate(0,b.y-a.y);
+    c.save();c.translate(0,deck-a.y);
+    if(b.slope||b.dome)c.transform(1,window.RainParkour?.grade?.(b,a.x)||0,0,1,0,0);
     c.beginPath();c.rect(left,-depth,b.w,depth+1);c.clip();
     function cast(dx,H,strength){
       if(strength<.015)return;
@@ -231,7 +233,7 @@ window.Nocturne=(()=>{
     const t=still?0:now;
     c.save();
     for(const p of s.level.platforms){
-      if(p.thin||p.x>right+80||p.x+p.w<left-80)continue;
+      if(p.thin||p.x>right+80||p.x+p.w<left-80||window.RainGround?.skin(s.level,p))continue;
       const rail=p.kind==='train'||p.kind==='steel',y=p.y+(p.kind==='train'?9:24);
       const sheet=fascia(rail);
       for(let x=p.x+14;x<p.x+p.w-14&&x<right;x+=288){

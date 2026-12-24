@@ -10,7 +10,7 @@
     s.tech.fx.push({type,x,y,dx,dy,span,t:s.time});
   }
   function chain(s,e,q){
-    // Only an arrow that landed can conduct. Never shoot through a sealed gate.
+    // Only an arrow that landed can conduct. Never through an arena's curtain.
     if(e.hitAt!==s.time||e.hitSource!=='bow')return;
     const used=[e];
     let x=e.x,y=center(e);
@@ -18,7 +18,7 @@
     for(let i=0;i<2;i++){
       let target=null,dist=570;
       for(const other of s.enemies){
-        if(!live(other)||used.includes(other)||s.gate&&other.x>s.gate.x)continue;
+        if(!live(other)||used.includes(other)||window.RainArena.apart(s,other.x))continue;
         const d=hypot(x-other.x,y-center(other));
         if(d<dist){dist=d;target=other}
       }
@@ -38,7 +38,7 @@
     for(const e of s.enemies){
       const d=(e.x-p.x)*dir;
       if(!live(e)||e.role==='drone'||d<158||d>=range||abs(e.y-p.y)>210||
-         s.gate&&e.x>s.gate.x||e.surface?.thin)continue;
+         window.RainArena.apart(s,e.x)||e.surface?.thin)continue;
       victim=e;range=d;
     }
     if(!victim)return false;
@@ -61,14 +61,27 @@
       s.enemies.some(e=>live(e)&&e.action==='attack'&&!e.hit&&e.move!=='shot'&&e.move!=='volley'&&
         e.progress<.30&&abs(e.y-p.y)<128&&(p.x-e.x)*e.face>=-10&&abs(e.x-p.x)<e.range+24);
   }
+  // Slipping a committed blow at the last moment pays at once, in full
+  // speed: breath, cover and the next dash. Time itself never bends.
+  function evade(s){
+    const p=s.p;
+    if(p.action!=='dash')return;
+    p.energy=min(p.maxEnergy,p.energy+16);
+    p.invulnerable=max(p.invulnerable,.3);p.dashCd=min(p.dashCd,.2);
+    pulse(s,'echo',p.x,p.y-72,p.face,0,.25);
+    s.emit('evade',{x:p.x,y:p.y,face:p.face});
+  }
   sim.update=function(s,input,dt){
-    if(s.index<7||s.done||dt<=0||s.p.hp<=0)return step(s,input,dt);
-    const p=s.p,t=s.tech||(s.tech={fx:[],slow:0,wall:0,storm:0});
-    while(t.fx.length&&s.time-t.fx[0].t>t.fx[0].span)t.fx.shift();
-    if(t.slow>0){
-      t.slow=max(0,t.slow-dt);
-      dt*=1-.58*min(1,t.slow/.12);
+    if(s.done||dt<=0||s.p.hp<=0)return step(s,input,dt);
+    const p=s.p,t=s.tech||(s.tech={fx:[],wall:0,storm:0});
+    const dodge=input.dash&&!p.dashCd&&p.action!=='dash'&&danger(s);
+    if(s.index<7){
+      while(t.fx.length&&s.time-t.fx[0].t>t.fx[0].span)t.fx.shift();
+      step(s,input,dt);
+      if(dodge)evade(s);
+      return;
     }
+    while(t.fx.length&&s.time-t.fx[0].t>t.fx[0].span)t.fx.shift();
     if(p.ground)t.wall=0;
     if(p.wall&&input.up&&input.move*p.wall>0&&!input.jump&&!p.duration&&t.wall<.36){
       p.vy=-530;t.wall+=dt;
@@ -82,7 +95,6 @@
     }
     if(t.pull&&p.hook){p.hook.x=t.pull.x;p.hook.y=center(t.pull)}
     const counter=p.counterAt,air=!p.ground,oldSwing=p.swingId;
-    const dodge=input.dash&&!p.dashCd&&p.action!=='dash'&&danger(s);
     const storm=input.down&&input.attack&&!p.lastAttack&&p.ground&&p.energy>=p.maxEnergy&&
       !p.duration&&!p.surface?.waiting&&!input.jump&&!input.parry&&!input.dash&&!input.bow;
     if(storm)p.comboWindow=0;
@@ -92,6 +104,7 @@
     }
     if(input.bow&&input.down&&p.energy>=35&&!p.duration)t.charge=s.time+.23;
     p.thunder=t.charge>s.time&&p.energy>=35?chain:null;
+    p.stormy=storm||t.storm>0;
     const fired=p.fired;
     step(s,input,dt);
     if(p.thunder&&p.action==='bow'&&p.fired&&!fired){
@@ -108,10 +121,7 @@
       }
       t.pull=null;
     }
-    if(dodge&&p.action==='dash'){
-      t.slow=.40;
-      pulse(s,'echo',p.x,p.y-72,p.face,0,.25);
-    }
+    if(dodge)evade(s);
     if(air&&counter!==p.counterAt&&p.deflected){
       // Keep the ballistic arc intact so a ranged parry cannot spoil a landing.
       p.inputStrike=.32;

@@ -1,8 +1,9 @@
 'use strict';
 global.window=global;
+require('./sabit.cjs');
 const assert=require('node:assert/strict');
 for(const f of ['levels','sim','techniques','contraptions','journey','signal'])require('../rain/'+f+'.js');
-let wins=0,block=0,seal=0;
+let wins=0,block=0,seal=0,heals=0;
 for(const hz of [60,90,120,165,240])for(let i=0;i<14;i++){
  const paid=[];
  const run={ids:[]};
@@ -13,7 +14,10 @@ for(const hz of [60,90,120,165,240])for(let i=0;i<14;i++){
  const a=RainSignal.create(s,run),p=s.p;
  const floor=s.level.platforms.find(f=>f.x===a.x-95);
  s.enemies=s.enemies.filter(e=>e.x>a.x+a.w+165);
- RainSim.updateLocks(s);RainJourney.restore(s,run);
+ RainJourney.restore(s,run);
+ // Two ambushes still ahead: the first of three waves, the next of one.
+ if(!s.level.bossKind)s.arenas=[3,1].map((n,k)=>({...s.arenas[0],n:k,x0:9e4+k*9e3,x1:9e4+k*9e3+900,state:'wait',plan:Array.from({length:n},()=>['guard'])}));
+ if(i%2&&!s.level.bossKind){s.arenas.shift();s.p.hp=2}
  const pos=(dx)=>Object.assign(p,{x:a.x+dx,y:a.y,vx:0,vy:0,surface:floor,ground:true});
  const tick=(keys={})=>{RainSignal.prepare(s,keys);RainSim.update(s,keys,1/hz);RainSignal.update(s,1/hz)};
  const play=(sec,keys={})=>{for(let k=0;k<hz*sec;k++)tick({...keys})};
@@ -41,8 +45,9 @@ for(const hz of [60,90,120,165,240])for(let i=0;i<14;i++){
  if(!a.done){console.log('FAIL',i,a.kind,hz,a.hits,p.action,p.y,a.phase);continue}
  if(s.level.bossKind){
    assert(a.claimed);s.boss={};p.hp=0;s.emit('hurt',{lethal:true});assert.equal(p.hp,1);p.hp=0;s.emit('hurt',{lethal:true});assert.equal(p.hp,0);block++
- }else{assert.equal(s.targetsLeft,0);assert(s.cleared);seal++}
+ }else if(i%2){assert.equal(s.arenas[0].plan.length,1);assert(!paid[0].thinned);assert.equal(p.hp,3);heals++}
+ else{assert.equal(s.arenas[0].plan.length,2);assert(paid[0].thinned);seal++}
  assert.equal(paid.length,1);wins++;
 }
-console.log({wins,block,seal});assert.equal(wins,70);
+console.log({wins,block,seal,heals});assert.equal(wins,70);
 

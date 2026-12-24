@@ -19,7 +19,8 @@
     ['Aslı','Foundry hand','A copper face drops from the mould. The one behind it is blank.'],
     ['Ekin','Signal child','The youngest voice on the line asks if the sun is always this bright.']
   ];
-  const kinds=['rescue','machine','flair'];
+  // Older saves also hold 'machine' stamps. They stay in the file, unshown.
+  const kinds=['rescue','machine','flair'],pages=['rescue','flair'];
   const key=(i,kind)=>'rain-'+i+'-'+kind;
   const has=(ids,i,kind)=>ids.includes(key(i,kind));
   function collect(profile){
@@ -34,17 +35,16 @@
   const count=(ids,start,kind)=>people.slice(start,start+7).filter((_,i)=>has(ids,i+start,kind)).length;
   const glyphs=[
    'M3 12L10 23H30L37 12L20 17Z M11 14L20 4L28 14M20 4V16 M6 27Q10 25 15 27T25 27T35 27',
-   'M6 16L20 3L34 16L20 29Z M13 16H27M22 11L27 16L22 21',
    'M20 3L24 12L35 13L27 19L29 29L20 24L11 29L13 19L5 13L16 12Z'
   ];
   function emblem(n){
     return '<svg viewBox="0 0 40 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="'+glyphs[n]+'"/></svg>'
   }
   function marks(ids,i){
-    return kinds.map((kind,n)=>'<span class="'+(has(ids,i,kind)?'punched':'')+'">'+emblem(n)+'</span>').join('')
+    return pages.map((kind,n)=>'<span class="'+(has(ids,i,kind)?'punched':'')+'">'+emblem(n)+'</span>').join('')
   }
   function summary(ids,start){
-    return '<div class="punchline">'+kinds.map((kind,n)=>'<b>'+emblem(n)+['Names','Rides','Tricks'][n]+' <strong>'+count(ids,start,kind)+'/7</strong></b>').join('')+'</div>'
+    return '<div class="punchline">'+pages.map((kind,n)=>'<b>'+emblem(n)+['Names','Tricks'][n]+' <strong>'+count(ids,start,kind)+'/7</strong></b>').join('')+'</div>'
   }
   function row(profile,i){
     const l=RainLevels[i],found=has(profile.book,i,'rescue');
@@ -53,10 +53,10 @@
   function name(i){return people[i][0]}
   function epilogue(ids,start){
     const names=people.slice(start,start+7).filter((_,i)=>has(ids,start+i,'rescue'));
-    const held=names.length, rides=count(ids,start,'machine');
+    const held=names.length, tricks=count(ids,start,'flair');
     const title=held===7?'Full passage':held?held+' '+(held===1?'name':'names')+' returned':'The night ferry';
     const row=held?names.map(p=>p[0]).join('   ·   '):'Find the paper boats to restore lost names.';
-    return '<div class="answer"><b>'+emblem(0)+title+'</b><span>'+row+'</span><i>'+rides+' / 7 rides</i></div>'
+    return '<div class="answer"><b>'+emblem(0)+title+'</b><span>'+row+'</span><i>'+tricks+' / 7 tricks</i></div>'
   }
   window.RainBook={people,collect,summary,marks,row,epilogue,has,count,name};
 })();

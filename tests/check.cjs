@@ -1,4 +1,5 @@
 // Run after every change to hit timing, movement or route geometry.
+require('./sabit.cjs');
 const assert = require('node:assert/strict');
 const run = require('./play.cjs');
 const {levels,create,update}=RainSim;
@@ -18,23 +19,25 @@ for(const style of ['normal','arena'])for(const build of builds)for(const hz of 
  assert.equal(r.rescue,0,stamp+' pit');
  assert.equal(data('checkpoint').length,0,stamp+' lamp triggered a save');
  assert.ok(!('checkpoint' in s));
- assert.ok(s.cleared && !s.gate && s.targetsLeft===0);
+ assert.ok(s.cleared && !s.arena && (l.bossKind||s.arenasLeft===0));
  const coinDrops=new Set(data('coin').map(c=>c.id));
  assert.equal(coinDrops.size,data('coin').length,stamp+' repeat drop');
  for(const h of data('hit')) {
-  hits.add(h.source);
+  // A captain's own scenery can be turned on him; nowhere else.
+  if(h.source==='cargo')assert.ok(l.bossKind,stamp+' loose cargo');else hits.add(h.source);
   assert.ok(h.combo>=1&&h.combo<=3);
  }
  if(l.bossKind){
   assert.equal(data('boss').length,1);
   assert.equal(r.victory,1);
-  assert.deepEqual(data('phase').map(d=>d.phase),[2,3]);
+  assert.deepEqual(data('phase').map(d=>d.phase),i===13?[2,3,4]:[2,3]);
   tally.phases+=2;
  } else {
-  assert.deepEqual(data('seal').map(d=>d.left),style==='normal'?[1,0]:[0]);
-  const marks=l.encounters.filter(e=>e.marked).slice(style==='normal'?0:1);
-  assert.deepEqual(data('seal').map(d=>d.id),marks.map(e=>e.id),stamp+' seal order');
-  for(const d of data('seal'))assert.ok(d.gateX<l.streetLamps[1-d.left].x);
+  // Every street fight closes once, in order, and opens again with its last man.
+  const ahead=l.arenas.length-(style==='normal'?0:1);
+  assert.equal(data('arenastart').length,ahead,stamp+' fights begun');
+  assert.deepEqual(data('arenaclear').map(d=>d.left),[1,0].slice(-ahead),stamp+' fights won');
+  assert.deepEqual(data('arenaclear').map(d=>d.n),data('arenastart').map(d=>d.n),stamp+' fight order');
  }
  if(style==='normal')tally.routes++;
  else tally.arena++;
@@ -60,8 +63,8 @@ for(const [i,l] of levels.entries()){
   assert.equal(retry.p.safe.x,l.spawn.x);
   assert.equal(retry.p.hp,retry.p.maxHp);
   assert.deepEqual(retry.enemies.map(e=>e.id),l.encounters.map(e=>e.id));
-  assert.equal(retry.targetsLeft,l.bossKind?0:2);
-  assert.equal(retry.gate?.target.id,l.encounters.find(e=>e.marked)?.id);
+  assert.equal(retry.arenasLeft,l.bossKind?0:2);
+  assert.ok(!retry.arena&&retry.arenas.every(a=>a.state==='wait'));
   assert.ok(!retry.cleared&&!retry.level.pickups.some(item=>item.taken));
   tally.streetRestarts++;
  }
@@ -71,7 +74,7 @@ function spawn(i,x,base){
  const events=[];
  const s=create(i,{},(e,d)=>events.push([e,d]));
  if(base) {
-  s.enemies=[];s.gate=null;
+  s.enemies=[];RainArena.skip(s);
   Object.assign(s.p,{x,y:base.y,surface:base,safe:{x,y:base.y,surface:base}});
  }
  return {events,s,p:s.p};
@@ -80,9 +83,21 @@ for(const [i,l] of levels.entries()){
  for(const h of l.hooks)for(const d of [-1,1])for(const offset of [5,100,191])for(const hz of [60,120,200]){
   const [src,dst]=d>0?[h.left,h.right]:[h.right,h.left];
   const x=d>0?src.x+src.w-offset:src.x+offset;
-  const {events,s,p}=spawn(i,x,src);
-  for(let j=0;j<hz*1.5;j++)update(s,j===0?{move:d,grapple:true}:{},1/hz);
-  assert.ok(!p.hook&&p.ground&&p.surface===dst,JSON.stringify({i,h,d,x,hz,actual:p.x,events}));
+  // One cast of the light cord and one leap clear every gap that has an
+  // anchor. The cord never carries for longer than half a second.
+  const {events,s,p}=spawn(i,x,src);p.face=d;
+  const past=()=>p.ground&&p.surface!==src&&(p.x-(d>0?src.x+src.w:src.x))*d>0;
+  let cast=false,held=0;
+  for(let j=0;j<hz*3&&!past();j++){
+    const throwNow=!cast&&!!s.nearHook&&(s.nearHook.x-p.x)*d>0,edge=d>0?src.x+src.w-p.x:p.x-src.x;
+    cast=cast||throwNow;
+    update(s,{move:d,grapple:throwNow,jump:!p.hook&&(p.ground?edge<30&&!cast:p.vy>260&&p.airJump)},1/hz);
+    if(p.hook)held+=1/hz;
+  }
+  const at=JSON.stringify({i,hook:h.x,d,offset,hz,x:p.x,y:p.y});
+  assert.ok(cast,'no anchor offered '+at);
+  assert.ok(past()&&!p.hook,'gap not cleared '+at);
+  assert.ok(held<.47,'cord held '+held+' '+at);
   assert.equal(events.filter(([tag])=>tag==='hook').length,1);
   assert.ok(!events.some(([tag])=>tag==='rescue'));
   tally.hookTransfers++;
@@ -252,10 +267,19 @@ for(const hz of rates) {
  assert.ok(p.x>245&&p.x<460);
  assert.equal(events.filter(([tag])=>tag==='dash').length,1);tally.dash++;
  ({s,p,events}=spawn(0));
- Object.assign(p,{x:s.gate.x-64,y:s.gate.y,surface:s.gate.target.surface});
+ // A live fight's curtain turns a dash back without a scratch. Once the last
+ // man is down the same dash goes straight through.
+ const ring=s.arenas[0],sentry=s.enemies.find(e=>e.x>ring.x0+30&&e.x<ring.x1-30&&Math.abs(e.y-ring.y)<150);
+ s.enemies=[sentry];
+ const kerb=sentry.surface;
+ Object.assign(p,{x:ring.x1-64,y:ring.y,surface:kerb,invulnerable:9});
+ for(let k=0;k<hz*.38;k++){update(s,{move:1,dash:k===0},1/hz);assert.ok(p.x<=ring.x1-24+1e-6,'curtain leaked')}
+ assert.equal(s.arena,ring);assert.equal(p.hp,5);
+ assert.ok(events.some(([tag])=>tag==='arenaedge'));
+ sentry.hp=0;Object.assign(p,{x:ring.x1-64,y:ring.y,vx:0,dashCd:0});update(s,{},1/hz);update(s,{},1/hz);
+ assert.ok(!s.arena&&ring.state==='done','the fight outlived its last man');
  for(let k=0;k<hz*.38;k++)update(s,{move:1,dash:k===0},1/hz);
- assert.equal(p.x,s.gate.x-23);
- assert.equal(events.filter(([tag])=>tag==='blocked').length,1);tally.lock++;
+ assert.ok(p.x>ring.x1+20,'something still holds the runner');tally.lock++;
  ({s,p,events}=spawn(1));
  const hunter=s.enemies[0];
  Object.assign(p,{x:hunter.x-114,y:hunter.y,surface:hunter.surface});
@@ -266,14 +290,17 @@ for(const hz of rates) {
  assert.equal(p.contactSwing,1);tally.metal++;
  ({s,p,events}=spawn(0));
  let attacking=false;
- const cuts=[];
+ const cuts=[],foe=s.enemies[0];
  for(let k=0;k<hz*3.5;k++){
    if(p.x>=1410)attacking=true;
    update(s,{grapple:k===0,move:!attacking||cuts.length===1?1:0,attack:attacking},1/hz);
    if(p.contactSwing>cuts.length)cuts.push(p.contactDistance);
  }
  assert.equal(cuts.length,3);
- assert.ok(cuts.every(d=>d>=78&&d<165));
+ // The opening cut may land at full reach (143 plus the guard's own radius)
+ // and never beyond it. Its lunge then brings the next two beats in close.
+ assert.ok(cuts[0]>=78&&Math.round(cuts[0])<=143+foe.stats.r) /* the sim compares whole pixels */;
+ assert.ok(cuts.slice(1).every(d=>d>=78&&d<110));
  tally.spacing++;
  // A tap, a held combo and a counter all return to the belt. Interruptions
  // must not leave a phantom strike or a second scabbard sound.
@@ -352,7 +379,7 @@ for(const hz of rates){
   for(const side of [-1,1]){
     const {s,p}=spawn(1);
     const e=s.enemies.find(a=>a.kind==='viper');
-    s.enemies=[e];s.gate=null;
+    s.enemies=[e];RainArena.skip(s);
     Object.assign(p,{x:e.x+side*15,y:e.y,surface:e.surface,invulnerable:2});
     Object.assign(e,{action:'attack',move:'lunge',duration:.31,actionTime:.3099,face:-side,hit:true,launched:true});
     const start=e.x;
@@ -385,7 +412,7 @@ for(const hz of rates){
     const g=s.enemies[0];
     s.enemies=[g];p.surface=g.surface;p.y=g.y;p.x=g.x-dir*distance;p.face=dir;
     if(dir<0&&distance>200){p.x-=100;g.x-=100;}
-    s.gate=null;
+    RainArena.skip(s);
     for(let n=0;n<.48*hz;n++)update(s,n===0?{bow:true,aim:auto?undefined:dir<0?Math.PI:0}:{},1/hz);
     assert.equal(events.filter(([name])=>name==='bow').length,1);
     assert.equal(events.filter(([name])=>name==='hit').length,1,JSON.stringify({hz,dir,distance,auto}));
@@ -397,7 +424,7 @@ for(const hz of rates){
   }
   for(let i=0;i<4;i++){
     const {s,p,events}=spawn(4);
-    s.enemies=[];s.gate=null;
+    s.enemies=[];RainArena.skip(s);
     const b=s.rides.filter(a=>a.kind==='glass')[i],x=b.x+b.w*.5;
     Object.assign(p,{x,y:b.y-7,vy:190,ground:false,surface:null});
     for(let n=0;n<.59*hz;n++)update(s,{},1/hz);
@@ -424,9 +451,26 @@ for(const hz of rates){
   const upper=run(5,hz,'high');
   assert.equal(upper.outcome.exit,1);
   assert.equal(upper.outcome.rescue,0);
-  // The second basin can also be reached on slings. This route specifically
-  // requests the four consecutive gantries west of the first street lamp.
-  const westSlings=upper.events.filter(([tag,d])=>tag==='land'&&d.surface==='sling'&&d.x<upper.s.level.streetLamps[0].x);
-  assert.equal(westSlings.length,4);
+  // The upper route rides the slings, although the cord may carry him over one.
+  // So each of the four gantries west of the first lamp is proven on its own:
+  // from one to the next with a run and a double leap, never touching water.
+  const lampX=upper.s.level.streetLamps[0].x;
+  assert.ok(upper.events.some(([tag,d])=>tag==='land'&&d.surface==='sling'&&d.x<lampX));
+  const gantries=create(5).rides.filter(b=>b.kind==='sling'&&b.x<lampX).length;
+  assert.equal(gantries,4);
+  for(let k=0;k<gantries-1;k++){
+    const {events,s,p}=spawn(5);s.enemies=[];RainArena.skip(s);
+    const [from,to]=s.rides.filter(b=>b.kind==='sling'&&b.x<lampX).sort((a,b)=>a.x-b.x).slice(k,k+2);
+    Object.assign(p,{x:from.x+40,y:from.y,surface:from,ground:true,face:1,safe:{x:from.x+40,y:from.y,surface:from}});
+    let left=false;
+    for(let n=0;n<hz*4&&p.surface!==to;n++){
+      const end=from.x+from.w-p.x,aim=to.x+to.w/2-p.x;
+      const jump=p.ground?end<45:p.airJump&&p.vy>40;
+      if(!p.ground)left=true;
+      update(s,{move:left?Math.max(-1,Math.min(1,aim/60)):1,jump},1/hz);
+    }
+    assert.ok(p.surface===to&&!events.some(([tag])=>tag==='rescue'),'gantry '+k+' at '+hz+' Hz, x '+Math.round(p.x));
+    tally.gantry=(tally.gantry||0)+1;
+  }
 }
 console.log(tally);
