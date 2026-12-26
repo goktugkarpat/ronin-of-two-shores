@@ -606,6 +606,9 @@ window.RainBoroughs=kit=>{
     if(cam< -200||cam>end-700)return;
     // A duel clears the stage.
     const old=quiet.get(s)||{q:1,at:s.time},duel=s.lockX!=null||s.boss&&s.boss.hp>0&&abs(s.boss.x-p.x)<1100;let q=old.q+((duel?0:1)-old.q)*(1-Math.exp(-max(0,s.time-old.at)*(duel?9:3)));quiet.set(s,{q,at:s.time});
+    // Nearby awnings clear the promenade gradually. A chamber exit must
+    // never paste a whole foreground sign into the sky in a single frame.
+    q*=ease((cam+200)/200)*ease((end-700-cam)/460);
     if(q<.03)return;
     const feet=(p.y+(p.frameLift||0))*z,px=640+(p.x-cam-640)*z;
     const [low,high]=sets[i];tone=i;
@@ -762,10 +765,13 @@ window.RainBoroughs=kit=>{
       monument(name,i,x,sea+base+depth(rise,par-.27),h,t,sheet);
     }
   }
-  function prime(i){
+  function prime(i,sight){
     if(i>6)return [];
     const dress=f=>()=>{tone=i;f()};
-    const look=looks[i],list=[()=>towers(i,0),()=>towers(i,1),()=>rainSheet(0),()=>rainSheet(1),()=>droneArt(0),()=>droneArt(1),()=>droneArt(2)];
+    const look=looks[i],list=[()=>towers(i,0),()=>towers(i,1)];
+    // The first near monument is visible before the player leaves the arcade.
+    if(sight&&has('near-'+sight[0]))list.push(()=>stone('near-'+sight[0],i,sight[2]));
+    list.push(()=>rainSheet(0),()=>rainSheet(1),()=>droneArt(0),()=>droneArt(1),()=>droneArt(2));
     boards[i].forEach((q,j)=>list.push(()=>board(q,look.neon[j%3],look.neon[(j+1)%3])));
     for(const k of new Set([...sets[i][0],...sets[i][1],'pole']))list.push(dress(dressing[k]));
     for(const q of places[i])if(has(q[0]))list.push(()=>stone(q[0],i,q[4]));

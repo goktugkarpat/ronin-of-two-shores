@@ -265,13 +265,22 @@
  const dashOf=(e,t)=>(t.v||681)*e.stats.duration*(t.d||1)*1.37*2/(PI*1.10);
 
  /* ---------- choosing and starting a technique ---------- */
+ // A shield bearer sweeps with a shorter weapon than a hammer carrier.
+ // Include the runner's leading boot, even when he is turning to retreat.
+ function reachOf(e,t){
+  if(t===TECH.sweep){
+   if(e.kind==='warden')return 142;
+   if(e.kind==='palace')return 150;
+  }
+  return t.reach??(t.move==='slash'?min(155,e.stats.reach):e.stats.reach);
+ }
  function fits(s,e,name,d,dy){
   const t=TECH[name],a=e.stats,p=s.p;
   if(!t){
    // The waiting stance is not an attack. It invites one.
    return name==='coil'&&d<210&&d>70&&abs(dy)<60&&s.time>(e.coilAt??-9)+4;
   }
-  const far=t.far??(t.move==='slash'?min(155,a.reach)-5:a.reach-5);
+  const far=t===TECH.sweep?reachOf(e,t):t.far??(t.move==='slash'?min(155,a.reach)-5:a.reach-5);
   if(d>=far||d<(t.near||0))return false;
   if(ranged(t)||flying(e))return abs(dy)<(PEOPLE[e.kind].far||name==='hurl'?390:110);
   if(abs(dy)>=133)return false;
@@ -296,7 +305,6 @@
   }
   return '';
  }
- const reachOf=(e,t)=>t.reach??(t.move==='slash'?min(155,e.stats.reach):e.stats.reach);
  function begin(s,e,name){
   const p=s.p,a=e.stats,dx=p.x-e.x;
   if(name==='coil'){
@@ -478,7 +486,7 @@
    return gap>=-12&&gap<=80&&dy>=band[0]&&dy<=band[1];
   }
   const top=t.top?(t.top<1?t.top*a.height:t.top):a.height*.88;
-  const reach=t.reach??(t.move==='chain'?a.reach:min(155,a.reach));
+  const reach=t.move==='slash'?reachOf(e,t):t.reach??(t.move==='chain'?a.reach:min(155,a.reach));
   return gap>=-(t.back??12)&&gap<=reach&&dy>-top&&dy<114;
  }
  function attackStep(s,e,dt){
@@ -964,10 +972,19 @@
   advance(e,dt);
   e.hidden=false;e.ray=null;e.peril='';
   const a=e.stats,side=flying(e)?85:-a.r;
+  // A launch owns the body through landing. Never resume a patrol jump
+  // interrupted by that launch when the landed body returns to us.
+  if(e.air&&e.juggle)e.air=null;
   if(e.air){
    // Struck down in midair: finish the fall, never hang.
    airStep(s,e,dt);
-  }else e.x=clamp(e.x+e.push*dt,e.surface.x-side,e.surface.x+e.surface.w+side);
+  }else{
+   const b=e.surface,carry=b.ride&&!b.goneUntil&&!flying(e)?b.vx||0:0;
+   const x=e.x+(e.push+carry)*dt;
+   e.x=b.goneUntil?x:clamp(x,b.x-side,b.x+b.w+side);
+   // The same real floor catches a flier and a guard on a broken skylight.
+   if(flying(e)||b.ride||b.goneUntil)window.RainFall?.descend?.(e,dt,s);
+  }
   e.push=approach(e.push,0,dt*1510);
   if(e.progress>=1)e.removed=true;
  }
@@ -1244,7 +1261,7 @@
   c.restore();
   // The strip of deck that will be swept.
   if(e.peril==='low'){
-   const tech=TECH[e.tech]||{},a=e.x+e.face*(tech.reach||150),b=e.x-e.face*(tech.back||0);
+   const tech=TECH[e.tech]||{},a=e.x+e.face*e.range,b=e.x-e.face*(tech.back||0);
    c.save();c.globalAlpha*=.35+.55*u;c.lineCap='round';
    trace(c,[b,e.y-5,a,e.y-5],RED,3);
    const m=b+(a-b)*u;trace(c,[m,e.y-5,a,e.y-5],WHITE,1.6);

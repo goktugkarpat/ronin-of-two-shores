@@ -446,10 +446,20 @@
         if(i>1){
           // Free to roll, but a heavy weave never folds flat on itself.
           const gx=x[i-1]-x[i-2],gy=y[i-1]-y[i-2],ax=x[i]-x[i-1],ay=y[i]-y[i-1];
-          const s=k.stiff*clamp((.62-(gx*ax+gy*ay)/(seg*seg))/.7);
+          const dot=(gx*ax+gy*ay)/(seg*seg);
+          const s=k.wide?k.stiff*clamp((.92-dot)/.54):k.stiff*clamp((.62-dot)/.7);
           x[i]+=(x[i-1]+gx-x[i])*s;y[i]+=(y[i-1]+gy-y[i])*s;
         }
         let dx=x[i]-x[i-1],dy=y[i]-y[i-1],d=max(.01,hypot(dx,dy));
+        if(k.wide&&i>1){
+          // A strip of heavy brocade has a minimum bend radius. Carry a
+          // broad fold down the seam when the shoulder suddenly reverses.
+          const ax=x[i-1]-x[i-2],ay=y[i-1]-y[i-2],l=max(.01,hypot(ax,ay));
+          if(ax*dx+ay*dy<.848*d*l){
+            const side=ax*dy>ay*dx?.530:-.530;
+            dx=.848*ax-side*ay;dy=.848*ay+side*ax;d=l;
+          }
+        }
         x[i]=x[i-1]+dx/d*seg;y[i]=y[i-1]+dy/d*seg;
         // The spine and the calves push the cloth back out behind him.
         const p=q.toBody(x[i],y[i]),wall=back(p.y);
@@ -1193,9 +1203,9 @@
   ]);
   const across=curve([
     [0,...bracePose],
-    [.081,-7.44,-76.97,-.109,-.812,-.059,.085],
-    [.142,-1.88,-76.96,-.12,-.866,-.081,.064],
-    [.215,14.14,-77.06,.078,-.017,-.048,-.067],
+    [.072,-3.24,-76.37,-.061,-.724,-.049,.085],
+    [.137,3.32,-76.24,-.025,-.577,-.063,.064],
+    [.211,14.14,-76.48,.153,.023,-.048,-.067],
     [.274,20.19,-75.79,.31,.674,.067,-.149],
     [.36,22.68,-73.45,.507,1.067,.132,-.156],
     [.451,20.54,-72.71,.498,1.117,.147,-.093],
@@ -1480,7 +1490,7 @@
     [.85,2,-73,.1,30,-90,-3.1,30,-27,.03,-.3],
     [1,...rest]
   ]);
-  Object.assign(sunder,{draw:.05,late:.1,stance:66,mass:curve([
+  Object.assign(sunder,{draw:.113,late:.1,stance:66,mass:curve([
     [0,-15,-57,.5,-.96,-.06,.12],
     [.09,-15,-54,.55,-1.04,-.05,.18],
     [.17,-3,-51,.58,-.72,-.02,.1],
@@ -1572,102 +1582,219 @@
   function depth(y,angle,room=0) {
     return sin(angle)>.01?max(.12,min(1,((room-y-5+8*cos(angle))/sin(angle)-9)/86)):1;
   }
-  // ---------- The stroke of light ----------
-  // Every cut owns one brush mark: a tapered crescent that opens with the
-  // blade, stays where it was struck and burns off from its tail. It is
-  // painted from the clock of its own swing, so a chained or cancelled cut
-  // leaves its mark behind instead of blinking out.
-  // x,y centre | rx,ry radii | tilt | a: tail and head angle | w: body
-  // on: the edge travels | off: the mark burns away (swing phase)
-  const marks={
-    cut1:{x:4,y:-88,rx:158,ry:92,tilt:-.3,a:[2.5,-1.05],w:34,on:[.19,.325],off:[.33,.7]},
-    cut1x:{x:8,y:-90,rx:150,ry:112,tilt:-.12,a:[2.2,-1.7],w:33,on:[.19,.335],off:[.34,.7]},
-    cut2:{x:2,y:-92,rx:160,ry:116,tilt:.34,a:[-2.55,.95],w:38,on:[.19,.325],off:[.33,.68]},
-    cut2x:{x:4,y:-86,rx:172,ry:60,tilt:.16,a:[-2.9,.85],w:36,on:[.19,.325],off:[.33,.7]},
-    cut3:{x:14,y:-96,rx:176,ry:158,tilt:.06,a:[-2.95,1.42],w:64,on:[.18,.33],off:[.36,.74],flare:1},
-    rise:{x:8,y:-106,rx:136,ry:172,tilt:-.08,a:[2.1,-2.15],w:56,on:[.2,.4],off:[.4,.8],flare:1},
-    air1:{x:4,y:-90,rx:156,ry:112,tilt:.38,a:[-2.7,1.05],w:38,on:[.18,.33],off:[.34,.76]},
-    air2:{x:4,y:-94,rx:158,ry:104,tilt:-.34,a:[2.6,-1.35],w:40,on:[.18,.33],off:[.34,.78]},
-    air3:{x:10,y:-96,rx:172,ry:164,tilt:0,a:[-3.9,1.5],w:66,on:[.18,.335],off:[.38,.8],flare:1},
-    plunge:{x:14,y:-92,rx:166,ry:158,tilt:.06,a:[-2.8,1.46],w:60,on:[.18,.33],off:[.42,.82],flare:1},
-    charged:{x:26,y:-80,rx:236,ry:66,tilt:-.1,a:[2.75,-2.5],w:66,on:[.17,.37],off:[.4,.86],ring:true,flare:1},
-    finisher:{x:14,y:-88,rx:164,ry:128,tilt:.62,a:[-2.5,.75],w:46,on:[.19,.33],off:[.36,.8]},
-    finisher2:{x:-46,y:-84,rx:196,ry:104,tilt:-.62,a:[2.7,-.62],w:58,on:[.45,.57],off:[.64,1],flare:1}
+  // The brush follows the actual point of the katana. Capture the moving
+  // guard, the projected length and camber, including a roll or a change of
+  // facing. An old mark stays on the street while its owner moves on.
+  const warm={halo:'#9c1737',body:'#f13926',mid:'#ffa348',light:'#ffdf95',core:'#fffbe0',rim:'#95efff'};
+  const cold={halo:'#2447a8',body:'#008aca',mid:'#57eaff',light:'#adf6ff',core:'#f2ffff',rim:'#ffd58d'};
+  // First and last moving phases, width at full load, and time to disperse.
+  const strokes={
+    cut1:[.179,.485,14,.093],cut2:[.147,.453,16,.105],cut3:[.159,.369,23,.132],
+    rise:[.202,.439,19,.126],air1:[.169,.457,14,.098],air2:[.171,.458,16,.11],
+    air3:[.163,.398,21,.139],plunge:[.162,.414,23,.132],charged:[.174,.411,26,.15],
+    finisher:[.153,.35,17,.111],finisher2:[.477,.637,21,.135],
+    through:[.166,.407,13,.109],reply:[.167,.38,13,.115]
   };
-  const warm={halo:'#8c1026',body:'#d5183a',mid:'#ff8a35',light:'#ffdf95',core:'#fffdf2',rim:'#7af0ff',fan:'#ff7a3c'};
-  const cold={halo:'#0c4a92',body:'#1276d6',mid:'#37cfff',light:'#c4f8ff',core:'#ffffff',rim:'#ffb857',fan:'#3cc4ff'};
-  const N=34,outX=new Float64Array(N+1),outY=new Float64Array(N+1),inX=new Float64Array(N+1),inY=new Float64Array(N+1);
-  function band(ctx,from,to,color,alpha,lo=0,hi=N){
-    if(alpha<=.004)return;
-    ctx.beginPath();
-    for(let i=lo;i<=hi;i++)ctx.lineTo(outX[i]+inX[i]*from,outY[i]+inY[i]*from);
-    for(let i=hi;i>=lo;i--)ctx.lineTo(outX[i]+inX[i]*to,outY[i]+inY[i]*to);
-    ctx.closePath();ctx.fillStyle=color;ctx.globalAlpha=alpha;ctx.fill();
+  function brushTip(p,blade,u,face,spin){
+    const out=blade.out??1,aspect=blade.yaw?blade.aspect:1;
+    const gx=blade.grip?.x??blade.x,gy=blade.grip?.y??blade.y;
+    const root=spin*TAU,c=cos(root),z=sin(root);
+    const axis=9+86*blade.projection*out,camber=-8*out*out;
+    return {u,x:(p.x||0)+(p.travelOrigin||0)+face*(gx*c-(gy+85)*z),
+      y:travelHeight(p)+gx*z+(gy+85)*c-85,angle:blade.angle+root,
+      reach:axis*aspect,camber,face};
   }
-  function bristle(ctx,at,lo,hi,color,width,alpha){
-    if(alpha<=.01)return;
-    ctx.beginPath();
-    for(let i=lo;i<=hi;i++)ctx.lineTo(outX[i]+inX[i]*at,outY[i]+inY[i]*at);
-    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.stroke();
+  function dab(q,tip){
+    const path=q.path,a=tip.angle;
+    const dx=tip.face*(cos(a)*tip.reach-sin(a)*tip.camber);
+    const dy=sin(a)*tip.reach+cos(a)*tip.camber;
+    const x=tip.x+dx,y=tip.y+dy,prev=path[path.length-1];
+    const distance=prev?hypot(x-prev.x,y-prev.y):0;
+    if(prev&&distance<.24)return;
+    path.push({x,y,d:(prev?.d||0)+distance,dx,dy});
   }
-  // Paint the prepared outline. `f` is how much of the mark is still alive.
-  function paint(ctx,ink,f,flash,base,seed,big){
-    const heat=smooth(f*1.35);
-    ctx.globalCompositeOperation='source-over';
-    band(ctx,-.16,1.22,'#0a0618',base*.34*f);
-    ctx.globalCompositeOperation='lighter';
-    band(ctx,-.5,1.75,ink.halo,base*(.3+.25*flash)*f);
-    ctx.globalCompositeOperation='source-over';
-    band(ctx,0,1,ink.body,base*.94*smooth(f*1.6));
-    band(ctx,.01,.34+.36*heat,ink.mid,base*heat);
-    band(ctx,.03,.12+.38*heat*heat,ink.light,base*heat);
-    band(ctx,.05,.07+(.17+.16*flash)*heat*heat,ink.core,base*smooth(f*1.8-.5));
-    // Loose hairs of the brush, inside and out.
-    const j=seed%3;
-    bristle(ctx,-.13,9+j,N-1,ink.rim,big?2.2:1.6,base*.9*f);
-    bristle(ctx,-.3,17,N-5+j,ink.rim,1,base*.6*f);
-    bristle(ctx,1.12,8,N-8-j,ink.mid,big?2:1.4,base*.75*f);
-    bristle(ctx,1.34,14-j,N-11,ink.light,1.1,base*.6*f);
-    if(big)bristle(ctx,1.62,11,N-15+j,ink.body,2.4,base*.7*f);
+  function sweep(q,A,B){
+    const [enter,finish]=q.profile;
+    if(B.u<enter||A.u>=finish||B.u<=A.u)return;
+    const d=B.angle-A.angle,arc=atan2(sin(d),cos(d));
+    const low=max(enter,A.u),high=min(finish,B.u);
+    // Resolve even a half-turn between two slow frames as a moving wrist
+    // and a rotating edge. A straight chord cuts across the face.
+    const n=max(1,Math.ceil(abs(arc)*8),Math.ceil((high-low)*72));
+    for(let i=q.path.length?1:0;i<=n;i++){
+      const u=mix(low,high,i/n),k=(u-A.u)/(B.u-A.u);
+      dab(q,{x:mix(A.x,B.x,k),y:mix(A.y,B.y,k),angle:A.angle+arc*k,
+        reach:mix(A.reach,B.reach,k),camber:mix(A.camber,B.camber,k),face:B.face});
+    }
   }
-  function crescent(ctx,m,u,ink,base,seed,scale,layer){
-    const open=clamp((u-m.on[0])/(m.on[1]-m.on[0]));
-    if(open<=0)return;
-    const burn=clamp((u-m.off[0])/(m.off[1]-m.off[0]));
-    if(burn>=1)return;
-    // Fast off the shoulder, easing only as the arm runs out.
-    const h=1-(1-open)**1.25,k=burn*burn*(.35+.65*burn)*.9;
-    const [a0,a1]=m.a,head=mix(a0,a1,h),tail=mix(a0,a1,min(h,k+.02));
-    const f=(1-smooth(burn))*smooth(open*3),flash=1-smooth((u-m.on[1])/.1);
-    const c=cos(m.tilt),s=sin(m.tilt),grow=scale*(1+.05*burn);
-    const w=m.w*scale*(.55+.45*smooth(open*1.4))*(1-.55*burn);
+  function stroke(s,p,t,u,type,tip,metal,second){
+    const list=s.slashes,id=p.swingId;
+    let q=list.find(z=>z.id===id&&z.second===second);
+    if(!q){
+      const profile=strokes[type]||strokes.cut1;
+      if(u>profile[1]+.052)return;
+      q={id,second,profile,type,path:[],seed:id*3.71+(second?4:0),last:t,
+        scale:type==='charged'?.72+.28*(p.charge||0):p.perfectReply?1.17:1,
+        cold:type==='reply'||second};
+      list.push(q);
+    }
+    if(metal&&type!=='charged')q.cold=true;
+    const [enter,finish]=q.profile;
+    if(!q.prev&&u>=enter){
+      // Direct entry into a preview or a slow first frame. Recover the
+      // earlier contact path from the same wrist track as the simulation.
+      const at=min(finish,u);
+      for(let v=enter;v<at-.001;v+=.015){
+        const pr={...p,progress:v},before=brushTip(pr,contact(pr),v,tip.face,0);
+        if(q.prev)sweep(q,q.prev,before);
+        q.prev=before;
+      }
+    }
+    if(q.prev&&q.prev.u<u&&q.prev.u<finish){
+      sweep(q,q.prev,tip);
+      if(u>=finish)q.last=t-(t-q.last)*(u-finish)/(u-q.prev.u);
+    }
+    if(u<finish)q.last=t;
+    q.prev=tip;
+  }
+  function trackSlash(s,p,t,a,u,metal,blade,spin){
+    const list=s.slashes||(s.slashes=[]),id=p.swingId;
+    if(a==='attack'&&id&&(!p.railSword||id===p.plantSwing)){
+      const type=p.passSwing===id?'through':p.strokeId===id?p.stroke.type:'cut'+p.combo;
+      const tip=brushTip(p,blade,u,s.visibleFace,spin);
+      stroke(s,p,t,u,type,tip,metal,false);
+      if(type==='finisher'&&u>.41)stroke(s,p,t,u,'finisher2',tip,false,true);
+    }
+    for(let i=list.length-1;i>=0;i--){
+      const q=list[i];
+      if(t-q.last>q.profile[3]||q.id!==id||a!=='attack'||p.railSword&&id!==p.plantSwing)list.splice(i,1);
+    }
+  }
+  // Lay the wash, pigment and scattered hairs down at equal distances along
+  // the sword path. The split in the brush stays where it was painted as
+  // the wet edge thins. The blue glints are reflections in the rain.
+  const N=40,paintX=new Float64Array(N+1),paintY=new Float64Array(N+1);
+  const widthX=new Float64Array(N+1),widthY=new Float64Array(N+1);
+  const grain=new Float64Array(N+1);
+  // Smooth across the arclength samples, keeping both ends pinned. The
+  // foremost bristle must meet the point of the blade even during a stop.
+  function soften(values){
+    let prev=values[0];
+    for(let i=1;i<N;i++){
+      const v=values[i];
+      values[i]=(prev+2*v+values[i+1])*.25;
+      prev=v;
+    }
+  }
+  function strokeBand(c,from,to,offset,rake,wide,color,alpha,ragged=0){
+    if(alpha<.006||from+1>=to)return;
+    c.beginPath();
+    for(const side of [-1,1]){
+      let x=0,y=0;
+      for(let j=from;j<=to;j++){
+        const i=side<0?j:from+to-j,k=(i-from)/(to-from);
+        const fall=4*k*(1-k),a=offset+rake*k+ragged*grain[i];
+        const d=a+side*wide*fall*(1+.24*grain[i]);
+        const px=paintX[i]+widthX[i]*d,py=paintY[i]+widthY[i]*d;
+        if(j===from)c.lineTo(px,py);
+        else if(j===to)c.quadraticCurveTo(x,y,px,py);
+        else c.quadraticCurveTo(x,y,(x+px)*.5,(y+py)*.5);
+        x=px;y=py;
+      }
+    }
+    c.closePath();c.fillStyle=color;c.globalAlpha=alpha;c.fill();
+  }
+  function brush(c,q,p,t,base,face){
+    const path=q.path,all=path.length;
+    if(all<2)return;
+    const distance=path[all-1].d;
+    if(distance<4)return;
+    const age=clamp((t-q.last)/q.profile[3]),fade=1-smooth(age);
+    const color=q.cold?cold:warm,seed=q.seed,heavy=q.profile[2]>=19;
+    // Keep the wet point attached through the instant of recoil. The
+    // pigment at the tail stays put. Let it go dark before it can fold
+    // back on itself as the guard returns to the shoulder.
+    const tip=q.prev,end=path[all-1],c0=cos(tip.angle),s0=sin(tip.angle);
+    const pullX=tip.x+tip.face*(c0*tip.reach-s0*tip.camber)-end.x;
+    const pullY=tip.y+s0*tip.reach+c0*tip.camber-end.y;
+    const lift=1-smooth((hypot(pullX,pullY)-6)/(heavy?31:25));
+    const opacity=base*fade*lift*smooth(distance/50);
+    const length=min(distance,heavy?414:302)*(1-.88*age**1.61);
+    if(opacity<.01||length<4)return;
+    const start=distance-length;
+    const world=(p.x||0)+(p.travelOrigin||0),y=travelHeight(p);
+    const weight=q.profile[2]*q.scale*(1-.54*age)*(.58+.42*smooth(length/130));
+    let j=1;
     for(let i=0;i<=N;i++){
-      const q=i/N,th=mix(tail,head,q),x=m.rx*grow*cos(th),y=m.ry*grow*sin(th);
-      outX[i]=m.x+x*c-y*s;outY[i]=m.y+x*s+y*c;
-      // Broad behind the edge, needle fine at the tip, frayed as it dies.
-      const body=2.36*q**.95*(1-q)**.52,fray=1+burn*(.22*sin(i*.62+seed*1.7)+.16*sin(i*1.31+seed));
-      const near=m.ring?.62+.5*max(0,sin(th)):1;
-      const len=hypot(x,y)||1,d=-w*body*max(.1,fray)*near/len;
-      inX[i]=(x*c-y*s)*d;inY[i]=(x*s+y*c)*d;
+      const k=i/N,d=start+k*length;
+      while(j<all-1&&path[j].d<d)j++;
+      const a=path[j-1],b=path[j],h=clamp((d-a.d)/(b.d-a.d));
+      const dx=mix(a.dx,b.dx,h),dy=mix(a.dy,b.dy,h);
+      const tx=b.x-a.x,ty=b.y-a.y;
+      const L=max(1,hypot(dx,dy)),Q=max(.1,hypot(tx,ty));
+      const motion=abs(dx*ty-dy*tx)/(L*Q);
+      const s=sin(.054*d+seed),r=sin(.097*d-seed*2.38);
+      const hairs=.086*s+.06*r+.041*sin(.151*d+seed);
+      grain[i]=hairs;
+      const shape=Math.sqrt(max(0,k*(1-k)))*(.91+1.99*k);
+      const w=shape*weight*(.81+.19*motion)*(1+.18*hairs+.062*sin(.036*d+seed));
+      // The blade supplies the paint direction for a slash. On a
+      // straight thrust the flat of the brush is across the travelling tip.
+      const flat=q.type==='through'||q.type==='reply';
+      const nx=flat?-ty/Q:-dx/L,ny=flat?tx/Q:-dy/L;
+      widthX[i]=face*nx*w;widthY[i]=ny*w;
+      const finish=smooth((k-.58)/.42);
+      paintX[i]=(mix(a.x,b.x,h)-world+pullX*finish)*face+widthX[i]*(flat?-.42:.05*hairs);
+      paintY[i]=mix(a.y,b.y,h)-y+pullY*finish+widthY[i]*(flat?-.42:.05*hairs);
     }
-    let lo=0,hi=N;
-    ctx.save();
-    if(m.ring){
-      // Lower half of the ring passes in front of him, the rest behind.
-      ctx.beginPath();
-      const y=m.y+6;
-      ctx.rect(-420,layer?y-300:y,840,300);ctx.clip();
-    }else if(layer){ctx.restore();return}
-    if(flash>0&&!m.ring){
-      // The swept air between the hilt and the edge.
-      ctx.globalCompositeOperation='lighter';
-      ctx.beginPath();ctx.moveTo(m.x+12,m.y);
-      for(let i=N>>1;i<=N;i++)ctx.lineTo(outX[i]+inX[i],outY[i]+inY[i]);
-      ctx.closePath();ctx.fillStyle=ink.fan;ctx.globalAlpha=base*.13*flash*f;ctx.fill();
+    soften(paintX);soften(paintY);soften(widthX);soften(widthY);soften(grain);
+    soften(widthX);soften(widthY);
+    const entry=age*.15,alpha=opacity*(1-age*.12);
+    c.save();
+    c.globalCompositeOperation='lighter';
+    strokeBand(c,1,N,.44,0,1.32,color.halo,.19*alpha);
+    strokeBand(c,5,N,.21,0,.70,color.mid,.18*alpha);
+    c.globalCompositeOperation='source-over';
+    strokeBand(c,0,N,.49,.02,.67,color.halo,.54*alpha,.15);
+    strokeBand(c,4,N,.48,-.11,.51,color.body,.85*alpha,.12);
+    strokeBand(c,0,N-1,.29,-.08,.34,color.mid,.94*alpha,.12);
+    strokeBand(c,1,N,.06,.09,.16,color.light,alpha,.045);
+    strokeBand(c,8,N,.16,-.07,.092,color.core,alpha,.024);
+    strokeBand(c,23,N,.57,-.37,.088,color.core,.85*alpha,.039);
+    // Broken, independently tapered splinters. Keep a little of the
+    // street visible between them, especially over a dark night sky.
+    strokeBand(c,0,20,.82,.06,.119,color.mid,.91*alpha,.11);
+    strokeBand(c,5,24,-.02,-.12,.079,color.light,.88*alpha,.063);
+    strokeBand(c,13,37,-.19+entry,.23,.057,color.rim,.83*alpha,.036);
+    strokeBand(c,6,24,.82,.44,.104,color.body,.86*alpha,.064);
+    strokeBand(c,14,34,1.19,-.29,.073,color.light,.86*alpha,.053);
+    if(heavy){
+      strokeBand(c,2,29,.76,.61,.119,color.mid,.82*alpha,.097);
+      strokeBand(c,20,N,1.37,-.98,.068,color.core,.63*alpha,.045);
+      strokeBand(c,4,23,-.21,.22,.056,color.rim,.81*alpha,.056);
+      if(q.type==='charged'){
+        // A held cut releases the same blue light as the charged saya.
+        strokeBand(c,5,33,2.63,-1.25,.43,cold.body,.46*alpha,.12);
+        strokeBand(c,8,37,2.73,-1.64,.19,cold.mid,.93*alpha,.09);
+        strokeBand(c,14,33,2.49,-1.33,.092,cold.core,.88*alpha,.034);
+        strokeBand(c,10,24,3.03,-.95,.073,cold.mid,.8*alpha,.067);
+      }
     }
-    paint(ctx,ink,f,flash,base,seed,m.w>50);
-    if(m.flare&&flash>.02)flare(ctx,outX[N],outY[N],(m.w*.62)*flash,ink,base*flash);
-    ctx.restore();
+    if(!calm()&&opacity>.09){
+      // The reflected glint lies on the steel itself. Keep it there
+      // during hit-stop, even if the player is on a moving deck.
+      const x=paintX[N],y=paintY[N],r=2.7*opacity;
+      c.globalCompositeOperation='lighter';
+      c.beginPath();c.arc(x,y,r,0,TAU);
+      c.globalAlpha=.59*alpha;c.fillStyle=color.light;c.fill();
+    }
+    c.restore();
+  }
+  function slashes(ctx,s,p,t){
+    const list=s.slashes;
+    if(!list?.length)return;
+    const alpha=ctx.globalAlpha*(calm()?.64:1);
+    for(const q of list)brush(ctx,q,p,t,alpha,s.visibleFace||p.face);
   }
   // The point of the blade catches the light for a frame or two.
   function flare(ctx,x,y,r,ink,alpha){
@@ -1679,93 +1806,6 @@
       ctx.moveTo(-1.7*a,0);ctx.lineTo(-b,-b);ctx.lineTo(0,-a);ctx.lineTo(b,-b);
       ctx.lineTo(1.7*a,0);ctx.lineTo(b,b);ctx.lineTo(0,a);ctx.lineTo(-b,b);
       ctx.closePath();ctx.fillStyle=col;ctx.globalAlpha=alpha*al;ctx.fill();
-    }
-    ctx.restore();
-  }
-  // Thrusts and passes leave a straight wound in the rain instead.
-  function lance(ctx,x0,x1,y,w,u,on,off,ink,base,seed){
-    const open=clamp((u-on[0])/(on[1]-on[0])),burn=clamp((u-off[0])/(off[1]-off[0]));
-    if(open<=0||burn>=1)return;
-    const head=mix(x0,x1,1-(1-open)**2.4),tail=mix(x0,x1,.82*burn**1.7),span=head-tail;
-    if(span<8)return;
-    const f=(1-smooth(burn))*smooth(open*3),flash=1-smooth((u-on[1])/.1);
-    for(let i=0;i<=N;i++){
-      const q=i/N;
-      outX[i]=tail+span*q;
-      const body=w*min(1,span/210)*(1-.55*burn)*2.05*q**.85*(1-q)**.5*max(.2,1+burn*(.4*sin(i*.66+seed)+.2*sin(i*1.4+seed)));
-      outY[i]=y-body*.5-3*sin(q*PI);
-      inX[i]=0;inY[i]=body;
-    }
-    ctx.save();
-    ctx.globalCompositeOperation='source-over';
-    band(ctx,-.25,1.25,'#0a0618',base*.3*f);
-    ctx.globalCompositeOperation='lighter';
-    band(ctx,-.5,1.5,ink.halo,base*.36*f);
-    ctx.globalCompositeOperation='source-over';
-    band(ctx,0,1,ink.body,base*.95*f);
-    band(ctx,.16,.84,ink.mid,base*f);
-    band(ctx,.29,.71,ink.light,base*f);
-    band(ctx,.41,.6,ink.core,base*smooth(f*1.8-.4));
-    bristle(ctx,-.5,6,N-6,ink.rim,1.6,base*.9*f);
-    bristle(ctx,1.6,11,N-3,ink.rim,1.4,base*.8*f);
-    bristle(ctx,2.3,4,N-14,ink.mid,1.1,base*.6*f);
-    if(flash>.02)flare(ctx,head-4,y,w*1.25*flash,ink,base*flash);
-    ctx.restore();
-  }
-  // One record per swing. It rides with him until contact, then stays in
-  // the street where the edge passed.
-  function trackSlash(s,p,t,a,u,metal){
-    const list=s.slashes||(s.slashes=[]),id=p.swingId;
-    let live=null;
-    if(a==='attack'&&id){
-      live=list.find(q=>q.id===id&&!q.second);
-      if(!live){
-        const pass=p.passSwing===id,type=pass?'through':p.strokeId===id?p.stroke.type:'cut'+p.combo;
-        live={id,type,cross:!!p.crossCut,face:p.face,t0:t-(p.actionTime||0),hit:p.cutAt||.08,dur:p.duration||.4,
-          scale:type==='charged'?.72+.28*(p.charge||0):p.perfectReply?1.2:1,cold:type==='reply',x0:p.throughX,seed:id*5+1};
-        list.push(live);
-        if(list.length>5)list.shift();
-      }
-      if(metal)live.metal=true;
-      if(live.type==='finisher'&&u>.44&&!list.some(q=>q.id===id&&q.second))
-        list.push({...live,type:'finisher2',second:true,cold:true,seed:live.seed+3});
-    }
-    const wx=(p.x||0)+(p.travelOrigin||0);
-    for(let i=list.length-1;i>=0;i--){
-      const q=list[i],e=t-q.t0;
-      q.u=e<q.hit?.275*e/q.hit:.275+.725*(e-q.hit)/(q.dur-q.hit);
-      if(e<0||q.u>=1||q!==live&&!q.second&&q.u<.24){list.splice(i,1);continue}
-      const loose=q.second?.56:q.type==='plunge'||q.type==='air3'?.4:.32;
-      if(q.x===undefined||q.u<loose&&q.id===id&&a==='attack'){q.x=wx;q.y=p.y||0}
-    }
-  }
-  function slashes(ctx,s,p,t,spin,layer){
-    if(p.railSword && p.swingId!==p.plantSwing)return;
-    const list=s.slashes;
-    if(!list?.length)return;
-    const face=s.visibleFace||p.face,wx=(p.x||0)+(p.travelOrigin||0);
-    ctx.save();ctx.lineJoin='round';
-    if(spin){ctx.translate(0,-85);ctx.rotate(-TAU*spin);ctx.translate(0,85)}
-    const alpha=ctx.globalAlpha*(calm()?.6:1);
-    for(const q of list){
-      const ink=q.cold||q.metal&&q.type!=='charged'?cold:warm;
-      ctx.save();ctx.translate((q.x-wx)*face,q.y-(p.y||0));
-      if(q.face!==face)ctx.scale(-1,1);
-      if(q.type==='through'){
-        if(!layer){
-          const back=Number.isFinite(q.x0)?(q.x0+(p.travelOrigin||0)-q.x)*q.face:-60;
-          lance(ctx,min(-70,back-30),150,-74,40,q.u,[.16,.33],[.42,.98],ink,alpha,q.seed);
-        }
-      }else if(q.type==='reply'){
-        if(!layer)lance(ctx,-46,214*q.scale,-80,46*q.scale,q.u,[.17,.3],[.36,.86],ink,alpha,q.seed);
-      }else{
-        const m=marks[q.cross&&marks[q.type+'x']?q.type+'x':q.type]||marks.cut1;
-        crescent(ctx,m,q.u,ink,alpha,q.seed,q.scale,layer);
-        if(q.type==='charged')
-          // A second, colder edge follows the first around him.
-          crescent(ctx,{...m,rx:m.rx*.8,ry:m.ry*.74,w:m.w*.5,on:[.2,.42],off:[.42,.8],flare:0},q.u,cold,alpha*.9,q.seed+7,q.scale,layer);
-      }
-      ctx.restore();
     }
     ctx.restore();
   }
@@ -1810,20 +1850,25 @@
   // Contact X is linear in world distance. It shares the footstep clock with audio.
   // Ankle paths are fitted to the roll from heel to toe. The heel begins
   // travelling backwards before it touches down, easing into the planted leg.
-  const swingWalk=curve([[0,0,0,.52],[.105,-.055,3,.67],[.27,.036,7,.56],[.49,.46,8,.27],[.69,.837,6,-.027],[.86,1.022,3,-.16],[.95,1.028,.9,-.17],[1,1,0,-.13]]);
-  const swingRun=curve([[0,0,0,.72],[.09,-.19,12,1.03],[.225,-.23,28,1.2],[.35,-.065,33,1],[.50,.347,30,.52],[.66,.82,23,.12],[.805,1.112,13.5,-.15],[.904,1.14,4.5,-.19],[1,1,0,-.12]]);
+  const swingWalk=curve([[0,0,0,.47],[.114,-.041,3.8,.61],[.273,.053,7.9,.51],[.49,.441,9.5,.24],
+    [.687,.812,6.9,-.032],[.86,1.002,3.9,-.184],[.949,1.024,1.02,-.192],[1,1,0,-.146]]);
+  const swingRun=curve([[0,0,0,.74],[.098,-.185,14,1.11],[.221,-.228,31,1.28],[.348,-.07,37,1.10],
+    [.498,.328,36,.71],[.645,.774,28,.182],[.776,1.079,15.7,-.119],[.877,1.142,5.5,-.213],[1,1,0,-.109]]);
   // Match the horizontal velocity at toe-off and heel strike. A zero
   // endpoint tangent here makes the boot skid just before it plants.
-  for(const [track,stance] of [[swingWalk,.56],[swingRun,.315]]){
+  for(const [track,stance] of [[swingWalk,.60],[swingRun,.318]]){
     track.slopes[0][1]=track.slopes.at(-1)[1]=-(1-stance)/stance;
   }
   const walkFoot=new Float64Array(4),runFoot=new Float64Array(4);
   function stride(phase,speed) {
-    const q=phase%1, gait=clamp((speed-110)/320);
-    const stance=mix(.56,.315,gait), span=stance*mix(126,224,gait);
+    const q=phase%1, distance=clamp((speed-110)/320);
+    const gait=smooth((speed-131)/291);
+    // A walking step takes weight before the other toe leaves the deck.
+    // Keep the distance of one cycle in sync with the gameplay footfalls.
+    const stance=mix(.60,.318,gait),span=stance*mix(126,224,distance);
     if(q<stance){
       const t=q/stance;
-      const pitch=mix(-.13,-.12,gait)*(1-smooth(t/.23))+mix(.52,.72,gait)*smooth((t-.55)/.45);
+      const pitch=mix(-.146,-.109,gait)*(1-smooth(t/.25))+mix(.47,.74,gait)*smooth((t-mix(.64,.51,gait))/mix(.36,.49,gait));
       return foot((.5-t)*span,0,pitch);
     }
     const v=(q-stance)/(1-stance);
@@ -1855,7 +1900,10 @@
       const falling=p.action==='attack'&&plunging(p);
       const target=from<(falling?.296:.396)?0:1;
       const distance=abs(smooth(from)-target);
-      const span=falling?.077+.058*smooth((distance-.105)/.515):
+      // Recoil has no early hit frame to reach. A tucked body can keep
+      // tumbling through the blow, then open into the protective fold.
+      const span=p.action==='hurt'||p.action==='dead'?.101+.052*smooth((distance-.08)/.47):
+        falling?.077+.058*smooth((distance-.105)/.515):
         p.action==='attack'?.074:p.action==='parry'?.061:p.action==='bow'?.086:.083;
       s.release={from,target,span,start:t-max(s.dt,p.actionTime||0)};
     }
@@ -1871,6 +1919,9 @@
   }
   // Pins, recovery steps and the landing toe all refer to the same frame,
   // including when the origin changes halfway through a planted step.
+  // History survives a district seam. Saved coordinates must stay in
+  // the same frame as the original takeoff, cape and tip of the blade.
+  function travelHeight(p){return (p.y||0)+(p.travelOriginY||0)}
   function deckX(p){
     return (p.x||0)+(p.travelOrigin||0)-(p.surface?.ride?p.surface.x:0);
   }
@@ -1879,7 +1930,7 @@
     let s=states.get(p);
     if(!s||time<s.time||time-s.time>.35) {
       s={time,phase:p.gait||0,run:a==='run'?1:0,air:p.ground?0:1,wall:0,ground:p.ground,
-        wind:clamp(speed/425),pace:speed,inertia:0,drive:0,landAge:10,jumpAge:10,impact:0,turn:0,face:p.face,
+        wind:clamp(speed/425),pace:speed,fast:clamp(speed/430),inertia:0,drive:smooth((speed-141)/287),landAge:10,jumpAge:10,impact:0,turn:0,face:p.face,
         lastSwing:-1,action:a,last:null,enter:0,turnStart:-2,turnSpeed:0,
         drape:null,lining:null,armLag:0,dt:0};
       states.set(p,s);
@@ -1892,6 +1943,10 @@
       // Whichever boot is already ahead carries the reach to the end.
       if(a==='dash')s.backFootFirst=p.ground&&s.last&&s.last.lead.x<s.last.back.x;
       s.from=s.last;
+      s.edgeFrom=s.lastEdge;
+      s.linkTurn=null;
+      s.lowerBow=s.action==='bow'&&s.last?.bow?.visible>.008?
+        {...s.last.bow,face:s.visibleFace||p.face,at:time}:null;
       // An airborne stride can begin on either support leg. Split off
       // the launch soles before the fast trunk blend. Otherwise the two
       // boots scissor through each other over only two video frames.
@@ -1905,8 +1960,15 @@
       s.returnHand=s.last&&(a==='run'||a==='idle'||a==='jump'||a==='fall')&&
         (s.action==='dash'||s.action==='bow'||s.action==='grapple'||s.action==='hurt'||
           s.ground!==p.ground||a==='idle'&&s.action==='run'||a==='run'&&s.action==='idle')?
-        {x:s.last.fx*(s.visibleFace||p.face),y:s.last.fy,from:s.last.elbow}:null;
+        {x:s.last.fx*(s.visibleFace||p.face),y:s.last.fy,from:s.last.elbow,landing:!s.ground&&p.ground}:null;
       const cutting=a==='attack'||a==='parry';
+      // A buffered cut can arrive while the line hand is still extended.
+      // Begin from the palm in the last visible frame, even when a single
+      // free-flight step has already passed since the line went slack.
+      const line=s.action!=='bow'&&time-(s.gripAt??-1)<.138&&!(s.lastEdge?.out>.001);
+      s.grasp=cutting&&s.last&&(s.action==='bow'||line)?{
+        x:s.last.gx*(s.visibleFace||p.face),y:s.last.gy,
+        elbow:s.last.leadElbow,pitch:(line?s.gripWas?.rot:s.last.bow?.pitch)||0,line}:null;
       const drawing=cutting||a==='bow';
       const swivel=drawing&&s.visibleFace&&p.face!==s.visibleFace&&p.progress<.195;
       const remaining=s.turn>0&&s.turn<1?(swivel?max(s.turn,1-s.turn):min(s.turn,1-s.turn)):swivel?1:0;
@@ -1928,7 +1990,7 @@
           // the hip. Give that longer path a little more travel time.
           const airborne=!p.ground&&a==='attack';
           s.foldIn={x:prev.fx*(s.visibleFace||1),y:prev.fy,
-            span:airborne?.234:.073+.065*clamp(gap/53),airborne};
+            span:airborne?.234:s.grasp?.198:.078+.133*clamp(gap/76),airborne};
         }
       }
       // Whichever boot finished the run in front becomes the leading boot
@@ -1940,14 +2002,23 @@
         s.pins.back=s.pins.lead;s.pins.lead=anchor;
       }
       s.enter=time-min(dt*.52,max(0,p.actionTime??dt));
-      s.span=a==='attack'?(s.action==='parry'?.049:s.run>.35?.047:.033):a==='dash'?.041:a==='hurt'?.028:a==='parry'?.04:
+      s.span=a==='attack'?(s.action==='parry'?.049:s.run>.35?.047:.033):a==='dash'?.041:a==='hurt'||a==='dead'?
+        (!p.ground&&s.action==='attack'?.074:s.action==='jump'||s.action==='fall'?.069:.047):a==='parry'?.04:
         tuckStart?.068:a==='jump'?.055:s.action==='parry'?.076:s.action==='dash'?.126:a==='idle'?.136:.08;
       if(a==='hurt'||a==='dead')s.impact=(p.hitDir||Math.sign(p.vx)||-1)*p.face;
+      if(a==='dead'){s.fellInAir=!s.ground;s.deckAt=null}
       s.action=a;s.lastSwing=p.swingId;
     }
     const pose=p.hp>0&&(p.hook?.tether?p.hook.light?'reel':'tether':p.pose)||'';
     if(pose!==(s.pose||'')){
-      s.from=s.last;s.launchFeet=null;s.enter=s.poseAt=time;s.span=pose?.1:.13;s.pose=pose;
+      // Reeling in a light opponent keeps the idle action throughout.
+      // Recover the counterbalancing hand even on a pose-only transition.
+      if(!pose&&s.last?.gripTo&&
+          (a==='idle'||a==='run'||a==='jump'||a==='fall')){
+        s.returnHand={x:s.gripWas.fx,y:s.gripWas.fy,from:s.last.elbow,landing:!s.ground&&p.ground};
+      }
+      s.from=s.last;s.launchFeet=null;s.enter=s.poseAt=time;
+      s.span=pose?.1:a==='attack'||a==='parry'?.052:.13;s.pose=pose;
     }
     if(p.face!==s.face){
       if(!s.turn||s.turn<.05)s.arcPolarity=p.face;
@@ -1996,8 +2067,8 @@
       // Contact with a wall, then the kick off it.
       if(p.wall)s.lastWall=time;
       if(p.jumpTime<.05&&time-(s.lastWall??-9)<.07&&!p.secondJump)s.wallAt=time-p.jumpTime;
-      if(s.jumpAge===0)s.leapY=(p.y||0)-(p.vy||0)*min(dt,p.jumpTime??dt);
-      s.drive=sync(s.drive,smooth((speed-82)/336),16);
+      if(s.jumpAge===0)s.leapY=travelHeight(p)-(p.vy||0)*min(dt,p.jumpTime??dt);
+      s.drive=sync(s.drive,smooth((speed-141)/287),16);
       const runTarget=p.ground&&(a==='run'||a==='bow')?smooth((speed-14)/86):0;
       s.run=sync(s.run,runTarget,runTarget?19:23);
       // Stay loaded on a held or buffered cut. A released key gradually
@@ -2152,7 +2223,6 @@
     b.fx=mix(b.fx,fx,k);b.fy=mix(b.fy,fy,k);b.hands=mix(b.hands,hands,k);
     b.turn=mix(b.turn,turn,k);b.head=mix(b.head,head,k);
   }
-  const travelling=p=>smooth((abs(p.vx||0)-60)/250);
   function locomotion(p,t,s){
     const beat=TAU*s.phase, gait=s.drive;
     const air=s.air, run=s.run;
@@ -2210,37 +2280,39 @@
     if(run>.001){
       const swing=cos(beat-.29), load=cos(beat*2-PI*.455);
       const heel=cos(beat*2-.46),passing=sin(beat-.25);
-      const rush=max(0,s.inertia),brake=max(0,-s.inertia);
+      const commit=.2+.8*smooth((s.pace-105)/198);
+      const rush=max(0,s.inertia)*commit,brake=max(0,-s.inertia)*(.43+.57*s.fast);
       const push=sin(beat*2-.74);
       // A walk passes over a straight supporting leg. At a sprint the
       // lowest point instead follows contact, between the flight phases.
-      const bounce=mix(1.9*heel,5.1*load+.7*cos(4*beat-.8),gait);
-      const first=s.runAt===undefined?0:smooth((t-s.runAt)/.06)*(1-smooth((t-s.runAt-.1)/.26));
-      const incline=.066+.262*gait+.154*rush-.21*brake+.21*first;
+      const bounce=mix(2.35*heel,5.38*load+.41*cos(4*beat-.72),gait);
+      const first=s.runAt===undefined?0:commit*smooth((t-s.runAt)/.107)*(1-smooth((t-s.runAt-.117)/.257));
+      const incline=.046+.317*gait+.115*rush-.184*brake+.124*first;
+      const strideSpeed=mix(s.pace,abs(p.vx||0),.31);
       // The chest counter-rotates above the hips. The free arm drives up
       // ahead of the passing leg, dropping low on the way back.
-      lower(b,-1.63+2.86*swing+3*rush-4*brake+4*first,-78+5.4*gait+bounce+5.6*brake+2.7*rush+7*first,
-        incline+(.026+.034*gait)*push,.123*swing+.039*passing,
-        stride(s.phase+.5,abs(p.vx)),stride(s.phase,abs(p.vx)),run);
-      const timing=beat+mix(-.29,.49,gait),arm=cos(timing);
+      lower(b,-2.2+(1.64+1.62*gait)*swing+2*rush-4*brake+3*first,-80.3+6.2*gait+bounce+5.1*brake+2.2*rush+5.2*first,
+        incline+(.016+.038*gait)*push,(.093+.042*gait)*swing+.041*passing,
+        stride(s.phase+.5,strideSpeed),stride(s.phase,strideSpeed),run);
+      const timing=beat+mix(-.31,.45,gait),arm=cos(timing);
       const drive=smooth((.36-arm)/1.36),trail=smooth(arm);
       const elbow=sin(timing-.31),arc=1-arm*arm;
       upper(b,30+13*swing,-91+6*gait-5*swing+bounce*.52,
         .145+.13*gait-.1*swing+.035*load,10+2*gait-arm*(22+16*gait)+4*elbow+3*rush,
         -81+bounce*.36-(7+7*gait)*trail-(11+17*gait)*drive+arc*3-3*elbow,
-        0,(.43+.21*gait)*swing,.019+.082*gait+.016*sin(beat*2-.98)-.064*rush,run);
+        0,(.36+.31*gait)*swing,.011+.062*gait+.016*sin(beat*2-.98)-.054*rush,run);
       // Shoulder and hip lead on opposite feet. Cloth catches up as the
       // elbow climbs to the front of the silhouette.
       const shoulder=cos(timing-.29),side=sin(timing-.51);
       const pump=run*(1-.74*air);
-      b.flex=mix(b.flex,.052*push+.039*side,pump);
+      b.flex=mix(b.flex,(.018+.037*gait)*push+.029*side,pump);
       b.twist=mix(b.twist,(.422+.27*gait)*shoulder+.11*side,pump);
       b.advance+=pump*(1.95*arm+1.47*rush-1.61*brake);
       b.lean+=pump*.023*passing;
-      b.torque=mix(b.torque,-(.686+.62*gait)*cos(beat-.02),pump);
+      b.torque=mix(b.torque,-(.59+.68*gait)*cos(beat-.02),pump);
       b.head+=pump*(-.13*first-.02*load*gait);
       b.hipRoll+=pump*.05*gait*sin(beat-.4);
-      b.slope=mix(b.slope,3.1*side-.82*push,pump);
+      b.slope=mix(b.slope,(2.22+1.18*gait)*side-.66*push,pump);
       b.peel=mix(b.peel,.463+.238*side,pump);
       b.sash=run*(.33*swing+.191*push+.3*rush-.42*brake);
       b.billow=run*(.135*load+.106*push+.33*rush+.55*brake);
@@ -2265,17 +2337,20 @@
       const tuck=smooth(r/.239)*(1-smooth((r-.647)/.349));
       const drive=sin(PI*clamp(age/.133));
       const reach=sin(PI*clamp(age/.38));
-      const still=1-travelling(p);
+      // Horizontal velocity can go to zero the instant a wall is hit.
+      // The lifted knee and counterbalancing hand keep their momentum.
+      const airSpeed=max(0,s.pace*.92+abs(p.vx||0)*.08);
+      const still=1-smooth((airSpeed-60)/250);
       // Leave the roof from the toes. Lead with knee and elbow, settle
       // into a hang at the top, then present a heel for the landing.
       // Let the trailing heel lag the rising thigh. Extend the leading
       // boot on descent without relying on the previous platform height.
-      const float=high*(1-tuck),travel=smooth(abs(p.vx||0)/380);
+      const float=high*(1-tuck),travel=smooth(airSpeed/380);
       const catchHeel=smooth((v-230)/535);
       const kneeDrive=rise*reach+.57*float;
       // A standing leap gathers both knees under the chest; a running one
       // splits. A long fall treads the air, then reaches for the ground.
-      const plummet=smooth((v-520)/420),tread=plummet*sin(t*13.5);
+      const plummet=smooth((v-520)/420),tread=plummet*sin(age*7.2-.41)*.64;
       const back=baseFoot(-35+drop*11-10*reach-13*travel+still*(9+4*float)+5*tread,
         -37+rise*18+drop*13+7*drive-15*float-still*7*float,
         1.14-.52*drop+.13*reach+.2*float);
@@ -2317,11 +2392,11 @@
         // Two frames of loaded thighs, then one long line from the toe that
         // is still on the roof to the crown, before the knee comes up.
         const sunk=1-smooth(age/.045),long=smooth(age/.05)*(1-smooth((age-.085)/.13));
-        const gone=max(0,s.leapY-p.y),reachDown=min(9,gone);
+        const gone=max(0,s.leapY-travelHeight(p)),reachDown=min(9,gone);
         const toe=baseFoot(-15-19*travel-6*long,floorOf(.86)+reachDown,.86+.2*long);
-        const lead=still>.5?baseFoot(9,floorOf(.7)+reachDown-3*long,.7):baseFoot(17+9*travel,-24-19*long,.2);
+        const lead=baseFoot(mix(17+9*travel,9,still),mix(-24-19*long,floorOf(.7)+reachDown-3*long,still),.2+.5*still);
         const hold=max(sunk,long);
-        applyFoot(b.back,toe,hold);applyFoot(b.lead,lead,hold*(still>.5?.94:.8));
+        applyFoot(b.back,toe,hold);applyFoot(b.lead,lead,hold*(.8+.14*still));
         b.y+=15*sunk-7*long;b.lean+=.2*sunk*(1-.4*travel)-.05*long*still;
         b.flex-=.1*long;b.head-=.16*long;b.x+=4*sunk;
         b.fx=mix(b.fx,-22,sunk);b.fy=mix(b.fy,-74,sunk);
@@ -2353,7 +2428,7 @@
       if(s.wall>.001){
         // Brace against the wall. Drive the trailing boot from descent
         // distance, keeping the forward boot and palm against the wall.
-        const slide=p.y*.048, settle=sin(slide), drag=cos(slide);
+        const slide=travelHeight(p)*.048, settle=sin(slide), drag=cos(slide);
         lower(b,-15+1.6*settle,-76+1.8*drag,-.33+.04*drag,.21-.06*settle,
           baseFoot(-28+5*drag,-13-4*settle,.9+.13*drag),
           baseFoot(12,-36+2*drag,-1.37+.045*drag),s.wall);
@@ -2577,7 +2652,6 @@
       upper(b,b.gx,b.gy,b.angle,31,-118+2*sin(t*13),0,.2,.2,1);
       b.flex=.1;b.armOut=take;b.draft=.7;
     }
-    if(b.gripTo){s.gripWas={x:b.gripTo.x*face,y:b.gripTo.y,rot:b.gripTo.rot};s.gripAt=t}
   }
   // Long waits. One small habit at a time, chosen by the clock, dropped the
   // moment anything happens. Returns the pose offsets through b.
@@ -2907,9 +2981,9 @@
       // A wide, high reverse draw. The rib cage crosses the belt, then
       // the elbow catches underneath it and lowers into the next guard.
       b.x+=weight*(-1.76*rear+3.54*cross+1.19*close);
-      b.advance+=weight*4.27*rear;
+      b.advance+=weight*5.1*rear;
       b.y+=weight*(.75*rear-1.19*cross+.43*close);
-      b.lean+=weight*(-.037*rear+.103*cross-.032*close);
+      b.lean+=weight*(.023*rear+.072*cross-.032*close);
       b.flex+=weight*(-.031*rear+.041*cross-.088*close);
       b.twist+=weight*(-.168*rear+.123*cross+.192*close);
       b.slope+=weight*(-2.47*rear+2.82*cross-.37*close);
@@ -3024,7 +3098,16 @@
       b.hipRoll+=.045*wind-.039*push;
     }
     const open=mix(turn,f[10],air);
-    upper(b,wrist.x,wrist.y,wrist.angle,0,0,0,open,mix(look+bone[5],f[9]-.086*lift,air),1);
+    // An airborne slash unfolds the empty arm behind the moving chest.
+    // Keep the wrist in the shoulder's frame as the spine rotates. Blending
+    // toward the actor's origin here put the hand between his boots.
+    const arc=sin(PI*smooth((u-.095)/.56));
+    const catchUp=smooth((u-.31)/.29);
+    const sling=air*(1-smooth((u-.61)/.29));
+    const farX=b.x+43*sin(b.lean)-19-14*arc-8*catchUp;
+    const farY=b.y-43*cos(b.lean)+31-21*arc+7*catchUp;
+    upper(b,wrist.x,wrist.y,wrist.angle,farX,farY,0,open,mix(look+bone[5],f[9]-.086*lift,air),1);
+    b.armOut=sling*(.55+.45*arc);
     if(air>0){
       // Airborne silhouettes can turn more freely. Keep the old edge track
       // and distribute any exceptional extension along that flight only.
@@ -3063,6 +3146,16 @@
     }
     b.sash+=(rise?-.36:heavy?.75:.528)*reach-.4*recover+.48*pressure;
     b.billow+=reach*(heavy?1.42:rise?.52:.98)+.49*pressure-.27*follow+.22*over;
+  }
+  function sweepGuard(blade,x,y,angle,out,projection,k,unwrapped=false){
+    if(k<=0)return;
+    const delta=angle-blade.angle;
+    blade.grip.x=mix(blade.grip.x,x,k);
+    blade.grip.y=mix(blade.grip.y,y,k);
+    blade.angle+=(unwrapped?delta:atan2(sin(delta),cos(delta)))*k;
+    blade.out=mix(blade.out,out,k);
+    blade.projection=min(depth(blade.grip.y,blade.angle,blade.room),mix(blade.projection,projection,k));
+    blade.glint*=1-k;
   }
   function mount(b,u,track,parry){
     const active=!!track||parry;
@@ -3257,13 +3350,40 @@
     b.peel+=.55*spill+.211*fold;
     b.cover=dead?1:1-smooth((age-.114)/.069);
     if(dead){
-      const sink=smooth((u-.169)/.724);
-      lower(b,2,-35,1.204,.237,foot(-53,0,.49),foot(22),sink);
-      upper(b,56,-7,-.237,25,-39,0,.452,.883,sink);
-      const rest=smooth((u-.69)/.31);
-      b.billow+=1.42*sink-1.21*rest;
-      b.sash-=.61*rest;b.head+=.22*rest;b.slope+=2.56*rest;
-      b.twist-=.36*rest;b.advance+=2.9*rest;
+      // A lethal hit during a leap can leave half a second of free fall.
+      // Let the legs trail the pelvis, then lower one boot for the landing.
+      // Reserve the knee collapse and the palm plant for actual support.
+      if(s.fellInAir){
+        if(p.ground&&s.deckAt==null)s.deckAt=u;
+        const settle=s.deckAt==null?0:clamp((u-s.deckAt)/max(.174,1-s.deckAt));
+        const drop=smooth((age-.11)/.21);
+        const catchToe=smooth((age-.254)/.215);
+        const reach=smooth((age-.068)/.127),air=reach*(1-smooth(settle/.49));
+        lower(b,-9+6*drop,-77+7*drop,-.23+.62*drop,-.074+.14*drop,
+          foot(-32-12*drop,19+12*drop-8*catchToe,.69+.27*drop),
+          foot(19+12*drop,17*(1-catchToe),.35-.51*catchToe),air);
+        // Keep reaching toward the paving as the front knee yields.
+        upper(b,13+31*drop,-89+25*drop,-.6,12+8*drop,-104+22*drop,0,
+          -.53+.29*drop,.073+.166*drop,reach);
+        b.billow+=.65*air*drop;
+        b.slope+=3.2*air*drop;
+        u=.187+.813*settle;
+      }
+      // The knee takes the fall, then the sword hand catches the
+      // shoulders. The palm stays on the street as the elbow gives.
+      const kneel=smooth((u-.187)/.347),sink=smooth((u-.47)/.345);
+      const catchHand=smooth((u-.354)/.335),rest=smooth((u-.681)/.319);
+      const load=sin(PI*smooth((u-.449)/.244));
+      const brace=sin(PI*smooth((u-.614)/.247));
+      lower(b,-5+7*sink+2.1*load,-39+4*sink+4.7*load,
+        .364+.84*sink+.144*load+.13*brace,.163+.074*sink,
+        foot(-53,0,.49),foot(22),kneel);
+      upper(b,56,-7,-.237,25,-39,0,.452,.303,catchHand);
+      b.gx+=13*sin(PI*catchHand);
+      b.head+=.51*sink+.17*load+.213*brace+.271*rest;
+      b.billow+=.59*kneel+.83*sink-.89*rest;
+      b.sash-=.61*rest;b.slope+=2.56*rest+2.21*brace;
+      b.twist-=.36*rest+.172*load;b.advance+=2.9*rest+2.48*brace;
     }
   }
 
@@ -3409,11 +3529,12 @@
   // Hand on the hilt, thumb on the guard. Everything he has sinks into the
   // rear leg while the blade waits in its throat.
   function gather(p,s,b,u,t){
-    const k=smooth(p.actionTime/.13),deep=smooth(u/.9),hum=.55*deep*sin(t*61);
+    const k=smooth(p.actionTime/.13),deep=smooth(u/.9),hum=.83*deep*sin(t*4.5);
     lower(b,-13-4*deep,-64+9*deep+hum*.5,.40+.16*deep,.16,foot(-43-5*deep,0,.16),foot(37+7*deep),k);
     b.turn=mix(b.turn,-.98,k);b.head=mix(b.head,-.13-.1*deep,k);
     b.twist-=.46*k;b.torque-=.34*k;b.flex+=.09*k;b.slope+=3.6*k;b.advance-=3*k;
     b.x+=hum*.7;
+    b.click=.19*k*deep;b.clickGlow=.44*k;
     b.billow+=k*(.35+.75*deep+.12*sin(t*13));b.sash+=k*(.3+.5*deep);b.peel+=.3*k;
   }
   function gesture(p,s,b,u,a,aim,track,t){
@@ -4008,57 +4129,103 @@
       b.gy=mix(b.gy,blade.grip.y,z);
       b.angle=mix(b.angle,gripRotation(blade.angle),z);
     }
+    // Treat two linked cuts as one guard change. The sword is already
+    // outside the scabbard. Its last position is the starting point of
+    // the new arc, including a late button tap halfway through recovery.
+    const linked=p.ground&&track&&cuts.includes(track)&&!plunging(p);
     let gather=0;
-    // Transfer the last guard into the next swing only on uninterrupted
-    // ground combos. Blend along the short arc across the ±pi boundary.
-    if(track&&p.ground&&cuts.includes(track)){
-      if(s.guardId!==p.swingId){
-        const follow=s.guardId+1===p.swingId;
-        s.inGuard=follow?s.outGuard||0:0;
-        s.lifting=follow&&s.guardTrack===cuts[1]&&track===cuts[2];
-        s.guardTrack=track;
-        s.guardId=p.swingId;s.outGuard=0;
+    if(linked&&track!==cuts[2]){
+      const lifting=track===cuts[1],z=smooth((u-.455)/.34);
+      const weight=(s.link||0)*smooth((u-.451)/.221);
+      if(weight>0){
+        const lift=sin(PI*z);
+        const x=lifting?mix(71,26,z)+3*lift:mix(p.crossCut?29:47,22,z)+6*lift;
+        const y=lifting?mix(-65,-136,z)+7*lift:mix(-122,-133,z)-8*lift;
+        const angle=lifting?mix(.62,-1.94,z)-.29*lift:mix(p.crossCut?-1.95:-.94,-2.29,z);
+        // A late press may find the point already behind the shoulder.
+        // Commit once to the nearer way round, even across the ±π seam.
+        if(s.linkTurn===null||weight<.066)s.linkTurn=Math.round((blade.angle-angle)/TAU);
+        sweepGuard(blade,x,y,angle+(s.linkTurn||0)*TAU,1,.95,weight,true);
+        gather=lifting?weight*smooth((u-.52)/.257):0;
       }
-      const enter=s.inGuard*(1-smooth(s.lifting?(u-.128)/.04:u/(track===cuts[2]?.12:.205)));
-      s.outGuard=(s.link||0)*smooth((u-.515)/.232);
-      const hold=max(enter,s.outGuard);
-      if(hold>0){
-        const above=enter?track===cuts[1]:track===cuts[0];
-        // Borrow the backhand recovery for the lift. Both hands gather
-        // before the next beat, without delaying contact on frame .275.
-        const lift=enter?(s.lifting?1:0):track===cuts[1]?smooth((u-.65)/.35):0;
-        const carry=enter&&s.lifting?smooth(u/.15):0;
-        gather=lift*(enter?s.inGuard:hold);
-        const guard=above?-2.83:2.91+.57*lift+.19*sin(PI*carry);
-        blade.grip.x=mix(blade.grip.x,above?30:32+4*lift-52*carry+3*sin(PI*carry),hold);
-        blade.grip.y=mix(blade.grip.y,above?-108:-87-39*lift-54*carry,hold);
-        const diff=guard-blade.angle;
-        blade.angle+=atan2(sin(diff),cos(diff))*hold;
-        blade.out=mix(blade.out,1,hold);
-        blade.projection=min(depth(blade.grip.y,blade.angle,blade.room),mix(blade.projection,.84,hold));
-        blade.glint*=1-hold;
-        if(enter&&track===cuts[1]){
-          // Carry the raised wrist into the backhand instead of snapping
-          // down to the sheath and back up during the first three frames.
-          const arc=smooth(u/.275),lift=sin(arc*PI);
-          const blend=s.inGuard*(1-smooth((u-.158)/.047));
-          blade.grip.x=mix(blade.grip.x,30+48*arc-7*lift,blend);
-          blade.grip.y=mix(blade.grip.y,-108+15*arc-24*lift,blend);
-          const aim=-2.83+3.14*arc-(p.crossCut?1.19:.64)*lift;
-          blade.angle+=atan2(sin(aim-blade.angle),cos(aim-blade.angle))*blend;
-          blade.projection=mix(blade.projection,.84+.16*arc,blend);
+    }
+    const prior=s.edgeFrom;
+    const follow=prior&&prior.face===face&&prior.action==='attack'&&track&&p.swingId===prior.id+1;
+    if(follow&&linked&&prior.track===cuts[0]&&track===cuts[1]){
+      // The elbow leads the returning edge around the shoulder. The wrist
+      // opens on the approach, without re-drawing or crossing the face.
+      const k=smooth(u/.283),rise=sin(PI*k);
+      const weight=1-smooth((u-.121)/.15);
+      const target=p.crossCut?-.87:-.58;
+      // A late tap may find the edge a little beyond −π, stored on
+      // the positive side of the seam. Carry it around the shoulder.
+      // Going the other way draws a hook through the following cut.
+      const angle=prior.angle>1?prior.angle-TAU:prior.angle;
+      const a=mix(angle,.31,k)+target*rise;
+      sweepGuard(blade,mix(prior.x,78,k)-19*rise,mix(prior.y,-93,k)-17*rise,
+        a,mix(prior.out,1,smooth(u/.112)),mix(prior.projection,1,k),weight);
+      gather*=1-weight;
+    }else if(follow&&linked&&prior.track===cuts[1]&&track===cuts[2]){
+      // Both palms climb together. Draw the wrists forward of the brow,
+      // taking the weight of the long cut on the far palm at the apex.
+      const k=smooth(u/.157),rise=sin(PI*k);
+      const weight=1-smooth((u-.088)/.076);
+      const angle=prior.angle>1?prior.angle-TAU:prior.angle;
+      const x=mix(prior.x,-16,k)+8*rise;
+      const y=mix(prior.y,-181,k)-6*rise;
+      sweepGuard(blade,x,y,mix(angle,-2.87,k),mix(prior.out,1,smooth(u/.082)),mix(prior.projection,1,k),weight);
+      gather=mix(prior.brace,1,smooth(u/.093));
+    }else if(follow&&!p.ground&&prior.out>.35&&p.stroke?.type?.startsWith('air')){
+      // Linked aerial cuts carry the drawn steel past the shoulder.
+      // Leave the hand on its authored path well before contact.
+      const lift=track===hammer,end=lift?.157:.134;
+      if(u<end){
+        const next=actionPath(p,track,end,sample(edgeTrack(p,track),end,previous),proximity(p,end));
+        const k=smooth(u/end);
+        const arc=atan2(sin(next.angle-prior.angle),cos(next.angle-prior.angle));
+        const x=mix(prior.x,next.x,k)+(lift?8:-4)*sin(PI*k);
+        const y=mix(prior.y,next.y,k)-(lift?7:3)*sin(PI*k);
+        sweepGuard(blade,x,y,prior.angle+arc*k,mix(prior.out,1,k),
+          mix(prior.projection,next.projection,k),1-smooth((u-end*.66)/(.34*end)));
+      }
+    }else if(prior&&(prior.face===face||s.pivot)&&prior.out>.025&&!hook&&!archer){
+      // A late release or a cancelled step may catch the edge outside
+      // its throat. Complete that last travel instead of hiding steel.
+      const age=time-s.enter;
+      const weight=1-smooth(age/(track||parry?.049:.073));
+      if(weight>0){
+        const side=prior.face*face;
+        sweepGuard(blade,prior.x*side,prior.y,side>0?prior.angle:PI-prior.angle,prior.out,prior.projection,weight);
+      }
+    }
+    // After releasing an arrow the string hand may still be at the
+    // jaw. Let it find the hilt before withdrawing any steel. Rejoin
+    // the normal edge track before the first damaging frame.
+    let catchGrip=null;
+    if(s.grasp&&(track||parry)){
+      const end=coupled?.092:s.grasp.line?.128:.111;
+      const reach=smooth(u/end),draw=smooth((u-end)/(s.grasp.line?.052:.073));
+      if(draw<1){
+        const rest=mount(b,0,null,false);
+        sweepGuard(blade,rest.grip.x,rest.grip.y,rest.angle,0,rest.projection,1-draw);
+        if(reach<1){
+          const h=s.grasp;
+          catchGrip={x:mix(h.x*face,blade.grip.x,reach),y:mix(h.y,blade.grip.y,reach)+4*sin(PI*reach)};
+          b.angle=mix(h.pitch,gripRotation(blade.angle),reach);
         }
       }
-    }else{
-      // A plunge borrows cut three without inheriting a previous ground
-      // combo's two-hand grip. Keep its entry from the real airborne palm.
-      s.guardId=undefined;s.lifting=false;s.inGuard=0;
     }
     const mouth=blade.mouth;
-    const grip=archer||hook||a==='dead'?{x:b.gx,y:b.gy}:
-      b.cover>0?{x:mix(blade.grip.x,b.gx,b.cover),y:mix(blade.grip.y,b.gy,b.cover)}:blade.grip;
+    if((a==='hurt'||a==='dead')&&blade.out>.001){
+      // An interrupted cut brings the guard with the wrist.
+      blade.grip.x=b.gx;blade.grip.y=b.gy;
+    }
+    const grip=catchGrip||(archer||hook||a==='dead'?{x:b.gx,y:b.gy}:
+      b.cover>0?{x:mix(blade.grip.x,b.gx,b.cover),y:mix(blade.grip.y,b.gy,b.cover)}:blade.grip);
     const brace=parry?smooth((u-.011)/.238)*(1-smooth((u-.478)/.269)):track===cuts[2]?
       mix(gather,1,smooth((u-.06)/.06))*(1-smooth((u-.508)/.192)):gather;
+    s.lastEdge={id:p.swingId,action:a,track,face,brace,x:blade.grip.x,y:blade.grip.y,
+      angle:atan2(sin(blade.angle),cos(blade.angle)),out:blade.out,projection:blade.projection};
     const swing=track||parry?0:archer||hook||a==='hurt'||a==='dead'?1:clamp(b.run+b.air+(a==='dash'?1:0));
     const reachFront=fold>.22||s.wall>.5;
     const strideArm=!hook&&!archer&&!reachFront&&(a==='run'||a==='idle')&&p.ground;
@@ -4090,15 +4257,17 @@
     // a small phase lag and the knuckles turn with it, including at a jog.
     let elbowRun=null,handTilt=-.95;
     if(pump>0){
-      const beat=TAU*s.phase+mix(-.29,.49,s.drive);
-      const upperPitch=mix(-.12,-.24,s.drive)-mix(.46,.86,s.drive)*cos(beat);
-      const forePitch=mix(.76,.09,s.drive)+mix(.47,.81,s.drive)*cos(beat-.27);
+      const beat=TAU*s.phase+mix(-.31,.45,s.drive);
+      // As the walk becomes a sprint the elbow folds and drives back,
+      // then leads the fist forward. The forearm follows the upper arm.
+      const upperPitch=mix(-.083,-.238,s.drive)-mix(.49,.982,s.drive)*cos(beat);
+      const forePitch=mix(1.006,.052,s.drive)+mix(.405,.87,s.drive)*cos(beat-.39);
       const x=far.x+28*sin(upperPitch),y=far.y+28*cos(upperPitch);
       free.x=mix(free.x,x+26*cos(forePitch),pump);
       free.y=mix(free.y,y+26*sin(forePitch),pump);
-      handTilt=mix(handTilt,forePitch-.42,pump);
+      handTilt=mix(handTilt,forePitch-.4-.14*s.drive,pump);
       const relaxed=joint(far,free,29,27,-1);
-      const weight=s.returnHand?pump*smooth((time-s.enter)/.106):pump;
+      const weight=s.returnHand?pump*smooth((time-s.enter)/(s.returnHand.landing?.159:.106)):pump;
       elbowRun={x:mix(relaxed.x,x,weight),y:mix(relaxed.y,y,weight)};
     }
     if(b.armOut>.01&&!b.bridle){
@@ -4126,7 +4295,7 @@
     }
     if(s.returnHand){
       const leap=a==='jump'&&!p.secondJump;
-      const settle=smooth((time-s.enter)/(leap?.15:.106));
+      const settle=smooth((time-s.enter)/(leap?.15:s.returnHand.landing?.159:.106));
       const elbowLead=leap?sin(PI*settle):0;
       free.x=mix(s.returnHand.x*face,free.x,settle)+11*elbowLead;
       free.y=mix(s.returnHand.y,free.y,settle)-sin(PI*settle)*3+3.4*elbowLead;
@@ -4140,9 +4309,9 @@
       }
       if(settle===1)s.returnHand=null;
     }
-    if(s.foldIn&&(track||parry)&&!(coupled&&s.lifting&&s.inGuard>.9)){
+    if(s.foldIn&&(track||parry)&&!(follow&&coupled&&prior.brace>.92)){
       const h=s.foldIn;
-      const reach=smooth(u/h.span);
+      const reach=smooth(u/(follow&&coupled?.082:h.span));
       // The off hand swings around the breastplate on an aerial cut.
       const round=h.airborne?sin(PI*reach):0;
       free.x=mix(h.x*face,free.x,reach)+5*round;
@@ -4157,6 +4326,12 @@
     const clutch=b.gripTo||(gone<1&&s.gripWas?{x:s.gripWas.x*face,y:s.gripWas.y,rot:s.gripWas.rot,k:1-gone}:null);
     const iron=(release||clutch)&&!unsheathing&&blade.grip===grip?{...grip}:grip;
     if(clutch&&iron!==grip){iron.x=mix(iron.x,clutch.x,clutch.k);iron.y=mix(iron.y,clutch.y,clutch.k)}
+    // A ledge or cable can be released before the grip has fully closed.
+    // Save the reaching hands before a wall kick adds its own rotation.
+    if(b.gripTo){
+      s.gripWas={x:iron.x*face,y:iron.y,rot:b.gripTo.rot,fx:free.x*face,fy:free.y};
+      s.gripAt=time;
+    }
     {
       const c=cos(TAU*spin),z=sin(TAU*spin),x=iron.x,y=iron.y+85;
       const palm={x:face*(x*c-y*z),y:x*z+y*c-85},base=Object.getPrototypeOf(p);
@@ -4171,7 +4346,7 @@
       const place=(hand,socket,sign)=>{
         const rise=sign*catchSide;
         const lift=rise>0?12:-5;
-        if(unsheathing&&sign<0){
+        if(unsheathing&&hand===iron){
           // Direction changes never release a drawn or drawing katana.
           // Keep the wrist locked to the moving guard, using the rising
           // elbow to clear the buckle instead.
@@ -4183,19 +4358,35 @@
         return {x:socket.x+sign*(12+rise*3),y:socket.y+22.6-rise*3};
       };
       elbowTurn=place(iron,near,-1);
-      elbowGuard=place(free,far,1);
+      elbowGuard=place(free,far,unsheathing?b.guardSide:1);
       trailArm.cyber=turn>.78;
       handTilt=mix(handTilt,-.53,release);
     }
+    // During a leap the balancing hand is unconstrained by a prop.
+    // Let its elbow give at full extension without stretching the sleeve.
+    if(!hook&&!archer&&!b.bridle&&!b.handTo&&!b.handGround&&!s.pose&&
+       (b.air>.01||s.returnHand||b.armOut>.01)&&brace<.1){
+      const x=free.x-far.x,y=free.y-far.y,d=hypot(x,y);
+      if(d>51){
+        const k=(51+7*(1-Math.exp((51-d)/7)))/d;
+        free.x=far.x+x*k;free.y=far.y+y*k;
+      }
+    }
     collar(near,iron);
     collar(far,free);
+    if(elbowRun&&!archer&&!hook)projectElbow(elbowRun,far,free,0,0,0);
     const roll=gripRotation(blade.angle);
     const guardHand=b.bridle?mix(mouth.a,b.bridle.angle,b.bridle.z):mix(mouth.a,roll+.123,brace);
-    const elbow=archer?drawElbow(b.bow,near,grip):null;
+    let elbow=archer?drawElbow(b.bow,near,grip):null;
+    if(catchGrip&&s.grasp.elbow){
+      const prev=s.grasp.elbow,carry=1-smooth(u/.107);
+      elbow=joint(near,iron,29,27,-1);
+      projectElbow(elbow,near,iron,prev.x*face-near.x,prev.y-near.y,carry);
+    }
     const sweepSide=coupled?-.98+.49*brace+1.34*high:-1;
     const guide=coupled?smooth((u-.051)/.039)*(1-smooth((u-.286)/.092)):0;
     if(guide)sample(crownElbows,u,elbows);
-    armPose(leadArm,iron,-1,archer?b.bow.pitch:hook||a==='hurt'||a==='dead'?b.angle:aloft?mix(roll,clutch.rot,clutch.k):roll,elbow,guide,1);
+    armPose(leadArm,iron,-1,archer?b.bow.pitch:catchGrip||hook||a==='hurt'||a==='dead'?b.angle:aloft?mix(roll,clutch.rot,clutch.k):roll,elbow,guide,1);
     armPose(trailArm,free,mix(sweepSide,.941,spread),archer?b.bow.pitch:hook?b.cableAngle+.48:rearLayer?handTilt:guardHand,elbowRun,guide,3);
     if(release){
       // Blend against the wrist-corrected pose. Interpolating against the
@@ -4211,6 +4402,7 @@
     // Preserve the hands actually drawn for the next transition. During a
     // cut the free hand follows the guard, not the dormant animation channel.
     b.elbow={x:trailArm.elbow.x*face,y:trailArm.elbow.y};
+    if(archer||clutch)b.leadElbow={x:leadArm.elbow.x*face,y:leadArm.elbow.y};
     b.fx=free.x;b.fy=free.y;b.gx=iron.x;b.gy=iron.y;s.last=b;
     // Tension and mass lag one another, so the lining can catch up after
     // the main body has already settled at the end of a cut.
@@ -4268,8 +4460,8 @@
     ctx.save();ctx.scale(face,1);ctx.lineCap='round';ctx.lineJoin='round';
     b.skull={x:neckX+2.6*(1-b.yaw),y:neckY-1.3+1.4*b.yaw};
     if(a==='dash'&&!calm())speedSmear(ctx,b,neckX,neckY,u,time);
-    trackSlash(s,p,time,a,u,metal);
-    slashes(ctx,s,p,time,0,true);
+    trackSlash(s,p,time,a,u,metal,blade,r<1?spin:0);
+    slashes(ctx,s,p,time);
     if(r<1){
       ctx.translate(0,-85);ctx.rotate(TAU*spin);ctx.translate(0,85);
     }
@@ -4290,10 +4482,10 @@
     }
     // Both sheets hang from the shoulder yoke in street space. The turn
     // and the somersault only change how the chain is seen.
-    const silk=s.silk||(s.silk={face:strand(8,97,15,2500,2.5,.2),lining:strand(8,103,13.4,2400,2.3,.2),
+    const silk=s.silk||(s.silk={face:strand(8,97,15,2500,2.5,.34),lining:strand(8,103,13.4,2400,2.3,.32),
       long:strand(7,47,26,2500,2.4,.2),short:strand(6,34,30,2500,3,.2)});
     silk.long.give=silk.short.give=.25;
-    const baseX=(p.x||0)+(p.travelOrigin||0),baseY=p.y||0,rc=cos(TAU*spin),rs=sin(TAU*spin);
+    const baseX=(p.x||0)+(p.travelOrigin||0),baseY=travelHeight(p),rc=cos(TAU*spin),rs=sin(TAU*spin);
     const q={wind:-face*(24+50*max(0,gust(time)))*(1-pivot)-face*(b.draft||0)*330,
       toWorld:(x,y)=>r<1?{x:baseX+face*(x*rc-(y+85)*rs),y:baseY-85+x*rs+(y+85)*rc}:{x:baseX+face*x,y:baseY+y},
       toBody:(x,y)=>{const dx=(x-baseX)*face,dy=y-baseY;
@@ -4386,10 +4578,16 @@
       forearm(ctx,leadArm);
       bow(ctx,b.bow);fist(ctx,free,b.bow.pitch);
       if(p.drawn>0&&!p.fired)ember(ctx,b.gx+34*cos(aim),b.gy+34*sin(aim),clamp(p.drawn/.36),time,p.heavyShot);
+    }else if(s.lowerBow){
+      const old=s.lowerBow,returning=smooth((time-old.at)/(track||parry?.043:.077));
+      if(returning<1&&old.face===face){
+        bow(ctx,{...old,free:true,fx:free.x,fy:free.y,
+          pitch:old.pitch+.43*returning,bend:old.bend*(1-returning),
+          nock:mix(old.nock,-15,returning),visible:old.visible*(1-returning)});
+      }else s.lowerBow=null;
     }
     // The far shoulder leads the overhead motion. Keep the eyes visible
     // as the steel turns out of the picture plane on the way to the apex.
-    slashes(ctx,s,p,time,r<1?spin:0,false);
     const answer=p.hp>0&&p.riposteUntil>time?clamp((p.riposteUntil-time)/.65):0;
     if(!p.railSword)katana(ctx,blade,parry,p.bladeBlood||0,p.bloodCoat||0,metal?1-smooth((u-.34)/.42):0,answer);
     const skullX=neckX+2.6*(1-b.yaw),skullY=neckY-1.3+1.4*b.yaw;

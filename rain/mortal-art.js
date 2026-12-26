@@ -16,9 +16,24 @@ const hot=['#680d48','#b60f60','#ff58ac','#b61a69','#5b1040'];
 // The same stitch stays on the same piece of cloth between frames.
 // Cache the engraved linework, never the moving silhouettes or gradients.
 const grain=new Map(),outlines=new Map();
+// Gear spokes and rigid link lengths also produce long fractional
+// coordinates. Reuse only exact matches in a small rotating set so
+// moving joints cannot fill the permanent engraving cache.
+const recent=new Map(),slots=new Array(96);
+let cursor=0;
 function outline(d){
-  let p=outlines.get(d);
-  if(!p){p=new Path2D(d);if(outlines.size<1400&&d.length<800&&!/\.\d{4}/.test(d))outlines.set(d,p)}
+  let p=outlines.get(d)||recent.get(d);
+  if(p)return p;
+  p=new Path2D(d);
+  if(d.length<800){
+    if(!/\.\d{4}/.test(d)){
+      if(outlines.size<1400)outlines.set(d,p);
+    }else{
+      recent.delete(slots[cursor]);
+      slots[cursor]=d;recent.set(d,p);
+      cursor=(cursor+1)%slots.length;
+    }
+  }
   return p;
 }
 function etching(width,height,metal){
@@ -144,7 +159,10 @@ function art(id,paint){
 
 // Nermin. The loom is a brass wheel, each shuttle has its own two hinges.
 art(2,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,needle,gear,tulip})=>{
- const y=1.55*sin(2.5*t)+4*p,x=-8*p;
+ const last=motion(c).options.last;
+ const {shock=0,sink=0,nod=0,bow=0,hem:trail=0,slip=0}=last||{};
+ const y=1.55*sin(2.5*t)*(1-sink)+4*p+43*sink-3*shock;
+ const x=-8*p+9*shock+7*sink-6*bow;
  const hands=[];
  place(x,y,0,()=>{
   gear(9,-112,44,.08*t+.6*p);
@@ -158,7 +176,7 @@ art(2,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ne
    const ex=s*([62,77,68][i]+5*f+10*reach),ey=[-165,-139,-63][i]+4*m;
    const hx=s*([90,105,89][i]+m*4+16*reach),hy=[-160,-106,-42][i]+f*5+[-11,0,10][i]*reach;
    const a=[-.47,.14,.72][i]+.13*m-.21*reach;
-   const chain=`M${ax} ${ay}Q${ex} ${ey-19} ${hx} ${hy}`;
+   const chain=`M${ax} ${ay}Q${ex} ${ey-19+24*slip} ${hx} ${hy}`;
    L(chain,ink,4);L(chain,'#db9748',1.1);
    segment(ax,ay,ex,ey,7.9,bone);segment(ex,ey,hx,hy,6.8,bone);
    hub(ex,ey,8.2);hub(hx,hy,5.5);
@@ -181,11 +199,15 @@ art(2,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ne
  // Hem stays on the boards as the bust rises.
  for(let s of [1,-1]){
     const f=step(c,s,18);
-    place(s*18+f.x,-10+f.y,f.roll,()=>{
+    place(s*18+f.x+(s>0?14:-10)*sink,-10+f.y-4*sink,f.roll+s*.24*sink,()=>{
     P('M-7 -12H6L8 6L-10 8L-18 6L-12 2L-4 2Z',V(-9,8,iron));trim('M-16 5L-10 6L7 5',1.6);
  });}
  place(x,y,0,()=>{
-  const hem=-10-y,sw=4*sin(t*2)+13*p+motion(c).weight*11+motion(c).walk*9;
+  // Heavy fabric pools around the knees. Fold only the skirt, leaving
+  // the brass scissors, collar and unfurling thread at their natural size.
+  c.save();
+  c.translate(0,-97);c.scale(1+.09*sink+.05*trail,1-(43*sink-3*shock)/87);c.translate(0,97);
+  const hem=-10-(y-43*sink+3*shock),sw=4*sin(t*2)+13*p+motion(c).weight*11+motion(c).walk*9+14*trail;
   const skirt=`M-18 -97Q-27 -52 -52 ${hem-5}L-28 ${hem}L-6 -42L3 ${hem}Q48 ${hem+7} ${76+sw} ${hem-6}Q41 -40 24 -96Z`;
   P(skirt,G(-49,-16,69,-49,['#180e26','#8d2750','#330b30','#781344','#351333','#952340','#371129']),ink,2.75,[-54,-99,146,100]);
   P(`M-5 -87Q8 -32 4 ${hem-1}L26 ${hem}Q12 -52 12 -90M17 -81Q40 -8 65 ${hem-6}L42 ${hem-6}Z`,'#180d29a6',null);
@@ -198,12 +220,15 @@ art(2,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ne
   }
   L('M24 -26Q25 -43 17 -51Q10 -63 23 -58Q30 -53 23 -52Q19 -53 22 -55M25 -43Q31 -35 38 -32',gold,1.25);
   for(let j=0;j<9;j++)bolt(7+j*6,hem-3+sin(j*.5),.85);
+  c.restore();
   // Nermin's human shoulder is independent of the six porcelain limbs.
-  const gx=-31-29*p,gy=-86-9*p+2*sin(t*2);
+  const pivot=.24*shock-.79*bow-.095*nod;
+  c.save();c.translate(0,-94);c.rotate(pivot);c.translate(0,94);
+  const gx=-31-29*p-6*slip+19*bow,gy=-86-9*p+2*sin(t*2)+20*slip-4*bow;
   const z=window.RainMortalSkins;
   if(z?.loaded){
     z.arm(c,-12,-123,gx+7,gy+1,29,1.39,0,-1);
-    z.coat(c,'2',17,-125,130,-.064*p+.021*sin(1.9*t),-.056*p+.028*sin(2*t),1.02);
+    z.coat(c,'2',17,-125,130,-.064*p+.021*sin(1.9*t),-.056*p+.028*sin(2*t)-.19*nod,1.02,!!last);
     z.arm(c,17,-125,gx+18,gy+6,34,1.65);
     z.pin(c,17,-125,6.6,'#c73b83');
     tulip(10,-70,-.25,.64);
@@ -212,8 +237,16 @@ art(2,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ne
     E(-5,-151,22,H(-21,15,bone),ink,1.9,29);hub(-16,-151,5);
     segment(17,-126,gx+10,gy+3,7,plum);
   }
-  place(gx,gy,-.27+.19*p,()=>{
-    for(let s of [1,-1])place(0,0,s*(.31-.275*p),()=>{
+  c.restore();
+  // Unclasp, drop, strike the ground, bounce once. The tips close on
+  // arrival. Until the release the hinge is exactly between both hands.
+  const drop=last&&window.RainFall?.loose(last.time,.22,.53,18);
+  const tx=gx*cos(pivot)-(gy+94)*sin(pivot),ty=-94+gx*sin(pivot)+(gy+94)*cos(pivot);
+  const spread=drop?.u||0,finish=drop?.y||0;
+  const ax=drop?tx+(-92-x-tx)*drop.x:tx;
+  const ay=drop?ty+(-12-y-ty)*finish-drop.lift-26*Math.sin(PI*spread)**2:ty;
+  place(ax,ay,(-.27+.19*p+pivot)*(1-spread)-PI*spread+(drop?.hop||0)*.22,()=>{
+    for(let s of [1,-1])place(0,0,s*((.31-.275*p)*(1-finish)+.025*finish),()=>{
       P('M-61 0L-39 -5L0 -4L15 -1V2L-42 2Z',V(-5,2,bone),ink,1.45);
       L('M-54 0H-2',pearl,.95);
       E(17,0,8,null,ink,5,5.5);E(17,0,8,null,gold,2.4,5.5);
@@ -226,8 +259,13 @@ art(2,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ne
 
 // Rauf. He carries his own dry dock. A tug's wheelhouse forms the brow.
 art(3,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,gear})=>{
- const fire='#ff671c',foam='#47efd2';
- const roll=sin(1.8*t),lift=-1.7*roll-4*p;
+ const last=motion(c).options.last;
+ const {age=0,shock=0,sink=0,bow=0,nod=0,settle=0,slip=0,hem:drag=0}=last||{};
+ const fire=age>1.4?'#6c3735':age>1.18?'#ac482b':'#ff671c',foam=age>1.42?'#26505b':'#47efd2';
+ const roll=sin(1.8*t)*(1-sink),lift=-1.7*roll-4*p+21*sink+6*bow;
+ const list=.072*shock-.116*sink+.055*settle-.058*bow;
+ const surge=-7*p-11*sink+6*shock;
+ const clock=t-Math.max(0,age-.64)*.8;
  function chain(x,y,X,Y,n){
    const a=atan2(Y-y,X-x);
    for(let j=0;j<n;j++)place(x+(X-x)*j/n,y+(Y-y)*j/n,a,()=>{
@@ -243,39 +281,50 @@ art(3,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
  }
  // Feet are riveted pontoons wrapped around independent paddle wheels.
  for(let s of [-1,1]){
-   place(s*58,-25,0,()=>{
+   place(s*(58+17*sink+8*drag),-25+4*sink-.8*settle,s*.068*sink,()=>{
      P('M-48 -9L-36 -21H29L45 -6L52 14L43 22H-49L-56 14Z',V(-19,21,teal),ink,3,[-56,-23,110,48]);
      for(let k=-3;k<4;k++){
        const a=k*13;
        P(`M${a-6} 11l2 -3h10l2 12h-14Z`,V(6,20,iron),ink,1.25);
        L('M'+(a-3)+' 17h7','#ad8c77',1.3);
      }
-     gear(-24,-3,16,t*.28+p-motion(c).travel/16,copper);gear(24,-3,16,t*.28+p-motion(c).travel/16,copper);
+     gear(-24,-3,16,clock*.28+p-motion(c).travel/16+s*(1.32*sink+.33*drag),copper);gear(24,-3,16,clock*.28+p-motion(c).travel/16+s*(1.32*sink+.33*drag),copper);
      segment(-22,-3,21,-3,5.6,copper);
    });
  }
- place(-7*p,lift,0,()=>{
-   // Crane, tension ropes and a swaying hook.
+ place(surge,lift,list,()=>{
+   // The crane breaks at its bearing. The hook stays vertical under its
+   // own weight; the chain pays out until its flukes hit the board.
+   const hinge=.62*bow+.2*nod-.105*shock+.05*settle;
    const ax=127+7*roll+11*p,ay=-108-11*p;
-   const drop=52*lag*lag,hookX=ax-6*roll-10*(p-lag),hookY=ay+25+drop;
+   c.save();c.translate(54,-98);c.rotate(hinge);c.translate(-54,98);
+   const drop=52*lag*lag;
+   const hookX=ax-6*roll-10*(p-lag),hookY=ay+25+drop;
    L(`M18 -121L72 -186L${ax} ${ay-26}L47 -111M72 -181L51 -97`,ink,4);
    L(`M18 -121L72 -186L${ax} ${ay-26}L47 -111M72 -181L51 -97`,'#b67c55',1.4);
    P('M39 -84L46 -140L71 -186L83 -177L70 -80Z',H(40,80,copper),ink,2.6,[38,-186,52,115]);
    P('M51 -98L54 -140L71 -172L65 -97Z','#291d31',ink,1.5);
    L('M49 -109L65 -120L54 -135L68 -143L62 -153L71 -164',gold,1.7);
    segment(69,-179,ax,ay-26,6,copper);hub(71,-179,7,fire);hub(ax,ay-26,7,fire);
-   // A delayed payout follows the boom. The eye stays attached to the chain.
-   chain(ax,ay-20,hookX,hookY,Math.max(7,Math.round((45+drop)/6.65)));
-   anchor(hookX,hookY,.25*roll+.21*(lag-p),1.19);
+   c.restore();
+   const cableX=54+(ax-54)*cos(hinge)-(ay+78)*sin(hinge);
+   const cableY=-98+(ax-54)*sin(hinge)+(ay+78)*cos(hinge);
+   const hookSwing=sin(age*9)*Math.exp(-1.4*age);
+   const ux=hookX+18*hookSwing+18*slip;
+   const stop=(-44-lift-ux*sin(list))/cos(list);
+   const uy=hookY+(stop-hookY)*sink-4*settle;
+   chain(cableX,cableY,ux,uy,Math.max(5,Math.round(hypot(ux-cableX,uy-cableY)/6.65)));
+   anchor(ux,uy,.25*roll+.21*(lag-p)+.36*hookSwing-list,1.19);
    if(lag>.89){const w=(lag-.89)/.11;light(hookX,hookY+38,23*w,foam);
      for(let k=-2;k<=2;k++){const q=(t*2+k*1.52+8)%1;
      dot(hookX+12*k*q,hookY+37-12*q*Math.abs(k),w*(1-q)*2.4,foam)}}
    // Two stacks, with soot and free sparks.
-   for(let j=1;j>=0;j--)place(j*26-3,-135+13*j,.13,()=>{
+   for(let j=1;j>=0;j--)place(j*26-3,-135+13*j,(.13+.1*shock)+(j?.98:-.84)*(j?nod:bow),()=>{
      for(let k=0;k<8;k++){
-       const u=(t*.52+k/8)%1,dx=8*u+u*18*sin(k*.9+t);
-       E(dx,-43-11*u,3+4*u,'rgba(19,16,37,'+(.42-.4*u)+')',null);
-       dot(dx+3,-43-u*13,.95,fire);
+       const u=(t*.52+k/8)%1,dx=8*u+u*18*sin(k*.9+t)+slip*u*12;
+       const pressure=1+2*sink-2.7*drag;
+       E(dx,-43-(11+15*pressure*slip)*u,3+(4+5*slip)*u,'rgba(19,16,37,'+((.42-.4*u)*(1-.73*drag))+')',null);
+       if(age<1.3)dot(dx+3,-43-u*13,.95,fire);
      }
      P('M-10 18L-11 -43H10L12 18Z',H(-11,11,iron),ink,2.1,[-12,-44,24,64]);
      P('M-11 -32H10V-14H-11Z',H(-11,10,['#731b28','#df282b','#7e1723']));
@@ -313,18 +362,18 @@ art(3,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
    for(let j=0;j<3;j++)hub(23+j*16,-110+j*5,6.9,foam);
    if(window.RainMortalSkins?.loaded){
      c.save();
-     c.clip(new Path2D('M-26 -114Q14 -130 55 -118L88 -96L111 -89L99 -46L83 -31H-33Z'));
+     c.clip(outline('M-26 -114Q14 -130 55 -118L88 -96L111 -89L99 -46L83 -31H-33Z'));
      RainMortalSkins.foundry(c,4,41,-77,147,91,.035*roll);
      c.restore();
    }
-   gear(3,-68,29,-.21*t-p,copper);E(3,-68,17,H(-14,20,teal),ink,2);
+   gear(3,-68,29,-.21*clock-p-3.35*sink-.6*drag,copper);E(3,-68,17,H(-14,20,teal),ink,2);
    hub(3,-68,10,fire);light(3,-68,16,fire);
    segment(7,-43,77,-38,6,iron);
    chain(13,-63,83,-56,10);
    anchor(68,-72,-.17+.09*roll,.94);
    // Articulated furnace jaws.
-   const yaw=-10*p;
-   place(-11+yaw,-64,-.02-.03*roll-.198*p,()=>{
+   const yaw=-10*p-5*sink+5*settle;
+   place(-11+yaw,-64,-.02-.03*roll-.198*p-.19*slip+.31*bow,()=>{
      P('M-110 -6L-33 -10L-11 -27L9 2L-22 25L-103 20L-119 7Z',V(-13,22,teal),ink,3.2,[-120,-30,130,60]);
      for(let i=0;i<7;i++){
       const x=-107+i*12;
@@ -334,7 +383,7 @@ art(3,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
      trim('M-116 8L-101 17L-27 21L-9 11');
      L('M-103 7L-29 10','#8b472c',3);
    });
-   place(yaw,-2*p,0,()=>{
+   place(yaw,-2*p+6*bow,0,()=>{
     P('M-126 -93L-107 -116L-46 -123L-18 -108L-5 -79L-31 -65L-119 -67L-136 -75Z',V(-119,-67,copper),ink,3.2,[-137,-125,135,62]);
     for(let j=0;j<8;j++){
      const b=-128+j*11.7;
@@ -354,6 +403,17 @@ art(3,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
    hub(-28+yaw,-75,13,fire);
    segment(-25+yaw,-70,-14,-39,6.2,copper);hub(-15,-39,6);
    chain(69,-92,68,-74,3);
+   // Steam bleeds from the stripped pressure wheel, then fades.
+   if(last&&age>.4&&age<2.2){
+     c.save();
+     const fade=Math.min(1,(age-.4)*6,(2.2-age)*2.6);
+     for(let j=0;j<7;j++){
+       const u=((age-.4)*.86+j/7)%1;
+       c.globalAlpha=fade*(1-u)*.21;
+       E(10-58*u-9*u*sin(j*2+age*5),-69-52*u*u-6*sin(j),3+15*u,'#bcece5',null);
+     }
+     c.restore();
+   }
    if(p>.05){
     light(-118,-61,21*p,fire);
     for(let i=0;i<7;i++)dot(-127-21*((i/7+2*t)%1),-58+sin(7*i+4*t)*7,1.25*p,gold);
@@ -363,24 +423,37 @@ art(3,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
 
 // Leyla. The host's voice animates the faceplate and the folds of her speaker cape.
 art(4,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,gear})=>{
- const talk=.5+.31*sin(t*10)+.19*cos(t*17),w=sin(t*2.3),v=cos(t*2.3),blue='#457cff';
- const x=-8*p+1.5*v,y=2*w+4*p, mx=-68-27*p+2*v,my=-134+3*w-6*p;
+ const last=motion(c).options.last;
+ const {shock=0,sink=0,nod=0,bow=0,slip=0,age=0,hem:train=0}=last||{};
+ const quiet=last?Math.min(1,age*2.7):0;
+ const talk=(.5+.31*sin(t*10)+.19*cos(t*17))*(1-quiet),w=sin(t*2.3),v=cos(t*2.3),blue='#457cff';
+ const x=-8*p+1.5*v+12*shock+14*sink-3*bow,y=2*w+4*p+42*sink;
+ const drift=.18*shock-.64*bow-.06*nod;
+ // Her last note cracks. The stage hand loses the beat, the three
+ // horns fold one after the next, then the microphone rolls clear.
+ const micDrop=last&&window.RainFall?.loose(last.time,.11,.62,24);
+ const fall=micDrop?.u||0;
+ const mx0=-68-27*p+2*v+9*shock,my0=-134+3*w-6*p+15*quiet;
+ const mx=mx0+(-103-mx0)*(micDrop?.x||0),my=my0+(-17-my0)*(micDrop?.y||0)-(micDrop?.lift||0);
+ const hip=(dx,dy)=>[x+dx*cos(drift)-(dy+79)*sin(drift),y-79+dx*sin(drift)+(dy+79)*cos(drift)];
  // Mirrored brass heels.
  for(let s of [1,-1]){
    const f=step(c,s,24),w=motion(c).walk;
-   const k=(s===1?10+7*p:-19-8*p)*(1-.54*w)+f.knee,b=(s===1?30+5*p:-14-7*p)*(1-.66*w)+f.x;
+   const k=(s===1?10+7*p:-19-8*p)*(1-.54*w)+f.knee-(s===1?-5:11)*sink;
+   const b=(s===1?30+5*p:-14-7*p)*(1-.66*w)+f.x+(s===1?26:-21)*sink;
+   const knee=-44-f.up+sink*(s===1?34:4),toe=-5+f.y-(s===1?7:0)*shock;
    if(window.RainMortalSkins?.loaded){
-     RainMortalSkins.bone(c,0,x+s*9,-79+y,k,-44-f.up,22,.2,.15);
-   }else segment(x+s*9,-79+y,k,-44-f.up,8,s===1?hot:cobalt);
-   place(b,-5+f.y,f.roll,()=>{
+     RainMortalSkins.bone(c,0,x+s*9,-79+y,k,knee,22,.2,.15);
+   }else segment(x+s*9,-79+y,k,knee,8,s===1?hot:cobalt);
+   place(b,toe,f.roll+(s===1?.59:.04)*sink,()=>{
      P('M-7 -9L3 -10L6 3H3L0 -2L-8 3H-21L-20 0Z',V(-9,3,cobalt),ink,1.9);
      trim('M-19 2H-8L1 -3L4 2',1.5);
    });
    if(window.RainMortalSkins?.loaded){
-     RainMortalSkins.bone(c,1,k,-43-f.up,b-2,-10+f.y,21,.14,.18);
-   }else segment(k,-43-f.up,b-3,-11+f.y,7.5,cobalt);
-   hub(k,-44-f.up,6,pink);
-   beam(`M${k-4} ${-39-f.up}L${b-6} ${-14+f.y}`,s===1?pink:ice,1.15);
+     RainMortalSkins.bone(c,1,k,knee+1,b-2,toe-5,21,.14,.18);
+   }else segment(k,knee+1,b-3,toe-6,7.5,cobalt);
+   hub(k,knee,6,pink);
+   beam(`M${k-4} ${knee+5}L${b-6} ${toe-9}`,s===1?pink:ice,1.15);
  }
  // The vintage loudspeakers pivot on their arms and face the audience.
  function horn(x,y,a,scale){
@@ -403,16 +476,19 @@ art(4,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
    },scale);
  }
  place(x,y,0,()=>{
+   c.translate(0,-79);c.rotate(drift);c.translate(0,79);
    for(let j=0;j<3;j++){
      const echo=p+(lag-p)*j*.5;
-     const xx=78+24*echo-12*Math.abs(j-1)+6*sin(t*2+j),yy=-167+j*43+3*w;
-     const q=(j-1)*(.65+.22*echo);
+     const u=Math.max(0,Math.min(1,(age-j*.115)/.63)),tip=u*u*(3-2*u);
+     const xx=78+24*echo-12*Math.abs(j-1)+6*sin(t*2+j)+22*tip;
+     const yy=-167+j*43+3*w+tip*(35-j*14);
+     const q=(j-1)*(.65+.22*echo)+1.26*tip-.11*shock;
      const d=`M17 -121Q${xx-55} ${yy-20*(j-1)} ${xx-12} ${yy}`;
      L(d,ink,10);L(d,'#3744b4',7);L(d,'#f46da6',1.2);
      horn(xx,yy,q,j===1?1.08:.81);
    }
    // Tuxedo train in interleaved fuchsia satin, wired with a graphic equalizer.
-   place(14,-95,-.08*w-.37*p,()=>{
+   place(14,-95,-.08*w-.37*p-.29*slip+.36*train,()=>{
     P('M-19 -5Q8 -30 25 -16L44 28L76 61L44 58L50 73Q6 59 -19 -5Z',G(-12,6,68,51,cobalt),ink,2.7,[-21,-22,100,100]);
     P('M-8 3Q30 26 66 56L41 49L46 67Q5 39 -8 3Z',G(-4,5,51,60,hot),ink,1.4,[-10,3,82,69]);
     trim('M-9 3Q12 50 47 70L42 54L71 59L43 31L22 -13');
@@ -422,14 +498,14 @@ art(4,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
     }
    });
    // Right hand cues the broadcast.
-   const u=54+21*p,r=-93+24*p+4*w;
+   const u=54+21*p-12*quiet-11*bow,r=-93+24*p+4*w-20*shock+24*quiet;
    if(window.RainMortalSkins?.loaded){
      RainMortalSkins.arm(c,15,-123,u,r,33,1.58,0,-1);
    }else{
      segment(18,-126,41,-100,7.1,cobalt);hub(41,-100,6,pink);
      segment(41,-100,u,r,5.4,hot);
    }
-   place(u,r,-.4+.83*p,()=>{
+   place(u,r,-.4+.83*p+1.3*slip,()=>{
     // A fan of fingers and a velvet cuff. The hand conducts, leading
     // the elbow for the held note and relaxing after the broadcast.
     P('M-6 -5L3 -7L9 -6L12 -2L10 4L4 6L-5 4Z',V(-7,6,cobalt),ink,1.6);
@@ -451,7 +527,7 @@ art(4,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
    });
    const z=window.RainMortalSkins;
    if(z?.loaded){
-     z.coat(c,'4',19,-123,123,-.085*p+.022*w,.035*w-.08*p);
+     z.coat(c,'4',19,-123,123,-.085*p+.022*w,.035*w-.08*p-.19*nod,1,!!last);
      // Receiver on her collar, and a pair of indicator needles that
      // articulate with the voice even with particles switched off.
      for(let k=0;k<6;k++){
@@ -467,13 +543,18 @@ art(4,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
    }
  });
  // Braided signal cable and the singer's arm.
- const tilt=-.17+.24*p,gx=mx-31*sin(tilt),gy=my+31*cos(tilt);
+ const tilt=-.17+.24*p-1.35*fall+.24*(micDrop?.hop||0);
+ const [sx,sy]=hip(18,-123);
+ const held=last?Math.min(1,fall*2.7):0;
+ const open=held*held*(3-2*held);
+ const gx=(mx-31*sin(tilt))*(1-open)+(sx-46+13*bow)*open;
+ const gy=(my+31*cos(tilt))*(1-open)+(sy+48+5*nod)*open;
  const cable=`M${mx-40*sin(tilt)} ${my+40*cos(tilt)}C-79 14 -36 -1 11 -28Q42 -47 21 -83`;
  if(!motion(c).options.taut){L(cable,ink,4.2);L(cable,'#ee5da7',1.2)}
  if(window.RainMortalSkins?.loaded){
-   RainMortalSkins.arm(c,18+x,-123+y,gx,gy,48,1.78);
-   RainMortalSkins.pin(c,19+x,-122+y,5.5,pink);
- }else segment(-18+x,-125+y,gx,gy,6,hot);
+   RainMortalSkins.arm(c,sx,sy,gx,gy,48,1.78);
+   RainMortalSkins.pin(c,sx+1,sy+1,5.5,pink);
+ }else segment(sx,sy,gx,gy,6,hot);
  place(mx,my,tilt,()=>{
    P('M-4 8V42H4V8Z',H(-4,4,brass));
    P('M-13 -8Q-13 -19 0 -19Q13 -19 13 -8V7Q12 18 0 18Q-13 18 -13 7Z',H(-13,13,bone),ink,2.35);
@@ -482,6 +563,15 @@ art(4,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
    }
    trim('M-15 -4V11Q-14 21 0 21Q14 21 15 11V-4M0 -16V15',2.7);
    lens(0,0,3,pink);hub(14,1,4,ice);
+   c.save();c.globalAlpha*=1-quiet;
+   for(let k=0;k<3;k++){
+    const a=19+9*k+talk*2;
+    beam(`M${-a} ${-7-k*5}Q${-a-8-k*3} 0 ${-a} ${7+k*5}`,k===1?ice:pink,1+talk*.6+p*.5);
+   }
+   c.restore();
+ });
+ place(gx,gy,tilt*(1-open)-.7*open,()=>{
+   c.translate(0,-31);
    P('M-6 26L2 23L11 27L12 33L7 39L-4 38L-8 32Z',H(-7,9,cobalt),ink,1.65);
    trim('M9 26L11 32L7 37',1.4);
    for(let j=0;j<4;j++)place(-.4,26.8+3*j,-.12+.07*j,()=>{
@@ -491,10 +581,6 @@ art(4,({t,p,lag,c,place,G,H,V,P,L,E,dot,trim,light,beam,lens,bolt,hub,segment,ge
    P('M6 33L2 31L-1 27L2 25L7 27L9 30Z',V(25,32,hot),ink,1.07);
    L('M2 26L6 28L7 30',pearl,.86);
    lens(6,34,1.42,pink);
-   for(let k=0;k<3;k++){
-    const a=19+9*k+talk*2;
-    beam(`M${-a} ${-7-k*5}Q${-a-8-k*3} 0 ${-a} ${7+k*5}`,k===1?ice:pink,1+talk*.6+p*.5);
-   }
  });
 });
 
@@ -722,9 +808,14 @@ function pen(c){
 draft[5]=function(c,t,pose=0,lag=pose){
  const {l,f,at,dot,g,halo,pin,line,limb}=pen(c);
  const a=pose,r=sin(t*2.65),q=sin(t*4),sil=g(-23,-12,35,6,'#ffffff','#bcdbef','#7899bd','#eefcff','#5c7193');
- // A split shutter opens behind the copied body, keeping the preceding guard.
- at(75+6*r+12*Math.abs(a-lag),-8+2*q,-.065-.038*lag,()=>{
-   c.globalAlpha*=.40+.06*r+.25*Math.abs(a-lag);
+ // The last recorded guard runs out of film from the feet up.
+ const last=motion(c).options.last;
+ const {shock=0,sink=0,slip=0,nod=0,bow=0,hem=0,settle=0}=last||{};
+ if(slip<1)at(75+6*r+12*Math.abs(a-lag)-34*slip,-8+2*q-13*slip,-.065-.038*lag,()=>{
+   if(slip){
+     c.beginPath();c.rect(-195,-193,290,210-204*slip);c.clip();
+   }
+   c.globalAlpha*=(.40+.06*r+.25*Math.abs(a-lag))*(1-.82*slip);
    f('M-8 -146L-23 -154L-18 -137L-11 -125L-30 -113L-45 -88L-24 -75L-12 -83L-23 -54L-36 -17L-49 -9L-21 -11L2 -49L21 -27L26 -11L19 -4L44 -6L32 -32L48 -24L27 -73L48 -69L36 -112L14 -126L19 -147L38 -173L9 -155L-2 -164Z','#15405f',ice,1.5);
    // The stored guard crosses a beat after the host; stencil and steel
    // meet at one wrist even when the viewer jumps straight to impact.
@@ -759,16 +850,17 @@ draft[5]=function(c,t,pose=0,lag=pose){
    })
  }
  const rig=motion(c),weight=rig.weight,move=rig.walk;
- const drop=a*8+2.3*rig.lift-1.35*r,hx=-a*16+weight*2.6,hy=-82+drop;
+ const drop=a*8+2.3*rig.lift-1.35*r*(1-sink),hx=-a*16+weight*2.6+10*shock+14*slip-9*bow,hy=-82+drop+31*sink;
+ const brace=-a*.18+.034*weight+.196*shock-.18*sink-.22*bow+.076*settle;
  // Each armoured boot rolls around the ball as that leg comes through.
  // Keep a long back leg in guard; drive from it when lunging.
  for(const dir of [1,-1]){
    const q=step(c,dir,27),load=dir<0?a:lag;
-   const x=(dir>0?47:-39)*(1-.77*move)+q.x-(dir<0?load*13:2*load);
-   const y=-1+q.y;
+   const x=(dir>0?47+13*slip:-39-8*sink)*(1-.77*move)+q.x-(dir<0?load*13:2*load);
+   const y=-1+q.y-(dir>0?2*sink:0);
    const hip=hx+dir*10,dx=x-hip,dy=y-9-hy;
    const len=Math.max(1,hypot(dx,dy)),bend=Math.sqrt(Math.max(0,40*40-len*len*.25));
-   const kx=hip+dx*.62-bend*dy/len,ky=hy+dy*.62+bend*dx/len;
+   const kx=hip+dx*.62-bend*dy/len,ky=Math.min(-16,hy+dy*.62+bend*dx/len);
    const rot=atan2(kx-x,y-8-ky);
    at(hip,hy,atan2(ky-hy,kx-hip),()=>{
      const d=hypot(ky-hy,kx-hip);
@@ -780,9 +872,9 @@ draft[5]=function(c,t,pose=0,lag=pose){
    });
    at(x,y,q.roll*.57,()=>boot(0,0,rot-q.roll*.57));
  }
- at(hx,hy,-a*.18+.034*weight,()=>{
+ at(hx,hy,brace,()=>{
    // Wind-borne archive leaves and paired blue silk tails.
-   at(8,-50,.075*q+.13*lag,()=>{
+   at(8,-50,.075*q+.13*lag-.14*shock-.18*sink+.96*hem,()=>{
      f('M0 3C27 -20 53 9 99 -17L82 1L103 -3C75 20 32 0 4 16Z',g(0,0,73,0,navy,'#248ead',ice,'#5080b4'));
      l('M16 2Q54 5 84 -8M22 10Q46 5 83 4',frost,1.4)
    });
@@ -817,13 +909,18 @@ draft[5]=function(c,t,pose=0,lag=pose){
      l('M7 -2L70 -3L80 -5',ice);for(const x of [10,14,70,75])line(x,-4,x,2,gold,2);
    });
    if(window.RainMortalSkins?.loaded){
-     RainMortalSkins.coat(c,'5',17,-36,112,.027*r,-.078*a+.028*r);
+     RainMortalSkins.coat(c,'5',17,-36,112,.027*r-.06*bow,-.078*a+.028*r+.11*shock-.31*nod);
    }else{
      f('M-21 -45H17L24 -5L0 5L-22 -8Z',sil);
      pin(-4,-62,15);
    }
    // Sword hand, elbow and sleeve follow the cut.
-   const hx=-41-7*a,hy=-6-9*a,blade=.49-a*1.09;
+   // His left hand drives the point into the deck. The second hand
+   // stays nineteen units back along the hilt as his rear knee folds.
+   const hx=-41-7*a-4*sink+6*nod,hy=-6-9*a-8*sink-7*nod;
+   const height=-82+drop+31*sink+hx*sin(brace)+hy*cos(brace);
+   const planted=Math.asin(Math.max(-1,Math.min(0,(height+1.2)/hypot(100,14))))-atan2(14,100)-brace;
+   const blade=(.49-a*1.09+.19*shock)*(1-slip)+planted*slip;
    const gx=hx+19*cos(blade),gy=hy+19*sin(blade);
    function glove(x,y){
     at(x,y,blade,()=>{
@@ -863,7 +960,7 @@ draft[5]=function(c,t,pose=0,lag=pose){
      line(23,-3,23,3,gold,3);halo(-15,0,11,ice)
    });
    glove(hx,hy);
-   const elbowX=12-13*a,elbowY=-12-2*a;
+   const elbowX=12-13*a-7*sink,elbowY=-12-2*a-7*nod;
    limb(13,-36,elbowX,elbowY,9,navy,ice);
    limb(elbowX,elbowY,gx,gy,7,steel,frost);
    at(gx,gy,atan2(elbowY-gy,elbowX-gx),()=>{
@@ -887,7 +984,13 @@ draft[5]=function(c,t,pose=0,lag=pose){
  c.restore()
 };
 draft[6]=function(c,t,pose=0,lag=pose){
- const {l,f,at,dot,g,halo,pin,line,limb}=pen(c),a=pose,b=sin(t*1.92),pulse=.5+.5*sin(t*3);
+ const last=motion(c).options.last;
+ const {shock=0,sink=0,nod=0,bow=0,slip=0,hem=0,settle=0,time=0}=last||{};
+ const {l,f,at,dot,g,halo,pin,line,limb}=pen(c),a=pose,b=sin(t*1.92)*(1-sink),pulse=(.5+.5*sin(t*3))*(1-hem);
+ // Pair the front knees first. The haunches take a second, slower
+ // load while the crown swings freely on its own brass collar.
+ const front=44*sink+4*bow,back=9*sink+22*hem;
+ const pitch=-Math.atan2(front-back,118),sway=6*shock-9*sink+5*hem;
  const lacquer=g(-12,-28,17,16,'#6b9596','#1c4e55','#132836','#070f20','#275059');
  const brass=g(-25,-25,6,29,'#bf6b27',sun,'#b06630','#865025','#f7c96f');
  function tulip(x,y,angle,size=1){
@@ -945,13 +1048,13 @@ draft[6]=function(c,t,pose=0,lag=pose){
   });
   c.restore()
  }
- leg([-18,-83+6*a],[-7+3*a,-50],[-15,-29],[-20,-9],true);
- leg([59,-85],[48,-52],[68,-38],[55,-9],true);
- at(83,-99+b,-.16-.21*a+.1*sin(4*t),()=>{
+ leg([-18+sway,-83+front+6*a],[-7+3*a-34*sink,-50+33*sink],[-15+3*sink,-29+17*sink],[-20+23*sink,-9],true);
+ leg([59+sway,-85+back],[48-19*hem,-52+.67*back],[68,-38+.79*back],[55+14*hem,-9],true);
+ at(83+sway,-99+b+back,-.16-.21*a+.1*sin(4*t)+.30*sink+.60*nod-.22*settle,()=>{
   f('M-4 -3Q16 -21 40 -20L29 -10L41 -12Q27 2 8 4L-5 10Z',lacquer);
   l('M1 0L32 -16M5 2L30 -7',gold,1.5);l('M3 2L29 -11',jade,1.1)
  });
- at(17,-90+b*1.7+5*a,-.117*a,()=>{
+ at(17+sway,-90+b*1.7+5*a+(front+back)*.5,-.117*a+pitch,()=>{
    f('M-73 -9Q-61 -32 -35 -27Q-3 -18 31 -25Q70 -38 80 -9Q85 4 68 23L43 24L34 13Q6 23 -15 21L-36 31L-60 25Q-75 17 -73 -9Z',g(-23,-30,-14,28,'#809492','#18363f',coal,'#143544',coal));
    l('M-56 -17Q-41 -26 -17 -20Q12 -16 36 -22Q61 -29 72 -14',gold,2.4);
    for(let i=0;i<6;i++)at(-22+9*i,10,-.18,()=>{
@@ -962,22 +1065,23 @@ draft[6]=function(c,t,pose=0,lag=pose){
    for(let i=0;i<7;i++)at(-20+8*i,-10-(i-2)**2*.31,.7,()=>f('M-2 -2H2V2H-2Z',i%2?jade:sun,ink,.7));
    if(window.RainMortalSkins?.loaded)RainMortalSkins.foundry(c,1,6,-1,159,79,-.013*a);
    // A single brass bell catches each step.
-   at(2,15,.17*sin(t*3.7)+.32*(lag-a),()=>{
+   at(2,15,.17*sin(t*3.7)+.32*(lag-a)-pitch+.52*sink*sin(time*16)*Math.exp(-1.8*Math.max(0,time-.86)),()=>{
     line(0,0,0,12,gold,2);dot(0,17,3,ink,gold);
     f('M-6 15L-3 8Q0 5 3 8L6 15Z',brass,ink,1.5);line(-4,13,4,13,sun,1)
    });
    scalePlate(55,-1,1.18,.2);scalePlate(35,-9,.68,-.16);
    scalePlate(-29,-9,.86,-.36);scalePlate(-55,-1,1.25,-.3);
  });
- leg([75,-82+2*b],[62-7*a,-54+2*b],[95,-36],[88,-9]);
- leg([-39,-81+7*a],[-54-7*a,-53+5*a],[-51-3*a,-31],[-63,-9]);
- scalePlate(74,-84+2*b,.87,.3);scalePlate(-42,-83+5*a,.9,-.2);
+ leg([75+sway,-82+2*b+back],[62-7*a-16*hem,-54+2*b+.7*back],[95,-36+.67*back],[88+15*hem,-9]);
+ leg([-39+sway,-81+7*a+front],[-54-7*a-15*sink,-53+5*a+40*sink],[-51-3*a+10*sink,-31+19*sink],[-63+37*sink,-9]);
+ scalePlate(74+sway,-84+2*b+back,.87,.3+pitch);scalePlate(-42+sway,-83+5*a+front,.9,-.2+pitch);
  // Flexible linkage, with overlapping throat panels between skull and shoulders.
- const hx=-62-9*a,hy=-123+46*a+b*1.5;
- limb(-32,-95,hx,hy,16,coal,sun);
+ const hx=-62-9*a+8*shock-10*sink-19*bow,hy=-123+46*a+b*1.5-11*shock+front+3*bow+2*nod;
+ const neckX=-32+sway,neckY=-95+front;
+ limb(neckX,neckY,hx,hy,16,coal,sun);
  for(let i=0;i<5;i++){
   let u=i/5;
-  at(-32+(hx+32)*u,-95+(hy+95)*u,-.68-1.28*a,()=>{
+  at(neckX+(hx-neckX)*u,neckY+(hy-neckY)*u,-.68-1.28*a-.59*bow,()=>{
    f('M-18 -11L1 -8L21 -13L17 2L-8 7L-19 1Z',lacquer,ink,2);
    f('M-16 -8L-4 -5L14 -9L5 -5L7 -3L-7 -1L-14 -4Z',g(-17,0,14,-6,'#477178','#253f4b','#12303a'),null);
    l('M-16 -2L-8 4L15 0L18 -7',gold,1.6);line(-8,0,6,-3,jade,1.3);
@@ -985,7 +1089,7 @@ draft[6]=function(c,t,pose=0,lag=pose){
    dot(12,-5,1,gold);dot(-13,-2,.85,sun);
   })
  }
- at(hx,hy,-.76*a+.02*sin(2*t),()=>{
+ at(hx,hy,-.76*a+.02*sin(2*t)+.25*shock-.19*sink-.20*bow+.098*settle,()=>{
    function bud(x,y,s,k){
     at(x,y,.26*sin(k*11),()=>{
      halo(0,0,(8+pulse*4)*s,'#ffac31');
@@ -999,7 +1103,7 @@ draft[6]=function(c,t,pose=0,lag=pose){
     c.save();c.translate(-.55,-.8);l(d,h?'#ffda79':'#7adea4',w*.31);c.restore()
    }
    // The crown tilts on a collar as the Keeper bows.
-   at(0,0,.48*a+.02*lag,()=>{
+   at(0,0,.48*a+.02*lag-.21*shock+.12*sink+.26*nod-.11*settle,()=>{
    branch('M0 -6Q-24 -21 -31 -43L-28 -62',7,false);
    branch('M-30 -39L-46 -39L-59 -53M-46 -39L-52 -29L-71 -31',3.5,false);
    branch('M-31 -48L-42 -54L-46 -68M-59 -53L-58 -63M-52 -29L-55 -21M-33 -45L-17 -50L-12 -60',2.4,false);
@@ -1264,10 +1368,14 @@ draft['6b']=function(c,t,pose=0,lag=pose){
  const step=(c,...v)=>window.RainMortalArt.foot(c,...v),motion=c=>window.RainMortalArt.motion(c);
  const ink='#0b0a18',gold='#d49645',sun='#fff2b3',dim='#693735',cyan='#54fff0',cool='#79bdd0';
  const paths=new Map();
+ function contour(d){
+  let a=paths.get(d);
+  if(!a){a=new Path2D(d);if(paths.size<840&&!/\.\d{4}/.test(d))paths.set(d,a)}
+  return a;
+ }
  function brush(c){
   function shape(d,f,s=ink,w=2.35){
-   let a=paths.get(d);
-   if(!a){a=new Path2D(d);if(paths.size<840&&!/\.\d{4}/.test(d))paths.set(d,a)}
+   const a=contour(d);
    if(f){c.fillStyle=f;c.fill(a)}
    if(s){c.strokeStyle=s;c.lineWidth=w;c.stroke(a)}
   }
@@ -1345,14 +1453,15 @@ draft['6b']=function(c,t,pose=0,lag=pose){
  D[1]=function(c,t,a=0,lag=a){
   c.save();
   const {p,l,v,e,g,glow,at,bolt,brass,red,steel,gear,ram,rosette}=brush(c);
+  const {buckle=0,roll=0,dip=0,flag=0,power=1,shock=0,echo=0}=motion(c).options.wreck||{};
   const kick=max(0,a-lag),pressure=.43*a+.57*lag;
-  const bob=sin(t*2.1)*2.5+11*pressure,shunt=8*pressure+sin(t*1.3)*1.3;
+  const bob=sin(t*2.1)*2.5*power+11*pressure+13*buckle,shunt=8*pressure+sin(t*1.3)*1.3+5*shock;
   function leg(x,y,k,h,f,dir,r,near){
    const slot=f<0?0:f>80?2:1,foot=step(c,1,20,slot/3);
    const dx=k+sin(t*2.1+x)*2+pressure*dir*12+foot.knee,dy=h+bob*.64-foot.up;
    if(motion(c).options.limbs?.[slot]===false){
      ram(x+shunt,y+bob,(x+dx)/2,y+bob+23,r*.79,false);
-     gear((x+dx)/2,y+bob+23,10,-.4);
+     gear((x+dx)/2,y+bob+23,10,-.4+(slot+1)*buckle);
      l('M'+((x+dx)/2)+' '+(y+bob+24)+'l-5 9 2 7',gold,1.6);
      return;
    }
@@ -1373,7 +1482,7 @@ draft['6b']=function(c,t,pose=0,lag=pose){
   leg(-12,-84,-83,-63,-99,-1,.96,true);
   at(shunt,bob,0,1,()=>{
    // A pair of split standards, above the crenellated powder magazine.
-   at(87,-145,.074*sin(t*3)-.115*a+.19*lag,.79,()=>{
+   at(87,-145+17*flag,.074*sin(t*3)-.115*a+.19*lag+.93*flag-.16*shock,.79,()=>{
     p('M-2 37V-30L0 -37L3 -29V37Z',brass(-34,32),ink,1.65);
     p('M3 -29Q21 -35 42 -24L75 -27L58 -17L76 -12Q56 -3 38 -10L4 -8Z',red(-28,-7),ink,1.6);
     l('M5 -27Q22 -32 40 -22L65 -24M5 -11Q25 -16 43 -12',gold,1.4);
@@ -1383,12 +1492,12 @@ draft['6b']=function(c,t,pose=0,lag=pose){
     l('M35 -20L48 -17L61 -18M30 -16L44 -13M6 -27V-12','#ff9160',.9);
     e(0,-34,3.7,3.7,sun)
    });
-   for(let j=0;j<3;j++)at(60+16*j,-149+j*9,.27+j*.14+.09*lag,.93,()=>{
+   for(let j=0;j<3;j++)at(60+16*j,-149+j*9,.27+j*.14+.09*lag+flag*(.29+.15*j),.93,()=>{
     p('M-7 25V-14H7V25Z',brass(-14,23));p('M-10 -12V-18H10V-12Z',gold,ink,1.6);
     e(0,-18,9,2.8,'#320f24',gold,1);
     for(let b=0;b<3;b++){
      const u=(b*.37+t*.47+j*.25)%1;
-     glow(2*sin(t*4+b)+u*(4+6*lag),-22-(17+15*lag)*u,(4+3*lag)*(1-u),'#ff6a25',.76+.24*a)
+     glow(2*sin(t*4+b)+u*(4+6*lag),-22-(17+15*lag)*u,(4+3*lag)*(1-u),'#ff6a25',(.76+.24*a)*power)
     }
    });
    p('M-48 -114L-32 -155L12 -176L46 -168L75 -154L103 -125L108 -102L81 -68L20 -56L-17 -64Z',steel(-170,-64));
@@ -1415,11 +1524,12 @@ draft['6b']=function(c,t,pose=0,lag=pose){
    for(let j=0;j<10;j++)at(27+3.9*j,-68-j*.47,-.2,1,()=>l('M0 -4L2 0','#53263a',.85));
    if(window.RainMortalSkins?.loaded){
      RainMortalSkins.foundry(c,3,33,-123,162,133);
-     for(let j=0;j<6;j++)glow(17+j*11.1,-78,6,'#68e9ff',.28+.23*sin(j-t*2));
+     for(let j=0;j<6;j++)glow(17+j*11.1,-78,6,'#68e9ff',(.28+.23*sin(j-t*2))*power);
    }
    gear(79,-80,15,-t*.4,true);
    // Dragon cannon. Recoil moves the whole barrel in the bronze breech.
-   at(15*a+9*kick,-117,-.035+.032*sin(t*1.8)+a*.156+.081*kick,1,()=>{
+   at(15*a+9*kick+8*shock+12*buckle,-117+5*roll,
+     -.035+.032*sin(t*1.8)+a*.156+.081*kick-.45*dip+.14*shock-.03*echo,1,()=>{
     p('M-52 -22L6 -25L17 -10L13 20L-47 25Z',brass(-26,25));
     for(let j=0;j<4;j++)at(-39+10*j,0,0,1,()=>p('M-6 -23H2Q10 0 3 22H-5Q2 0 -6 -23Z',red(-27,23),ink,1.4));
     p('M-105 -5L-115 -29L-86 -41L-66 -40L-31 -26L-20 -11L-32 18L-74 29L-111 23Z',brass(-42,29));
@@ -1433,8 +1543,9 @@ draft['6b']=function(c,t,pose=0,lag=pose){
     e(-134,3,11,21,brass(-20,24),ink,2.7);
     e(-136,3,7.5,16.5,ink,gold,1.4);
     e(-137,3,4+2*a,11+3*a,'#ff471e',null);
-    glow(-137,3,15+9*a,'#ff7923',.67+a*.3);e(-138,3,2.6+1.4*a,7,sun,null);
-    at(-77,14,-.09-.08*sin(t*2.1)-.33*a-.1*lag,1,()=>{
+    glow(-137,3,15+9*a,'#ff7923',(.67+a*.3)*power);
+    e(-138,3,2.6+1.4*a,7,power>.26?sun:'#60304a',null);
+    at(-77,14,-.09-.08*sin(t*2.1)-.33*a-.1*lag-.34*buckle+.36*dip,1,()=>{
      p('M-59 -1L-50 6L-42 3L-27 9L-8 3L14 -8L9 9L-6 20L-49 18L-62 7Z',brass(-2,20));
      p('M-51 6L-50 -8L-43 6M-36 7L-31 -3L-28 8M-19 6L-14 -5L-12 5',sun,ink,1.35);
      l('M-54 9L-46 14L-9 15L5 8','#fee294',1.6);
@@ -1460,7 +1571,7 @@ draft['6b']=function(c,t,pose=0,lag=pose){
       c.save();
       // Fix the mask to the upper jaw. Leave the muzzle and the lower
       // mandible clear so they recoil independently with the blast.
-      c.clip(new Path2D('M-151 -77H4V22L-68 18L-86 6L-108 -2L-122 -9L-141 -8Z'));
+      c.clip(contour('M-151 -77H4V22L-68 18L-86 6L-108 -2L-122 -9L-141 -8Z'));
       RainMortalSkins.foundry(c,5,-90,-22,143,103,-.04);
       c.restore();
     }
@@ -1479,8 +1590,8 @@ draft['6b']=function(c,t,pose=0,lag=pose){
      })
     }
    });
-   gear(13,-111,32,-t*.13-.68*a);rosette(13,-111,.94,t*.27+.62*lag);
-   e(13,-111,4.6,4.6,cyan,ink,1.6);glow(13,-111,14,cyan,.36)
+   gear(13,-111,32,-t*.13-.68*a-1.17*buckle);rosette(13,-111,.94,t*.27+.62*lag+roll);
+   e(13,-111,4.6,4.6,power>.2?cyan:ink,ink,1.6);glow(13,-111,14,cyan,.36*power)
   });
   leg(22,-79,-14,-53,8,-1,1,true);
   c.restore()
@@ -1491,12 +1602,21 @@ draft['6b']=function(c,t,pose=0,lag=pose){
   c.save();
   const {p,l,v,e,g,glow,at,bolt,brass,red,steel,gear,ram,rosette}=brush(c);
   const follow=a-lag, bend=sin(PI*a);
-  const b=sin(t*1.6)*1.7+(bare?8+9*a-5*bend:3*lag);
-  const lean=bare?-4-8*a:-6*a, tilt=.021*sin(t*1.9)-(bare?.10+.13*a:.064*a);
-  const cloth=sin(t*2.1)*.042-(bare?.14+.22*lag+.29*follow:.09*lag+.19*follow);
-  const hx=bare?-47-19*a-3*bend:-47-15*a;
-  const hy=b+(bare?-96+15*a-12*bend:-84-18*a);
-  const blade=(bare?1.09-1.70*a:.54-.52*a)+.026*sin(t*2);
+  const last=motion(c).options.last;
+  const {time=0,shock=0,sink=0,nod=0,bow=0,slip=0,hem=0,settle=0}=last||{};
+  // With the lens gone the Founder has no mechanical supports left.
+  // His weight rolls down onto the rear boot; cloth and chin arrive late.
+  const b=sin(t*1.6)*1.7*(1-sink)+(bare?8+9*a-5*bend:3*lag)+39*sink-3*shock;
+  const lean=(bare?-4-8*a:-6*a)+9*shock+16*slip+7*bow;
+  const tilt=.021*sin(t*1.9)-(bare?.10+.13*a:.064*a)+.16*shock-.15*sink-.26*bow+.048*settle;
+  const cloth=sin(t*2.1)*.042-(bare?.14+.22*lag+.29*follow:.09*lag+.19*follow)-.09*shock+.088*hem;
+  const hx=(bare?-47-19*a-3*bend:-47-15*a)-17*slip+23*nod;
+  const hy=b+(bare?-96+15*a-12*bend:-84-18*a)+19*slip+6*nod;
+  const release=last&&window.RainFall?.loose(time,.37,.54,11);
+  const hand=(bare?1.09-1.70*a:.54-.52*a)+.026*sin(t*2)-.92*slip-.38*sink;
+  const blade=release?hand*(1-release.u)-.123*release.u+.48*sin(PI*release.u)-.07*release.hop:hand;
+  const swordX=release?hx+(-100-hx)*release.x:hx;
+  const swordY=release?hy+(-16-hy)*release.y-release.lift:hy;
   const jet=g(-24,-107,49,-61,'#4e4156','#242338','#0a0d1f','#282439','#16172a');
   const warm=g(-21,-125,-3,-51,'#fde599','#d5983c','#9e501d','#ffdc7e');
   const silk=g(0,-115,40,-33,'#383444','#231e33','#131325','#343346','#171527');
@@ -1570,7 +1690,7 @@ draft['6b']=function(c,t,pose=0,lag=pose){
    }
   }
   // A split back hem, a stiff brocade lining and two planted riding boots.
-  at(10+lean*.5,-75+b*.45,cloth,1,()=>{
+  at(10+lean*.5,-75+b*.45-6*hem,cloth,1,()=>{
    // A worn silk hem catches the late light independently of the waist.
    c.transform(1,.026*sin(3*t+.7)-.075*follow,0,1+.052*sin(t*2.1),0,0);
    p('M8 -18Q48 -12 60 15Q72 33 105 43L88 48L101 54Q68 62 23 46L0 25Z',bare?g(48,8,29,44,'#956772','#392d46','#170f23','#5f4860','#2c243e'):red(-14,57));
@@ -1589,11 +1709,15 @@ draft['6b']=function(c,t,pose=0,lag=pose){
     band(48,39,6,8,.28,.82)
    }
   });
+  c.save();c.translate(lean*.6*slip,0);c.scale(1,1-.43*sink);
   p('M-17 -67L32 -68L49 -17L20 -9L-20 -15L-42 -18Z','#15101d');
+  c.restore();
   for(const [x,d] of [[bare?40:33,1],[bare?-41:-32,-1]]){
    const m=motion(c),f=step(c,d,23);
-   at(x*(1-.59*m.walk)+f.x,-1.17+f.y,0,d,()=>{
-    c.transform(1,0,(f.x*.68-f.knee)*d/61,1+f.y/62,0,0);
+   // The toe stays planted while each greave turns on its own ankle.
+   const tucked=d>0?sink:0;
+   at(x*(1-.59*m.walk)+f.x+(d>0?23*slip:-5*sink),-1.17+f.y-10*tucked,-1.43*tucked,d,()=>{
+    c.transform(1,0,(f.x*.68-f.knee)*d/61-(d<0?.11*sink:0),1+f.y/62-(d<0?.36*sink:0),0,0);
     p('M-16 -63L8 -62L13 -37L6 -13L9 -8L22 -4L22 0H-10L-13 -7L-8 -18L-12 -37Z',steel(-60,0));
     p('M-10 -32L10 -34L7 -12L-9 -10Z',bare?'#47333b':jet,ink,1.7);
     l('M-9 -29L6 -30L4 -15L-5 -13M-10 -7L7 -8L16 -4M-10 -2H20',bare?'#9d805e':gold,1.45);
@@ -1605,7 +1729,7 @@ draft['6b']=function(c,t,pose=0,lag=pose){
    },1)
   }
   // Left arm passes behind the sash; claw tips articulate separately.
-  at(21+lean+114*sin(tilt),-114+b,(bare?-.43-.88*a+.22*lag:-.21-.43*a),1,()=>{
+  at(21+lean+114*sin(tilt),-114+b,(bare?-.43-.88*a+.22*lag:-.21-.43*a)+.15*bow-.16*shock,1,()=>{
    p('M-13 0L6 -10L21 -4L30 21L40 33L29 51L12 34L-2 28Z',silk);
    p('M18 39L32 26L42 37L34 52Z',steel(27,51),bare?ink:gold,1.8);
    p('M32 52L37 41L45 48L52 56L46 59L41 55L37 63L33 62Z','#905d4d');
@@ -1634,7 +1758,7 @@ draft['6b']=function(c,t,pose=0,lag=pose){
   },1-b/88);
   at(lean,b,tilt,1,()=>{
    if(window.RainMortalSkins?.loaded){
-     RainMortalSkins.coat(c,bare?'7bare':'7',21,-118,bare?123:135,.008*sin(t*2),-.05-.46*tilt+.027*a);
+     RainMortalSkins.coat(c,bare?'7bare':'7',21,-118,bare?123:135,.008*sin(t*2),-.05-.46*tilt+.027*a-.52*nod,1,!!last);
      if(!bare)glow(-20,-154,5,cyan,.18);
    }else{
      p('M-17 -144L7 -144L32 -124L25 -68L-32 -68L-31 -105L-41 -122Z',silk);
@@ -1651,7 +1775,7 @@ draft['6b']=function(c,t,pose=0,lag=pose){
    c.beginPath();c.arc(0,0,96,PI,PI+sweep*.79);c.strokeStyle='#fef2db';c.lineWidth=1.6;c.stroke();
    c.restore()
   }
-  at(hx,hy,blade,1,()=>{
+  at(swordX,swordY,blade,1,()=>{
    if(bare)motion(c).options.edge?.(c,-97,1);
    p('M16 -3L20 1L14 4L-15 3L-15 -3Z','#674334',ink,1.7);
    for(let j=-10;j<=13;j+=4)at(j,0,0,1,()=>l('M-1 -2L1.5 2',gold,1.1));
@@ -1675,7 +1799,7 @@ draft['6b']=function(c,t,pose=0,lag=pose){
     RainMortalSkins.arm(c,sx,sy,hx,hy,43,bare?1.53:1.86,0);
     if(!bare)rosette(sx,sy,.77);else bolt(sx,sy,2.9);
   }else l('M'+sx+' '+sy+'L'+hx+' '+hy,silk,14);
-  at(hx,hy,blade*.53,1,()=>{
+  at(hx,hy,hand*.53-.69*nod,1,()=>{
    p('M-9 -4L0 -9L7 -5L7 6L-3 7L-8 4Z','#c28058',ink,1.7);
    l('M-5 -5L-5 3M-1 -6V4M3 -5V3','#663d42',1.3)
   });

@@ -1,7 +1,7 @@
 /* Ronin of Two Shores. Bump VERSION whenever a shipped file changes.
    Never share caches between games or between live and preview scopes. */
 'use strict';
-const VERSION = '5.0.0-mortal';
+const VERSION = '5.1.0-tides';
 const ASSETS = [
   "index.html",
   "manifest.webmanifest",
@@ -266,6 +266,7 @@ const ASSETS = [
   "rain/decks.js",
   "rain/empire.js",
   "rain/encounters.js",
+  "rain/fall.js",
   "rain/feel.js",
   "rain/finale.js",
   "rain/foes.js",

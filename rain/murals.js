@@ -19,9 +19,21 @@
   };
   Object.assign(plan,{ferrydeck:{w:560,top:[0,0,1536,640],low:null,night:.14,lift:.12,lip:'board'}});
   const missing=new Set();
-  function load(name,file){
-    const im=pics[name]=new Image();im.src=window.RainTextures?.[file+'.webp']||new URL('art/'+file+'.webp',root).href;
-    return im.decode().then(()=>{im.ok=true},()=>{});
+  // These large elevations otherwise decode synchronously when their first
+  // floor is baked, which can be halfway across a neighbouring street.
+  // Reuse the decoded masonry in the second chapter as well.
+  G.elevation=file=>file.startsWith('z-')&&pics[file.slice(2)]?.ok?pics[file.slice(2)]:null;
+  async function load(name,file){
+    const embedded=window.RainTextures?.[file+'.webp'];
+    if(plan[name]&&window.RainCity?.panoramaSource){
+      try{
+        const im=await RainCity.panoramaSource(file);
+        im.ok=true;pics[name]=im;return;
+      }catch{} // The procedural roof still works with a missing elevation.
+    }
+    const im=pics[name]=window.RainCity?.picture?.(file)||new Image();
+    if(!im.src)im.src=embedded||new URL('art/'+file+'.webp',root).href;
+    try{await (window.RainCity?.decode?.(im)||im.decode());im.ok=true}catch{}
   }
   const jetty=load('jetty','z-jetty');
   G.ready=Promise.all([G.materials,jetty,load('bazaar','z-bazaar'),load('ince1','z-ince1'),load('ince2','z-ince2'),load('ince3','z-ince3'),...Object.keys(plan).filter(k=>!missing.has(k)).map(k=>load(k,'z-'+k))]);

@@ -271,7 +271,32 @@
     hezarfen:{bits:['featherC','gear0','pipe','featherC','spring'],silk:['#e9d6b0'],tint:'gold'},
     topac:{bits:['gear0','chip','plate3','spring','gear1'],silk:['#d92a3f'],tint:'gold'},
     angler:{bits:['scale','lens','scale','pipe'],silk:[],tint:'jade'},
-    tessera:{bits:['leaf','stone','scale','leaf','chip'],silk:[],tint:'gold'}
+    tessera:{bits:['leaf','stone','scale','leaf','chip'],silk:[],tint:'gold'},
+    cirak:{bits:['ticket','leaf','chip'],silk:['#6eabb5'],tint:'gold'},
+    chainmaw:{bits:['gear1','pipe','plate2','gear0'],silk:[],tint:'cyan'},
+    // The Last Mortal. Match each piece to the rig it came from: a bolt
+    // on the ram, a red thread in Balat, punched paper on the last tram.
+    ram:{bits:['plate3','plate2','chip','gear0'],silk:['#b92e36'],tint:'amber'},
+    beetle:{bits:['lens','gear0','pipe','plate3'],silk:[],tint:'gold'},
+    spool:{bits:['spring','gear0','pipe','chip'],silk:['#d72940','#ed6244'],tint:'rose'},
+    needle:{bits:['pipe','plate2','chip','petal'],silk:['#ce2449','#ffd38c'],tint:'red'},
+    riveter:{bits:['pipe','chip','gear1','spring'],silk:[],tint:'cyan'},
+    scrapper:{bits:['gear0','plate3','plate2','pipe'],silk:[],tint:'amber'},
+    ticket:{bits:['ticket','ticket','chip','ticket'],silk:['#d93641'],tint:'gold'},
+    projector:{bits:['lens','spring','ticket','gear0'],silk:[],tint:'rose'},
+    facade:{bits:['plate2','lens','scale','plate2'],silk:[],tint:'cyan'},
+    echo:{bits:['plate2','leaf','petal','plate2'],silk:['#dc394b'],tint:'rose'},
+    soundhound:{bits:['gear0','gear1','spring','lens'],silk:[],tint:'amber'},
+    burrower:{bits:['stone','chip','gear0','stone'],silk:[],tint:'jade'},
+    lamplighter:{bits:['plate0','lens','gear0','chip'],silk:['#5bafbf'],tint:'gold'},
+    halfprint:{bits:['plate2','scale','leaf','gear1'],silk:[],tint:'cyan'},
+    siege:{bits:['plate0','gear0','plate3','leaf'],silk:['#96393b'],tint:'amber'},
+    nermin:{bits:['gear0','petal','plate0','spring'],silk:['#b5293f','#e95470'],tint:'rose'},
+    rauf:{bits:['pipe','plate0','gear0','plate3'],silk:[],tint:'amber'},
+    leyla:{bits:['ticket','plate0','ticket','lens'],silk:['#36a3a7'],tint:'gold'},
+    kenji:{bits:['plate2','scale','leaf','lens'],silk:[],tint:'cyan'},
+    suna:{bits:['leaf','leaf','chip','spring'],silk:[],tint:'jade'},
+    sinan:{bits:['ticket','leaf','plate0','petal'],silk:['#934840'],tint:'gold'}
   });
   const byStuff={machine:{bits:['gear1','spring','pipe','gear0','plate2','chip'],silk:[],tint:'cyan'},
     armor:{bits:['plate0','chip','plate0','chip'],silk:['#cf2b40'],tint:'gold'},
@@ -398,7 +423,9 @@
     if(reduce)n=min(n,2);
     for(let i=0;i<n;i++){
       const t=a+span(-.85,.85),v=span(150,430)*force;
-      bit(m.bits[(i+from)%m.bits.length],x+way*span(4,34),y+span(-26,26),cos(t)*v+way*span(40,200),sin(t)*v*.7-span(120,330)*force,b,span(.8,1.08),1.5);
+      const name=m.bits[(i+from)%m.bits.length],fabric=/feather|ticket|petal/.test(name);
+      bit(name,x+way*span(4,24),y+span(-17,17),cos(t)*v*.78+way*span(24,107),sin(t)*v*.58-span(95,248)*force,b,
+        (fabric?.88:.66)*(i===0?1:span(.56,.88)),fabric?1.42:1.02);
     }
   }
   // -------------------------------------------------------------- strike
@@ -425,21 +452,23 @@
     // 1 the cut itself: one white-hot needle along the edge, its colour under it
     if(bow)cut(x+cos(a)*8,y+sin(a)*8,a,150,12,'cyan',.13,.9);
     else{
-      const len=(big?250:180)*o.power*(d.lethal?1.25:1);
-      cut(x,y,a,len*1.12,(big?40:27)*(1+.25*h),h>.6||cool==='cyan'?'cyan':flesh||m.tint==='red'?'red':'amber',.17+(big?.05:0),.8*crowd);
-      cut(x,y,a,len,big?19:13,'white',.12+(big?.03:0),crowd);
+      const len=(big?178:119)*o.power*(d.lethal?1.07:1);
+      cut(x,y,a,len*1.12,(big?31:22)*(1+.18*h),h>.6||cool==='cyan'?'cyan':flesh||m.tint==='red'?'red':'amber',.17+(big?.05:0),.8*crowd);
+      cut(x,y,a,len*.85,big?12:8,'white',.11+(big?.02:0),crowd*.7);
     }
     // 2 the light it throws, on the air and on the wet boards
     light(x,y,(big?52:40)*k,tint,.11,.3*crowd,1.5,.6,a);
-    if(lead&&!d.lethal)light(x,y,(big?84:62)*k,parry?'cyan':h>.6?'white':'gold',.05,.85,1.3,.75,a,true);
-    wet(b,x,(big?190:120)*k,tint,.26,big?1:.72);
+    if(lead&&!d.lethal)light(x,y,(big?56:44)*k,parry?'cyan':tint,.065,.58,1.25,.55,a,true);
+    if(!d.lethal)wet(b,x,(big?172:108)*k,tint,.26,big?.82:.64);
     // 3 sparks: a cone along the blow and a thin backscatter
-    const n=(machine?26:flesh?11:20)*k*crowd*(1+.7*h);
+    // Leave a corridor for the hand and guard. The release already throws
+    // its own, wider fan on a lethal blow. Never stack two bright cores.
+    const n=(machine?12:flesh?5:9)*k*crowd*(1+.25*h)*(d.lethal?.56:1);
     cone(x,y,a,flesh?.42:.55,n,260,big?1150:860,tint,b,.42,3.3);
     cone(x,y,a+PI,.8,n*.22,120,420,tint,b,.3,2.4);
     if(h>.3&&lead)cone(x,y,a,.24,5+9*h,700,1300,h>.6?'white':'gold',b,.34,2.6);
     // 4 what breaks off
-    if(!d.lethal&&!bow&&lead||d.broken)shed(d.kind,d.material,x,y,a,big||d.broken?3:flesh?0:1,b,big?1:.7);
+    if(!d.lethal&&!bow&&lead||d.broken)shed(d.kind,d.material,x,y,a,flesh?0:d.broken?3:big?2:machine?0:1,b,big?1:.7);
     if(blade&&lead&&m.silk.length&&(flesh||big))silk(pick(m.silk),x,y,cos(a)*span(130,320),sin(a)*120-span(60,240),b);
     // 5 weight: a pressure ring for the blows that deserve one
     if(lead&&(o.heavy||o.plunge||d.launch||d.charged||d.finisher)){
@@ -457,14 +486,17 @@
   }
   // The last blow: large, bright, and gone in a quarter of a second.
   function finish(o,a,b,m,tint,cool){
-    const {x,y,d}=o,boss=d.boss,k=boss?1.8:o.group?.7:1;
-    cut(x,y,a,430*k,30*k,cool==='cyan'?'cyan':'red',.24,.95);
-    cut(x,y,a,390*k,10*k,'white',.17,1);
-    light(x,y,80*k,tint,.16,.3,1.4,.7,a);light(x,y,150*k,'gold',.07,.9,1.5,.7,a,true);
-    ring(x+cos(a)*18,y+sin(a)*18,20,128*k,cool,.26,1,.7,a+PI/2);wet(b,x,330*k,tint,.42,1.1);
-    cone(x,y,a,.62,26*k,420,1400,tint,b,.55,3.8);cone(x,y,-PI/2,1.25,14*k,260,760,'gold',b,.6,3);
-    shed(d.kind,d.material,x,y,a,boss?16:o.group?4:7,b,boss?1.35:1.1);
-    for(let i=0;i<(m.silk.length?boss?4:2:0);i++)silk(m.silk[i%m.silk.length],x+span(-14,14),y+span(-24,24),cos(a)*span(40,420)+span(-120,120),-span(60,420),b,span(.8,1.35));
+    const {x,y,d}=o,boss=d.boss,k=boss?1.46:o.group?.65:1;
+    // The drawn steel already carries a long stroke. Let the last contact
+    // flare at its edge, with the broken material following through.
+    const sparkColor=o.machine?m.tint:cool==='cyan'?'cyan':'amber';
+    light(x,y,56*k,tint,.15,.22,1.25,.55,a);light(x,y,62*k,sparkColor,.09,.55,1.15,.53,a,true);
+    if(!o.group)ring(x+cos(a)*13,y+sin(a)*13,14,78*k,cool,.19,.68,.52,a+PI/2);
+    wet(b,x,199*k,tint,.35,.7);
+    cone(x,y,a,.53,(o.machine?12:7)*k,370,1060,sparkColor,b,.46,2.6);
+    if(!o.group)cone(x,y,-PI/2,1.27,6*k,195,510,'gold',b,.46,2.3);
+    shed(d.kind,d.material,x,y,a,boss?7:o.group?1:d.material==='flesh'?1:o.machine?3:2,b,boss?1.18:1);
+    for(let i=0;i<(m.silk.length?boss?3:o.group?0:1:0);i++)silk(m.silk[i%m.silk.length],x+span(-14,14),y+span(-24,24),cos(a)*span(40,420)+span(-120,120),-span(60,420),b,span(.8,1.35));
     if(b){const g=top(b,x);ring(x,g+2,30,190*k,'white',.4,.5,.12,0,b);spray(x,g,0,10*k,340,b)}
     puff(x,y,cos(a)*50,-30,20,78,.5,.2);
   }
@@ -506,6 +538,30 @@
     for(let i=0;i<2+4*k;i++)bit('stone',x+span(-40,40),y-6,span(-330,330),-span(220,520)*(.6+.4*k),b,span(.7,1.1),1);
     for(const side of [-1,1])for(let i=0;i<3;i++)puff(x+side*(20+i*22),y-12,side*(120+i*70)*(.6+.4*k),-26,16,40+32*k,.62,.27);
   }
+  // The final knee or shoulder is a smaller echo of the lethal strike.
+  // Hit the surface once, leaving the face and weapon readable above it.
+  function landing(d,b,x,y){
+    if(reduce)return;
+    const k=clamp(d.power??.34,.16,.87),m=madeOf(d.kind);
+    const water=d.kind==='suna'||d.kind==='cranequeen'||
+      street&&(street.index<7||street.index===12||street.index>=15&&street.index<=17);
+    const human=d.kind==='sinan'||d.kind==='janissary';
+    const h=b&&abs(top(b,x)-y)<15?top(b,x):y;
+    if(water){
+      spray(x,h,0,6+13*k,154+230*k,b,.72);
+      ring(x,h+1,11,71+97*k,'water',.37,.53,.078,0,b);
+    }
+    for(const side of [-1,1]){
+      if(!water||k>.45)puff(x+side*18,h-8,side*(97+94*k),-23,7,23+38*k,.56,.17);
+      if(!human)for(let j=0;j<2+3*k;j++){
+        spark(x+side*span(2,18),h-3,side*span(95,246+165*k),-span(39,94+126*k),span(.14,.33),span(1.36,2.65),m.tint,b);
+      }
+    }
+    if(d.kind==='suna'||d.kind==='leyla'||d.kind==='nermin'||d.kind==='rauf'){
+      for(let i=0;i<3;i++)bit(m.bits[i],x+span(-11,11),h-8,(i%2?1:-1)*span(80,219),-span(114,221),b,.69,.93);
+    }
+    if(!human)wet(b,x,77+71*k,m.tint,.33,.43);
+  }
   function trigger(type,d,s){
     if(s)street=s;
     if(!d)return;
@@ -542,7 +598,8 @@
       // A launched body meets the street: into a wall, or along the deck.
       const k=clamp(d.power??.5),q=b();
       if(d.wall){
-        ring(x,y,10,96+60*k,'white',.26,.9,1.5).sx=.5;light(x,y,96,'amber',.16,.9);cone(x,y,face>0?PI:0,1,16+12*k,220,720,'gold',q,.5,3);
+        const shock=ring(x,y,10,96+60*k,'white',.26,.9,1.5);if(shock)shock.sx=.5;
+        light(x,y,96,'amber',.16,.9);cone(x,y,face>0?PI:0,1,16+12*k,220,720,'gold',q,.5,3);
         for(let i=0;i<3+3*k;i++)bit('stone',x,y+span(-30,30),-face*span(80,330),-span(80,330),q,span(.7,1.1),1.1);
         for(let i=0;i<3;i++)puff(x-face*8,y+span(-34,34),-face*span(40,130),-span(0,40),14,54,.6,.3);
       }else if(q){
@@ -553,20 +610,32 @@
         cone(x,h-4,-PI/2,1.3,5,160,420,'gold',q,.3,2.2);
         for(let i=0;i<2;i++)bit('stone',x+span(-24,24),h-5,span(-190,190),-span(120,300),q,span(.55,.85),.9);
       }
-    }else if(type==='bossImpact')pound(x,y,b(),clamp(d.power??.4)*.8);
+    }else if(type==='bossImpact'){
+      if((d.name||d.what)==='fallen')landing(d,b(),x,y);
+      else pound(x,y,b(),clamp(d.power??.4)*.8);
+    }
     else if(type==='bossOpen'){boom(x,y,b(),madeOf(d.kind).tint,1);cone(x,y,-PI/2,1.5,18,300,900,'gold',b(),.6,3.2);shed(d.kind,null,x,y,-PI/2,5,b(),1.1)}
     else if(type==='phase'||type==='victory'){
-      const hgt=d.height||s?.boss?.stats?.height||170,m=madeOf(d.kind),q=b(),oy=y-hgt*.55,win=type==='victory',k=win?1.7:1.15;
-      boom(x,oy,q,m.tint,k);ring(x,oy,30,260*k,'white',.5,.75);
-      if(q){ring(x,y+2,40,340*k,'gold',.55,.8,.12,0,q);spray(x,y,0,22,480,q)}
-      shed(d.kind,null,x,oy,-PI/2,win?16:9,q,1.25);
-      for(const c of m.silk){silk(c,x,oy,span(-320,320),-span(160,420),q,1.4);silk(c,x,oy,span(-320,320),-span(160,420),q,1.2)}
-      if(win)for(let i=0;i<(reduce?4:22);i++)bit(i%3?'leaf':'petal',x+span(-90,90),oy+span(-90,60),span(-240,240),-span(120,560),q,span(.7,1.1),2.7);
+      const hgt=d.height||s?.boss?.stats?.height||170,m=madeOf(d.kind),q=b(),oy=y-hgt*.55,win=type==='victory';
+      // A victory follows a lethal cut on this same beat. Keep the face
+      // and weapon visible. The floor answers later when the body lands.
+      if(win){
+        const dir=d.face||1;
+        for(const side of [-1,1])cone(x+side*29,oy,side<0?-2.56:-.58,.42,reduce?4:9,265,595,m.tint,q,.66,2.8);
+        for(let i=0;i<(reduce?2:7);i++)bit(pick(m.bits),x+span(-49,49),oy+span(-40,42),span(-238,238)-dir*46,-span(85,300),q,span(.53,.89),1.85);
+        if(q){ring(x,top(q,x)+2,30,246,'gold',.52,.56,.11,0,q);spray(x,top(q,x),0,12,360,q)}
+      }else{
+        boom(x,oy,q,m.tint,.86);
+        if(q){ring(x,y+2,40,256,'gold',.48,.62,.12,0,q);spray(x,y,0,15,390,q)}
+        shed(d.kind,null,x,oy,-PI/2,6,q,1.1);
+        for(const c of m.silk)silk(c,x,oy,span(-290,290),-span(160,375),q,1.25);
+      }
     }else if(type==='charge'){light(x,y-80,60,d.bow?'cyan':'gold',.3,.5)}
     else if(type==='charged'){
       const t=d.bow?'cyan':'gold';light(x+face*20,y-92,150,t,.24,1,1,1,.4,true);ring(x,y-80,70,14,t,.22,.9);ring(x,y-80,14,96,t,.32,.8);wet(b(),x,190,t,.34,.8);
     }else if(type==='unleash'){
-      const q=b(),k=.6+.4*(d.level??1);light(x+face*40,y-80,150*k,'gold',.18,1,1.7,.7);ring(x+face*20,y-80,16,150*k,'white',.26,.8,1.5).sx=.5;
+      const q=b(),k=.6+.4*(d.level??1);light(x+face*40,y-80,150*k,'gold',.18,1,1.7,.7);
+      const flash=ring(x+face*20,y-80,16,150*k,'white',.26,.8,1.5);if(flash)flash.sx=.5;
       if(q){spray(x,y,-face,16*k,470,q,.7);wet(q,x+face*60,260*k,'gold',.34,1);puff(x-face*24,y-10,-face*150,-18,14,56,.5,.28)}
     }else if(type==='through'||type==='finisher'){
       light(x,y-84,96,type==='finisher'?'gold':'cyan',.16,.85,1.8,.6);
@@ -1028,16 +1097,46 @@
     const src=c.canvas,k=c.getTransform().a||1,g=rimBoard.getContext('2d');
     if(rimBoard.width!==src.width||rimBoard.height!==src.height){rimBoard.width=src.width;rimBoard.height=src.height}
     g.globalCompositeOperation='copy';g.drawImage(src,0,0);
-    g.globalCompositeOperation='destination-out';g.drawImage(src,dir*4*k,2.4*k);
+    g.globalCompositeOperation='destination-out';g.drawImage(src,dir*2.4*k,1.45*k);
     g.globalCompositeOperation='source-in';g.fillStyle='#fff0bf';g.fillRect(0,0,src.width,src.height);
     c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-atop';c.globalAlpha=alpha;c.drawImage(rimBoard,0,0);c.restore();
+  }
+  // The second beat belongs to the body, not the blade. The fall director
+  // tells us when weight first reaches the roof. Sample this at most once
+  // per defeat, even if a paused or restored picture is painted again.
+  function settle(e,q){
+    if(!q||q.settled||e.boss||e.fling||!e.surface||e.surface.goneUntil||e.overboard||reduce)return;
+    const f=window.RainFall?.pose(e);
+    if(!f||f.since<0)return;
+    q.settled=true;
+    if(f.since>.14||f.thrown||abs(f.floor)>175)return;
+    const b=e.surface,metal=e.material==='machine',gear=e.material==='armor';
+    const k=clamp((e.stats.height||140)/158,.64,1.24)*(.83+.29*f.force);
+    const side=f.dir,x=clamp(e.x+side*29*k,b.x,b.x+b.w),y=top(b,x);
+    const wetDeck=street&&(street.index<7||street.index===12||street.index>=15&&street.index<=17);
+    const tint=metal?madeOf(e.kind,e.material).tint:'gold';
+    if(wetDeck){
+      spray(x,y,side,9*k,254*k,b,.71);
+      ring(x,y+1,7,77*k,'water',.34,.55,.079,0,b);
+    }else{
+      puff(x-15,y-4,-73*k,-29,5,31*k,.37,.22);
+      puff(x+12,y-3,93*k,-19,5,37*k,.43,.24);
+    }
+    if(metal||gear){
+      for(let i=0,n=metal?8:4;i<n;i++){
+        const d=i%3===1?-side:side;
+        spark(x+d*span(1,13),y-3,d*span(60,352)*k,-span(38,196)*k,span(.14,.36),span(1.45,2.7),tint,b);
+      }
+      wet(b,x,116*k,tint,.27,.43);
+      if(metal)light(x,y-6,28*k,tint,.092,.5,1.6,.48,lean(b,x));
+    }
   }
   function skin(c,e){
     if(!e.stats)return;
     let q=struck.get(e);
     if(e.hitAt>=0&&(!q||q.hit!==e.hitAt)){
       if(!q)struck.set(e,q={});
-      q.hit=e.hitAt;q.at=clock-(street?max(0,street.time-e.hitAt):0);q.heavy=e.hitCombo===3||e.hitPlunge||e.hp<=0;
+      q.hit=e.hitAt;q.settled=false;q.at=clock-(street?max(0,street.time-e.hitAt):0);q.heavy=e.hitCombo===3||e.hitPlunge||e.hp<=0;
     }
     // A gilt edge and a short warm breath over the body, never a white cut-out.
     const k=q?1-(clock-q.at)/(q.heavy?.15:.1):0;
@@ -1045,15 +1144,30 @@
     const fresh=k>0?window.RainFoes?.glint?.(c,e,0,clock-q.at):true;
     if(k>0){
       c.save();c.globalCompositeOperation='source-atop';
-      c.globalAlpha=(q.heavy?.24:.16)*k;c.fillStyle='#ff9a3c';c.fillRect(-320,-360,640,448);
-      c.restore();edgeLight(c,e.hitDir<0?-1:1,min(1,k*1.5)*(fresh===false?.3:1));
+      c.globalAlpha=(q.heavy?.086:.055)*k;c.fillStyle='#ffc068';c.fillRect(-320,-360,640,448);
+      c.restore();edgeLight(c,e.hitDir<0?-1:1,min(.74,k*1.05)*(fresh===false?.3:reduce?.55:1));
     }
+    if(e.action==='dead')settle(e,q);
     const p=e.progress||0,flyer=(e.role||e.kind)==='drone';
-    if(e.action!=='dead'||flyer||e.whole||p<.42)return; // whole: the chain takes him, not the embers
-    const u=(p-.42)/.5,stage=clamp(floor(u*STAGES),0,STAGES-1),tint=madeOf(e.kind,e.material).tint;
+    // Keep the full silhouette until the fall lands and the equipment settles.
+    // Directors own the timing of boss exits and the chain carry.
+    const fallAt=e.boss?.42:.62;
+    if(e.action!=='dead'||flyer||e.whole||e.fling||p<fallAt)return;
+    const u=clamp((p-fallAt)/(e.boss?.5:.34))*STAGES,stage=floor(u),mix=u-stage;
+    const tint=madeOf(e.kind,e.material).tint;
     const rim=1+max(0,rims.indexOf(tint==='amber'?'gold':tint)),big=e.boss?1.5:1,w=400*big,h=260*big,x=-w/2,y=36-h;
-    c.save();c.globalCompositeOperation='source-atop';c.drawImage(melt,stage*MW,rim*MH,MW,MH,x,y,w,h);
-    c.globalCompositeOperation='destination-out';c.drawImage(melt,stage*MW,0,MW,MH,x,y,w,h);c.restore();
+    // Paint the two neighbouring cached masks. No frame-rate quantisation
+    // and no pixel readback even when several bodies settle at once.
+    c.save();
+    if(!reduce){
+      c.globalCompositeOperation='source-atop';
+      if(stage>0){c.globalAlpha=1-mix;c.drawImage(melt,(stage-1)*MW,rim*MH,MW,MH,x,y,w,h)}
+      if(mix>0){c.globalAlpha=mix;c.drawImage(melt,stage*MW,rim*MH,MW,MH,x,y,w,h)}
+    }
+    c.globalCompositeOperation='destination-out';
+    if(stage>0){c.globalAlpha=1;c.drawImage(melt,(stage-1)*MW,0,MW,MH,x,y,w,h)}
+    if(mix>0){c.globalAlpha=mix;c.drawImage(melt,stage*MW,0,MW,MH,x,y,w,h)}
+    c.restore();
     // Its embers climb out of the shape at a steady rate, not per frame.
     if(reduce||clock-(q?.ember??-9)<.017)return;
     if(q)q.ember=clock;
@@ -1096,8 +1210,9 @@
       const u=q.age/q.life,v=hypot(q.vx,q.vy),water=q.tint==='water',warm=q.tint==='gold'||q.tint==='amber';
       // Metal cools: white, its own colour, ember.
       const s=S['spark-'+(water?'water':u<.1&&(i&3)===0?'white':warm&&u>.72?'red':q.tint==='gold'&&u>.48?'amber':q.tint)];
-      const len=clamp(v*(water?.022:.046),4,54),w=q.w*(water?1.25:1.7)*(1-.55*u),a=atan2(q.vy,q.vx);
-      c.globalAlpha=(water?.62:1)*min(1,(1-u)*2.6);
+      // A young trail cannot extend back past the point of impact.
+      const len=clamp(v*(water?.022:min(.038,q.age+.007)),3,44),w=q.w*(water?1.25:1.42)*(1-.55*u),a=atan2(q.vy,q.vx);
+      c.globalAlpha=(water?.62:.54+.4*min(1,u*6))*min(1,(1-u)*2.6);
       quad(c,s,q.x-cos(a)*len*.4,q.y-sin(a)*len*.4,len,w*1.5,a);
       // Its reflection on the wet lip of the deck.
       if(q.b&&!water){const h=top(q.b,q.x),dy=h-q.y;if(dy<26&&dy>=0){c.globalAlpha*=.34;quad(c,s,q.x-cos(a)*len*.4,h+dy*.5+3,len*.8,w,-a*.5)}}
@@ -1216,7 +1331,17 @@
   }
   // The attack colours in use, so nothing is baked in the middle of a fight.
   for(const tint of ['#ffe2a0','#61e8ff','#ff5a35','#ff7a34','#6de9ff','#ff3f68','#ff2738','#d9b9c4','#ff7a4a','#ff9a4a','#7fdcff','#ff3b46','#ff4e93','#ff9538','#ffb36a','#ffd48d','#7df4ea'])shaft(tint);
-  const feel=window.RainFeel={noStop:false,stop,hold,weigh,tremble,trigger,strike,advance,clear,under,back,front,skin,trail,
+  function cross(dx,dy,next,tile){
+    street=next;
+    for(const group of all)for(let i=0;i<group.n;i++){
+      const q=group.list[i];
+      if(group!==wets){q.x+=dx;q.y+=dy}
+      if(q.b)q.b=tile(q.b);
+    }
+    line.x+=dx;line.tx+=dx;line.y+=dy;line.ty+=dy;
+    for(const q of leaving){q.x+=dx;q.y0+=dy;q.y1+=dy}
+  }
+  const feel=window.RainFeel={noStop:false,stop,hold,weigh,tremble,trigger,strike,advance,clear,cross,under,back,front,skin,trail,
     wind,blown,storm,streak,comet,cord,rush,veil,beam,beamPath,beamRing,ring,light,spray,puff,bit,silk,cone,boom,pound,glow,flower,heat,atlas,sprites:S,
     get frozen(){return left>0},get chain(){return street&&street.time-chainAt<2.4?chain:0}};
 })();

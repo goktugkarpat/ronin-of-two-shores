@@ -49,8 +49,8 @@
   ].map(bank=>bank.map(project));
 
   const gold='#ffcd83',red='#ff5245',ice='#88ebee',milk='#fff2da',muted='#9aafbf';
-  const photos=[...stops,...stops].map((_,i)=>{
-    const name='map'+i+'.jpg';
+  const photos=Array.from({length:21},(_,i)=>{
+    const name=i<14?'map'+i+'.jpg':'mortal-'+i+'.webp';
     return window.RainTextures?.[name]||'rain/art/'+name;
   });
   let atlasBase,secondBase,thirdBase;
@@ -337,6 +337,5 @@
     stops:[[263,432],[335,386],[383,350],[461,333],[530,252],[451,138],[771,86]],
     pins:[[222,436,-1],[222,307,-1],[281,188,-1],[705,434,1],[744,287,1],[484,138,1],[731,173,1]],
     routeIcons:['M-15 8H-4V-5H-15M4 -7V9H14V-6M-5 -12L-1 -4L-6 1L1 6L-3 13','M-15 5C3 -23 2 18 14 -5M-12 13L10 -9M5 -10L13 -13L10 -5','M-14 10L-9 -4L8 -10L12 -3L-5 5Z M-8 3L-2 11M-11 11H9','M-9 3V-7Q0 -17 9 -7V3Q0 15 -9 3ZM-14 0Q0 21 14 0M0 10V15','M-13 -11V11L-3 7V-7ZM3 -7V7L13 11V-11ZM-9 -1H9','M-12 12V-8H-5V12M1 10V-13H8V10M-15 -2H-2M-1 -6H12','M-13 9L-4 -8L3 9Z M2 -11L13 -5L7 7M-4 -3L8 -12']};
-  for(let i=14;i<=20;i++)photos[i]='rain/art/mortal-'+i+'.webp';
   window.RainAtlas={draw,ticket,info:i=>i>=14?{name:lastNames[i-14],photo:photos[i],hint:lastRoutes[i-14]}:({name:(i<7?names:south.names)[i%7],photo:photos[i],hint:(i<7?north:south).routes[i%7]})};
 })();

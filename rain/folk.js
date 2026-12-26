@@ -52,6 +52,17 @@
    im.src=window.RainTextures?.[file]||(root?new URL('art/'+file,root).href:'rain/art/'+file);
    await im.decode();
    source[key]=boxes[key].map(rect=>[im,...rect.map(n=>n*im.width/1774)]);
+   // The simit in the seller's hand spans only 13 game pixels. Downsample
+   // just that prop once, rather than filtering the entire street atlas
+   // under a rotating wrist every frame. Keep the original for fallbacks.
+   if(key==='street'&&typeof createImageBitmap==='function'){
+     const [image,x,y,w,h]=source.street[7];
+     try{
+       const bread=await createImageBitmap(image,Math.round(x),Math.round(y),Math.round(w),Math.round(h),
+          {resizeWidth:64,resizeHeight:62,resizeQuality:'high'});
+       source.street[7]=[bread,0,0,bread.width,bread.height];
+     }catch{} // Browsers without bitmap resizing use the original artwork.
+   }
    return true
  })).then(ok=>costumesReady=ok.every(Boolean)).catch(()=>false);
  const wardrobe={

@@ -691,9 +691,8 @@
       }
     },
     dying(s,b,e,t){
-      const p=max(0,t-.3);
       if(!b.d1&&t>.35){b.d1=true;fx(b,'coins',{x:e.x,y:b.y-90,n:20,span:1.2});cue(s,b,'spill')}
-      if(!b.d2&&t>1.0){b.d2=true;fx(b,'coins',{x:e.x,y:b.y-100,n:46,span:1.7,up:1.5});thump(s,b,e.x,b.y,'fallen',.6);b.freeAt=s.time;cue(s,b,'gate')}
+      if(!b.d2&&t>=1){b.d2=true;fx(b,'coins',{x:e.x,y:b.y-100,n:46,span:1.7,up:1.5});thump(s,b,e.x-e.face*96,b.y,'fallen',.6);b.freeAt=s.time;cue(s,b,'gate')}
     }
   };
 
@@ -884,7 +883,7 @@
         a.m='orbit';
         action(e,'windup',0);e.move='slam';e.progress=.5;
         const pass=.66,n=5,side=unit(p.x-e.x,e.face);
-        b.spinning={at:s.time,pass,n,side};
+        b.spinning={at:s.time,pass,n,side,startX:e.x,walk:0};
         for(let k=0;k<n;k++){
           const low=k%5!==2&&k%5!==4,h={hit:false},d=k%2?side:-side; // travel direction of this pass
           cue(s,b,low?'sweepLow':'sweepHigh');
@@ -894,11 +893,12 @@
             const R=268;a.x=e.x-d*R*cos(PI*u);a.y=low?b.y-34-10*sin(PI*u):b.y-196;a.a=d*(PI/2);
             a.back=k%2;
             e.vx=unit(p.x-e.x,e.face)*(abs(p.x-e.x)>120?118:0);e.progress=.46+.1*sin(PI*u);
+            b.spinning.walk=approach(b.spinning.walk,e.vx?1:0,DT*7);
             const body=low?p.y>b.y-68:p.y<b.y-34&&p.y-130<b.y-160;
             if(abs(p.x-a.x)<40&&body)touch(s,b,h,unit(e.x-p.x,1),true);
           }
         }
-        b.spinning=null;e.vx=0;
+        b.spinning=null;b.spinRelease=s.time;e.vx=0;
         yield* own.ferryman.moves.haul(s,b,e,p);
       },
       *sky(s,b,e,p){
@@ -961,7 +961,7 @@
       const a=b.anchor,d=b.sinkDir||(b.sinkDir=b.deadX>b.x+b.w/2?1:-1),edge=d>0?b.x+b.w:b.x;
       e.whole=true;
       if(t<.75){e.x=b.deadX+d*22*ease(t/.6)}
-      if(t>=.7&&!b.d1){b.d1=true;a.m='sink';a.x=e.x+d*60;a.y=b.y-90;a.vx=d*max(420,abs(edge-e.x)*1.3);a.vy=-430;cue(s,b,'throw')}
+      if(t>=.7&&!b.d1){b.d1=true;e.unarmed=true;a.m='sink';a.x=e.x+d*60;a.y=b.y-90;a.vx=d*max(420,abs(edge-e.x)*1.3);a.vy=-430;cue(s,b,'throw')}
       if(a.m==='sink'){
         a.vy+=1500*dt;a.x+=a.vx*dt;a.y+=a.vy*dt;a.a+=d*dt*6;
         const out=(a.x-edge)*d;
@@ -1093,9 +1093,11 @@
         const T=b.beat.T,n=e.phase===3?5:4,d=p.x<b.x+b.w/2?-1:1;
         yield* wind(s,b,'volley',max(.45,next(s,b,1,.45)-s.time-.1),{name:'muskets',tell:false,aim:-.4});
         const first=next(s,b,1,.02);b.orta={at:s.time,dir:d,end:first+T*(n+1)};cue(s,b,'orta');
-        yield* swing(s,b,.4);
+        // Schedule on the conductor's beat, before the sword animation
+        // yields. Otherwise the opening shot loses .4 s of its warning.
         const pattern=[0,1,0,0,1];
-        for(let k=0;k<n;k++)add(b,'volley',{dir:d,lift:pattern[k]?156:38,at:first+k*T-(pattern[k]?0:0),tell:T,k});
+        for(let k=0;k<n;k++)add(b,'volley',{dir:d,lift:pattern[k]?156:38,at:first+k*T,tell:T,k});
+        yield* swing(s,b,.4);
         action(e,'recover',T*n);
         yield* until(s,first+T*(n+.4));
       },
@@ -1180,7 +1182,7 @@
       for(const [i,k] of [.25,.95,1.65].entries())if(t>=k&&(b.cracks||0)<=i){
         b.cracks=i+1;b.crackAt=s.time;s.emit('bossDrum',{x:e.x,y:e.y,face:e.face,kind:b.kind,beat:0,accent:2,phase:3,last:true});
         fx(b,'ivory',{x:e.x,y:b.y-e.stats.height*.55,n:i===2?34:9,span:i===2?1.6:.9,r:i===2?1:.5});
-        if(i===2)thump(s,b,e.x,b.y,'fallen',.6);
+        if(i===2)thump(s,b,e.x+78*e.face,b.y,'fallen',.6);
       }
       if(t>1.7&&!b.d3){b.d3=true;fx(b,'leaves',{x:e.x,y:b.y-150,span:1.6});b.burnAt=null;b.calmAt=s.time}
     }
@@ -1278,13 +1280,372 @@
     b.now=b.wokeAt=s.time;b.intro=o.enter(s,b);
     e.hidden=true;
   }
+  // Five figures share the same armour joints in RainFoes. The timing of
+  // the fall is specific to each fight. These are seconds on the fight
+  // clock, including the pauses between the last Janissary drum beats.
+  const floorAt={collector:1,janissary:1.65,cranequeen:1.41,emperor:1.92};
+  const kneeAt={collector:.46,janissary:.95,cranequeen:.72,emperor:.96};
+  const mix=(x,y,k)=>x+(y-x)*k;
+  const pulse=(t,start,crest,end)=>ease((t-start)/(crest-start))*(1-ease((t-crest)/(end-crest)));
+  // Match velocities through an in-between pose and ease only at an
+  // extremum. A knee should not hesitate halfway to the deck.
+  function score(rows){
+    const slope=rows.map((p,i)=>p.map((v,j)=>{
+      if(!i||i===rows.length-1||!j)return 0;
+      const a=rows[i-1],b=rows[i+1],left=(v-a[j])/(p[0]-a[0]),right=(b[j]-v)/(b[0]-p[0]);
+      return left*right<=0?0:2*left*right/(left+right);
+    }));
+    return (t,out)=>{
+      let i=0;while(i<rows.length-2&&rows[i+1][0]<t)i++;
+      const a=rows[i],b=rows[i+1],dt=b[0]-a[0],u=clamp((t-a[0])/dt,0,1),w=u*(1-u);
+      for(let j=1;j<a.length;j++)out[j]=mix(a[j],b[j],u*u*(3-2*u))+dt*w*((1-u)*slope[i][j]-u*slope[i+1][j]);
+      return out;
+    };
+  }
+  // Pelvis, lean, upper spine and chin. Then the planted heel positions
+  // and lifts. Both hands are keyed relative to the deck, so a palm or
+  // cane can take weight while the elbows and shoulders continue through.
+  const ending={
+    collector:score([
+      [0,0,-70,.08,0,0, 20,0,-20,0, 5,-66,3.04, 28,-75],
+      [.106,-8,-73,-.235,-.13,-.19, 20,4,-20,0, -13,-86,2.51, 21,-94],
+      [.23,-13,-63,.04,.21,.27, 20,0,-34,10, 8,-71,2.69, 8,-96],
+      [.35,-18,-54,.34,.14,.31, 20,0,-47,0, 20,-59,2.79, 2,-83],
+      [.46,-19,-39,.63,.19,.37, 20,0,-47,0, 20,-59,2.79, 1,-70],
+      [.59,-22,-42,.46,.09,.27, 20,0,-47,0, 20,-59,2.79, 8,-64],
+      [.73,-26,-44,.12,-.18,.05, 20,0,-47,0, -14,-66,2.34, 11,-76],
+      [.867,-33,-35,-.48,-.33,-.24, 17,5,-36,0, -65,-50,2.1, -4,-79],
+      [.962,-40,-27,-1.15,-.16,-.27, 16,10,-21,0, -90,-14,1.9, -52,-65],
+      [1,-43,-21,-1.53,-.04,-.08, 16,8,-14,0, -94,-8,1.77, -79,-42],
+      [1.097,-47,-25,-1.38,-.045,.12, 16,0,-10,9, -94,-8,1.72, -85,-48],
+      [1.242,-48,-22,-1.524,-.02,-.045, 16,0,-7,0, -95,-8,1.64, -92,-17],
+      [1.441,-48,-22,-1.519,-.03,.02, 16,0,-7,0, -95,-8,1.66, -99,-9]
+    ]),
+    janissary:score([
+      [0,0,-68,.08,0,0, 24,0,-24,0, 4,-64,2.63, 27,-73],
+      [.13,-8,-74,-.16,-.115,-.25, 24,6,-24,0, -12,-91,2.06, 26,-102],
+      [.25,-14,-59,.34,.19,.29, 24,0,-32,9, 7,-84,2.39, 6,-91],
+      [.43,-14,-64,.14,.074,.06, 24,0,-43,0, 9,-87,2.43, 9,-95],
+      [.73,-11,-64,.09,.06,.22, 24,0,-43,0, 14,-85,2.58, 7,-91],
+      [.865,-8,-53,.25,.16,.38, 24,0,-50,4, 21,-73,2.6, 16,-79],
+      [.95,-7,-35,.62,.11,.42, 24,0,-53,0, 31,-64,2.43, 32,-56],
+      [1.088,-9,-41,.47,.083,.21, 24,0,-53,0, 30,-59,2.49, 27,-49],
+      [1.287,-12,-42,.294,.041,.074, 24,0,-53,0, 19,-37,2.28, 20,-57],
+      [1.43,-8,-39,.405,.155,.27, 24,0,-53,0, 24,-35,2, 33,-47],
+      [1.56,4,-35,.88,.24,.39, 25,0,-53,0, 44,-24,1.89, 62,-10],
+      [1.65,18,-28,1.483,.084,.066, 16,0,-43,12, 58,-10,1.69, 63,-9],
+      [1.737,20,-31,1.323,.064,-.086, 11,2,-42,15, 62,-10,1.57, 63,-9],
+      [1.86,23,-27,1.509,.047,.073, -7,7,-39,0, 66,-9,1.58, 65,-9],
+      [2.12,23,-27,1.526,.027,.049, -14,0,-39,0, 72,-9,1.56, 71,-9]
+    ]),
+    ferryman:score([
+      [0,0,-68,.071,0,0, 24,0,-24,0, 4,-74,2.59, 27,-72],
+      [.115,-10,-73,-.28,-.13,-.15, 24,5,-24,0, -15,-97,2.05, 13,-108],
+      [.28,-16,-55,.276,.21,.26, 24,0,-37,7, -2,-78,2.22, 18,-87],
+      [.45,-17,-44,.51,.14,.34, 24,0,-44,0, 17,-66,2.36, 8,-73],
+      [.565,-14,-51,.12,-.09,.09, 24,0,-44,0, 24,-94,1.54, 24,-86],
+      [.71,-2,-61,-.13,-.21,-.19, 24,0,-44,0, -32,-102,.97, 36,-79],
+      [.84,3,-61,.05,-.09,-.14, 24,0,-34,7, -19,-99,1.13, 36,-82],
+      [1.014,1,-53,.23,.11,.21, 24,0,-24,0, -2,-87,1.36, 26,-72],
+      [1.35,-1,-59,.115,.047,.034, 24,0,-24,0, -8,-78,1.53, 29,-76],
+      [1.95,-2,-62,.035,.006,-.02, 24,0,-24,0, -13,-83,1.55, 24,-82]
+    ])
+  };
+  ending.cranequeen=score([
+    [0,0,-69,.09,0,0, 20,0,-20,0, 4,-84,3.12, 28,-73],
+    [.121,-5,-76,-.214,-.19,-.18, 20,8,-20,0, -24,-115,2.52, 34,-116],
+    [.215,-11,-73,-.31,-.089,-.14, 18,12,-20,0, -49,-127,1.9, 28,-127],
+    [.399,-18,-67,.04,.125,.17, 11,0,-33,14, -41,-105,2.11, 48,-99],
+    [.596,-19,-51,.315,.109,.174, 11,0,-50,7, -37,-62,2.6, 25,-79],
+    [.72,-21,-33,.641,.194,.299, 11,0,-56,0, -19,-24,2.8, 37,-31],
+    [.861,-22,-39,.34,.089,.136, 11,0,-56,0, -31,-43,2.61, 39,-48],
+    [1.066,-24,-42,-.099,-.145,-.142, 11,0,-56,0, -63,-63,2.21, 14,-76],
+    [1.194,-31,-39,-.43,-.128,-.197, 11,0,-56,0, -73,-41,2.03, 5,-77],
+    [1.319,-35,-29,-.936,-.28,-.29, 11,4,-38,0, -84,-9,1.91, -38,-65],
+    [1.41,-42,-22,-1.519,-.07,-.012, 11,6,-18,0, -84,-8,1.78, -76,-33],
+    [1.508,-46,-24,-1.355,-.068,.081, 10,2,-11,11, -84,-8,1.69, -83,-44],
+    [1.689,-47,-21,-1.522,-.034,-.021, 10,0,-7,0, -87,-8,1.58, -89,-24],
+    [1.94,-47,-21,-1.518,-.036,.03, 10,0,-7,0, -92,-8,1.61, -95,-10]
+  ]);
+  ending.emperor=score([
+    [0,0,-68,.07,0,0, 24,0,-24,0, 5,-65,2.62, 27,-72],
+    [.11,-10,-75,-.252,-.19,-.099, 24,3,-24,0, -11,-106,1.76, 19,-102],
+    [.219,-12,-68,-.028,.021,.14, 24,0,-38,12, 8,-113,1.57, 15,-91],
+    [.462,-16,-59,.315,.137,.29, 24,0,-49,0, 14,-71,1.87, 18,-89],
+    [.591,-14,-63,.22,.107,.191, 24,0,-49,0, 17,-69,2.05, 8,-101],
+    [.782,-8,-68,.073,.017,.06, 24,0,-49,0, 15,-82,2.29, 15,-96],
+    [.902,-6,-52,.214,.126,.213, 24,0,-49,0, 11,-62,2.19, 20,-85],
+    [.96,-7,-35,.447,.2,.332, 24,0,-49,0, 17,-36,2.12, 14,-67],
+    [1.093,-8,-41,.367,.105,.275, 24,0,-49,0, 16,-42,2.18, 11,-74],
+    [1.344,-11,-46,.059,-.085,-.193, 24,0,-49,0, 1,-57,2.23, 19,-89],
+    [1.521,-10,-45,.081,.032,-.105, 24,0,-49,0, 0,-55,2.33, 15,-81],
+    [1.724,-2,-39,.538,.192,.294, 24,0,-49,0, 31,-33,2.41, 36,-55],
+    [1.846,14,-35,1.078,.188,.214, 24,0,-43,4, 57,-17,2.46, 66,-9],
+    [1.92,25,-25,1.505,.065,.025, 17,0,-34,8, 65,-9,2.42, 66,-9],
+    [2.014,28,-29,1.374,.03,-.07, 12,1,-33,13, 66,-9,2.32, 68,-9],
+    [2.142,30,-26,1.507,.055,.036, -2,8,-32,0, 71,-9,2.21, 70,-9],
+    [2.4,30,-26,1.528,.03,.022, -8,0,-32,0, 77,-9,2.18, 76,-9]
+  ]);
+  // RainFoes uses a common clock for the eye light, cloth folds, scuff
+  // and fade. Bring its ground mark to the actual fall of the shoulder.
+  function fallPhase(e,t){
+    const k=e.kind,ground=floorAt[k];
+    if(!ground)return .06+.254*ease(t/.69);
+    const knee=kneeAt[k];
+    if(t<knee)return .31*ease(t/knee);
+    if(t<ground)return .31+.311*ease((t-knee)/(ground-knee));
+    const end=k==='collector'?2.59:k==='cranequeen'?2.99:k==='janissary'?3.12:3.43;
+    return t<ground+.21?.621+.089*ease((t-ground)/.21):.71+.29*ease((t-ground-.21)/(end-ground-.21));
+  }
+  // Convert the deck-space targets into a local wrist under the rotating
+  // ribs. The shoulder glides within the socket before the elbow straightens.
+  function reach(q,near,x,y){
+    const hand=near?q.hand:q.front,socket=near?q.near:q.far;
+    const c=cos(q.lean),s=sin(q.lean),dx=x-q.hip.x,dy=y-q.hip.y;
+    const X=c*dx+s*dy,Y=c*dy-s*dx;
+    const a=X-socket.x,b=Y-socket.y,d=max(.01,hypot(a,b));
+    const give=4.1*(1-Math.exp(-max(0,d-49)*.19))/d;
+    socket.x+=a*give;socket.y+=b*give;
+    const travel=min(1,54/d+give);
+    hand.x=X-a*(1-travel);hand.y=Y-b*(1-travel);
+  }
+  function drop(q,x,y,angle){
+    const c=cos(q.lean),s=sin(q.lean),dx=x-q.hip.x,dy=y-q.hip.y;
+    q.pose.dropped={x:dx*c+dy*s,y:dy*c-dx*s,angle:angle-q.lean};
+  }
+  const wristMarks=new WeakMap();
+  const releases=new WeakMap();
+  function releaseAt(e){
+    let origin=releases.get(e);
+    if(origin)return origin;
+    const a=ending[e.kind](.124,new Float64Array(15)),f=e.face,h=e.stats.height/150;
+    origin={x:e.x+a[10]*h*f,y:e.y+a[11]*h,
+      angle:atan2(-cos(a[12]),sin(a[12])*f),face:f};
+    releases.set(e,origin);return origin;
+  }
+  // Resolve the chain against the final hand, including the crossfade
+  // into an interrupted action and the deck constraint on the grip.
+  function getWrist(e){
+    const q=wristMarks.get(e);
+    if(!q?.hand)return null;
+    const c=cos(q.lean),s=sin(q.lean),scale=e.stats.height/150;
+    const x=(q.hip.x+c*q.hand.x-s*q.hand.y)*q.viewFace*scale;
+    const y=(q.hip.y+s*q.hand.x+c*q.hand.y)*scale;
+    const tilt=e.fallAngle||0;
+    return {x:x*cos(tilt)-(y+70)*sin(tilt),y:(y+70)*cos(tilt)+x*sin(tilt)-70};
+  }
+  // The wing pins and the last light under a breastplate are painted
+  // on different layers from the body. Use the same rib cage for both.
+  function yoke(e,t,offset=0){
+    const a=ending[e.kind](t,new Float64Array(15)),h=e.stats.height/150;
+    const lean=a[3],angle=lean+a[4],l=38+offset;
+    return {x:(a[1]+16*sin(lean)+l*sin(angle))*h,
+      y:(a[2]-16*cos(lean)-l*cos(angle))*h,angle};
+  }
+  function drift(e,q,k,t){
+    // Each captain loses a different implement. The Janissary holds
+    // through the second drum, the Collector tries to lean on the cane.
+    if(k==='collector'||k==='janissary'){
+      const coin=k==='collector',release=coin?.59:.95,impact=coin?.94:1.49;
+      if(t>=release){
+        const u=clamp((t-release)/(impact-release),0,1);
+        const b=pulse(t,impact,impact+.044,impact+.17);
+        const x=coin?20+6*u:31+23*u;
+        const y=mix(coin?-59:-64,coin?-10:-8,u*u)-5*b;
+        const a=mix(coin?2.79:2.43,PI*.5+.012,ease(u))-.072*b;
+        // As the wrist lets go the tip slides, still supported by the floor.
+        drop(q,x,min(y,(coin?62:80)*cos(a)-1),a);
+      }
+    }else if(k!=='ferryman'&&t>=.124)q.pose.dropped={x:0,y:0,angle:0,hidden:true};
+  }
+  function pullChain(e,q,t,row){
+    const b=e.b1view;
+    if(!b)return;
+    const d=(b.sinkDir||1)*q.viewFace;
+    // A small rear step takes the recoil of the thrown anchor, followed
+    // by a catch with both hands. At the end of the rope both boots skid.
+    const recoil=pulse(t,.45,.72,1.23);
+    const caught=b.yankAt==null?-1:t-b.yankAt;
+    const snap=pulse(caught,0,.086,.36),stand=pulse(caught,.13,.37,.72);
+    const drag=ease((caught-.345)/.414),tumble=ease((caught-.94)/.37);
+    const lean=d*(snap*.39-stand*.53+drag*.43-tumble*.64);
+    row[1]+=d*(snap*11-stand*11+drag*9);
+    row[2]+=snap*6+stand*9+drag*15-12*tumble;
+    row[3]+=lean;row[4]+=lean*.44;row[5]+=lean*.34;
+    row[6]+=drag*(13*d-7)+tumble*14;
+    row[8]+=drag*(10*d+6)-tumble*10;
+    row[7]+=tumble*25+10*snap;
+    row[9]+=tumble*19+8*stand;
+    const reach=ease((t-.54)/.173),k=pulse(t,.75,1.09,1.6);
+    const stretch=8*k+17*snap+21*drag-17*tumble;
+    row[10]=mix(row[10],d*(26+stretch),reach);
+    row[11]=mix(row[11],-94+14*k+17*drag+8*snap-13*stand,reach);
+    row[13]=mix(row[13],d*(18+stretch),reach);
+    row[14]=mix(row[14],row[11]+6,reach);
+    row[4]-=.126*recoil;row[5]+=.18*stand;
+  }
+  // The cable pulls against the whole body. The hips counter the
+  // orbit, the gloves lead the change of height and the planted boot
+  // travels back by exactly as much street as the Ferryman advances.
+  function castIron(e,t,q){
+    const b=e.b1view,a=b?.anchor;if(!a||e.air||b.intro)return;
+    const orbit=b.spinning,cast=a.m==='whirl';
+    if(orbit||cast){
+      const start=orbit?.at??t-a.t;
+      const dt=max(0,t-start),u=orbit?dt/orbit.pass:0;
+      const spin=orbit?PI*u:a.a-PI/2;
+      const side=orbit?orbit.side*q.viewFace:q.viewFace;
+      const reachX=cos(spin)*side,lift=sin(spin)*side;
+      // Take the strain before lifting the weight to head height.
+      const up=orbit?ease((u-1.8)/.31)-ease((u-2.8)/.31)+ease((u-3.8)/.31):1;
+      const step=orbit?(e.x-orbit.startX)*q.viewFace*150/e.stats.height:0;
+      const gait=orbit?orbit.walk*(1-ease((u-orbit.n+.26)/.26)):0;
+      const load=orbit?ease(dt/.156)*(1-ease((u-orbit.n+.24)/.24)):0;
+      const brace=cast&&t-(b.spinRelease??-9)>.23?ease(a.t/.18):1;
+      const release=cast&&b.act==='haul'?ease((a.t-.78)/.2):0;
+      const drag=reachX*load,bend=lift*(cast?.62:load);
+      const boot=(foot,lead)=>{
+        const v=step/74+(lead?.5:0),p=v-floor(v),k=ease((p-.56)/.44);
+        const move=(.28-p+k)*74;
+        const rise=sin(PI*k);
+        foot.x=mix(foot.x,(lead?27:-27)+gait*move,brace);
+        foot.y=mix(foot.y,-12-13*gait*rise,brace);
+        foot.pitch=mix(foot.pitch,.35*gait*rise*(1-2*k),brace);
+      };
+      boot(q.lead,true);boot(q.rear,false);
+      q.hip.x=mix(q.hip.x,1-6.6*drag+3.2*bend,brace);
+      q.hip.y=mix(q.hip.y,-58+3*bend-2*up+2.2*gait*cos(4*PI*step/74),brace);
+      q.lean=mix(q.lean,.098-.21*drag+.103*bend-.069*up,brace);
+      q.spine=mix(q.spine,.041+.115*drag+.085*bend,brace);
+      q.neck+=brace*(.11*drag-.061*bend);
+      q.nod+=brace*(.13-.24*up);q.cloth-=.2*bend;
+      const high=1-load*(1-up);
+      const x=mix(4,6+34*drag+6*bend+20*release,brace);
+      const y=mix(-74,-76-51*high+6*bend+45*release,brace);
+      reach(q,true,x,y);
+      reach(q,false,mix(27,x+9-6*bend,brace),mix(-72,y+7+4*drag,brace));
+    }else if(a.m==='taut'||a.m==='drag'||a.m==='fly'||a.m==='stuck'){
+      const fire=a.m==='fly'?pulse(e.actionTime,.1,.22,.54):0;
+      const pull=a.m==='taut'?ease(e.progress):a.m==='drag'?ease((abs(a.x-e.x)-65)/105):0;
+      q.lean+=.23*fire-.39*pull;
+      q.hip.x+=4*fire-9*pull;q.hip.y+=4.8*pull;
+      q.spine+=.091*fire-.133*pull;q.neck+=.11*pull;
+      q.rear.y=-12;q.rear.pitch=0;
+      const x=26+16*fire-15*pull,y=-81-14*fire-12*pull;
+      reach(q,true,x,y);reach(q,false,x+10,y+4);
+    }
+  }
+  // Blows retain the authored release. The first boot has to accept
+  // the weight before the torso pitches forward. The head follows the
+  // shoulder, then the free arm catches the remaining swing.
+  function commit(e,t,q){
+    const strike=e.action==='attack',wind=e.action==='windup';
+    const k=e.kind,move=e.move,slam=move==='slam',slide=move==='rush'||move==='lunge';
+    const slash=move==='slash',throwing=move==='volley';
+    const heavy=k==='ferryman'||k==='janissary',light=k==='cranequeen';
+    const free=(!e.unarmed||typeof e.unarmed==='number'&&e.unarmed<t)&&!e.air&&!e.flight;
+    const flat=heavy||k==='emperor'?12:10;
+    const hit=t-e.hitAt;
+    if(hit>=0&&hit<.36&&(!strike||e.progress>.63)){
+      // A mortal blow stays in the struck shoulder first. Armour rings
+      // through the breastplate, then the weight finds the rear heel.
+      const force=e.hitCombo===3?1.16:e.hitSource==='bow'?.49:.76;
+      const lead=pulse(hit,0,.064,.213)*force,lag=pulse(hit,.047,.145,.33)*force;
+      const offset=q.direction*lead;
+      q.spine+=.104*offset;q.neck+=q.direction*(.162*lag-.1*lead);
+      q.hip.y+=3.48*lag;q.near.x+=3.7*offset;q.far.y+=2.47*lag;
+      q.nod+=.103*lag;q.cloth-=.155*q.direction*lag;
+    }
+    if(!free||!wind&&!strike||!slam&&!slide&&!slash&&!throwing)return;
+    const u=e.progress;
+    const release=e.attack?.from??(slam||throwing?.28:light||k==='emperor'?slide?.12:.20:.18);
+    const chamber=wind?pulse(u,.08,.68,.98):0;
+    const drive=strike?ease(u/release)*(1-ease((u-release-.025)/.31)):0;
+    const settle=strike?pulse(u,release,release+.129,.925):0;
+    const load=(slam?1.13:slide?.92:slash?.77:.54);
+    const side=light?1.16:k==='ferryman'?.8:1;
+    // Keep the guard in the same place at the instant of contact,
+    // including the deck strikes and the coin fan's launch point.
+    const c=cos(q.lean),s=sin(q.lean);
+    let x=q.hip.x+c*q.hand.x-s*q.hand.y,y=q.hip.y+s*q.hand.x+c*q.hand.y;
+    const fx=q.hip.x+c*q.front.x-s*q.front.y,fy=q.hip.y+s*q.front.x+c*q.front.y;
+    const angle=q.lean+q.angle;
+    q.hip.x+=side*(3.1*drive-4.7*chamber+3.46*settle);
+    q.hip.y+=load*(3.21*chamber+6.41*settle-1.33*drive);
+    q.lean+=side*load*(.06*drive-.094*chamber+.091*settle);
+    q.spine+=load*(.058*drive-.072*chamber-.056*settle);
+    q.neck+=side*(.099*chamber-.14*drive-.021*settle);
+    q.nod+=side*(.09*settle-.036*drive);
+    q.cloth+=side*(.16*drive-.14*chamber+.073*settle);
+    q.near.x+=2.77*drive-3.8*chamber;q.far.y+=3.46*drive-2.67*settle;
+    q.rear.pitch+=.148*drive+.124*settle;
+    if(!slide){
+      const plant=strike?ease((u-.018)/max(.02,release-.038))*(1-ease((u-.58)/.33)):0;
+      q.lead.y=mix(q.lead.y,-flat,plant);
+      q.lead.pitch=mix(q.lead.pitch,0,.88*plant);
+    }
+    // The brass post stands closer than a standard deck-strike marker.
+    if(slam&&k==='collector'&&e.b1view?.act==='stiles')
+      x=mix(x,70*150/e.stats.height-63.5*sin(angle),drive);
+    reach(q,true,x,y);
+    q.angle=angle-q.lean;
+    reach(q,false,fx-side*(3.74*drive+4.9*settle),fy+3.3*settle);
+    if(throwing&&(k==='collector'||k==='ferryman')){
+      reach(q,false,mix(fx,32*150/e.stats.height,drive),mix(fy,-87,drive));
+    }
+  }
+  function posture(e,t,q){
+    q.pose.dropped=null;
+    if(e.kind==='ferryman')wristMarks.set(e,q.pose);
+    if(e.action!=='dead'){
+      commit(e,t,q);
+      if(e.kind==='ferryman'&&e.unarmed)castIron(e,t,q);
+      return;
+    }
+    const k=e.kind,b=e.b1view;
+    const age=b?.deadAt!=null?b.clock-b.deadAt:e.actionTime||0;
+    const row=ending[k](age,q.pose.weight||(q.pose.weight=new Float64Array(15)));
+    if(k==='ferryman')pullChain(e,q,age,row);
+    const heavy=k!=='collector'&&k!=='cranequeen',flat=heavy?12:10;
+    const drive=pulse(age,.02,.127,.34)*(q.direction+1);
+    q.hip.x=row[1]+drive*6;q.hip.y=row[2];
+    q.lean=row[3]+drive*.141;q.spine=row[4];q.neck=row[5]*.59;q.nod=row[5]*.41;
+    // Transfer weight across the first step before freeing the back
+    // heel. Only a shoulder hitting the deck or a tow over the rail can
+    // lift both feet at once.
+    const shift=k==='cranequeen'?.312:k==='janissary'?.188:.167;
+    if(age<shift+.09){
+      row[7]*=1-ease((age-shift+.068)/.068);
+      row[9]*=ease((age-shift)/.09);
+    }
+    if(k==='ferryman'&&b?.yankAt!=null){
+      const hold=age-b.yankAt;
+      row[9]*=ease((hold-.281)/.098);
+      row[7]*=1-ease((hold-.195)/.086)+ease((hold-1.085)/.15);
+    }
+    q.lead.x=row[6];q.lead.y=-flat-row[7];q.lead.pitch=-row[7]*.025;
+    q.rear.x=row[8];q.rear.y=-flat-row[9];q.rear.pitch=.035*row[9]+.28*pulse(age,.18,kneeAt[k]||.55,floorAt[k]||1.2);
+    const c=cos(q.spine),s=sin(q.spine),spread=heavy?19:15;
+    const socket=(joint,x,y)=>{
+      joint.x=x*c-(y+16)*s;
+      joint.y=x*s+(y+16)*c-16;
+    };
+    const onFloor=ease((abs(q.lean)-.71)/.71);
+    socket(q.near,-spread+3.5*drive,-35+2.6*onFloor);
+    socket(q.far,spread-2,-35-2.1*onFloor);
+    reach(q,true,row[10],row[11]);reach(q,false,row[13],row[14]);
+    q.angle=row[12]-q.lean;
+    q.grip=.187*onFloor;q.bend=-.09*onFloor;
+    q.cloth+=.21*row[4]-.18*drive;
+    drift(e,q,k,age);
+  }
   for(const kind of Object.keys(own))brains[kind]={
     phases,deathTime:own[kind].deathTime,linger:own[kind].deathTime*.8,farewell:own[kind].deathTime+.5,
-    wake,step,armor,phase,struck,opening,hint,weak:.68,
+    wake,step,armor,phase,struck,opening,hint,posture,weak:.68,
     get ownTell(){return quiet},
     draw:(...a)=>window.RainBoss1?.figure(...a)
   };
-  window.RainBoss1={own,hazards,stage,rnd,ease,setQuiet(v){quiet=v}};
+  window.RainBoss1={own,hazards,stage,rnd,ease,posture,fallPhase,getWrist,releaseAt,yoke,setQuiet(v){quiet=v}};
 })();
 /* Stagecraft for the three captains above. Everything heavy is painted once on
    a small canvas and copied; painted artwork replaces a sprite when present. */
@@ -1623,7 +1984,13 @@ if(typeof document!=='undefined'&&window.RainBoss1)(() => {
         for(let x=e.x+d*90;(h.x-x)*d>40;x+=d*46){const k=.35+.5*((t*2.4-abs(x-e.x)/300)%1+1)%1;c.globalAlpha=k*(h.lock?1:.6);c.strokeStyle='#ffb060';c.lineWidth=3;c.beginPath();c.moveTo(x-d*9,b.y-3);c.lineTo(x,b.y+4);c.lineTo(x-d*9,b.y+11);c.stroke()}c.restore();
       }
       target(c,h.x,b.y,h.r,h.lock?lock:.12+.1*sin(t*9),h.lock);
-      if(!h.line){c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.10+.25*lock;c.fillStyle=h.lock?'#ff6b3a':'#ffb25a';const w=h.r*(1-.55*lock);c.fillRect(h.x-w,b.y-640,w*2,640);c.globalAlpha=.7;c.fillStyle='#fff0c0';c.fillRect(h.x-1.2,b.y-640,2.4,640);c.restore()}
+      if(!h.line){
+        c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.18+.31*lock;
+        const w=h.r*(1-.55*lock);
+        c.drawImage(haze(),h.x-w,b.y-640,w*2,640);
+        c.globalAlpha=.77;window.RainFeel?.beam(c,h.x,b.y-640,h.x,b.y-2,h.lock?'#ff6b3a':'#ffb25a',lock,t,1.28);
+        c.restore();
+      }
     },
     hand(c,h,t){
       if(t<0)return;
@@ -1697,8 +2064,32 @@ if(typeof document!=='undefined'&&window.RainBoss1)(() => {
       c.save();c.globalCompositeOperation='lighter';
       if(t<h.tell){c.globalAlpha=.7+.3*u;window.RainFeel?.beam(c,x0,y,x1,y,tint,u*u,t,1.1+.6*u,true);
         // Up or down arrow: a low line is jumped, a high one is stood under.
-        for(let i=0;i<4;i++){const x=b.x+b.w*(.2+.2*i),d=high?1:-1;c.globalAlpha=.85*u;c.strokeStyle=tint;c.lineWidth=5;c.beginPath();c.moveTo(x-13,y+d*(16)+0);c.lineTo(x,y+d*(30));c.lineTo(x+13,y+d*16);c.stroke()}
-      }else{const v=clamp((t-h.tell)/.34,0,1);c.globalAlpha=1-v;glowLine(c,x0,y,x1,y,20*(1-v)+3,'#ffd9a0');for(let i=0;i<5;i++)lamp(c,x0-h.dir*(i*3),y,90*(1-v),'#ffd78a')}
+        c.globalCompositeOperation='source-over';c.globalAlpha=.38+.56*u;
+        c.beginPath();
+        for(let i=0;i<4;i++){
+          const x=b.x+b.w*(.2+.2*i),d=high?1:-1;
+          c.moveTo(x-13,y+d*16);c.lineTo(x,y+d*30);c.lineTo(x+13,y+d*16);
+        }
+        c.strokeStyle='#120e21';c.lineWidth=8;c.stroke();
+        c.strokeStyle=tint;c.lineWidth=4.5;c.stroke();
+      }else{
+        // A simultaneous volley. The flash enters the entire lane on
+        // the beat, then muzzle smoke catches up with the copper sparks.
+        const v=clamp((t-h.tell)/.34,0,1),fade=1-v;
+        c.globalAlpha=fade;
+        window.RainFeel?.beam(c,x0,y,x1,y,'#ffd9a0',1,t,1+1.8*fade,true);
+        lamp(c,x0,y,64*(1-.6*v),'#ffd78a');
+        for(let i=0;i<17;i++){
+          const v0=(i+rnd(i+4)*.49)/17,r=rnd(i+31);
+          const x=x0+(x1-x0)*v0+h.dir*v*45,dy=1-2*r;
+          const yy=y+(8+38*v)*dy+26*v*v;
+          c.globalAlpha=fade*(.5+.47*r);c.fillStyle=i%3?'#ffbd57':'#fff5db';
+          c.beginPath();c.moveTo(x,yy);c.lineTo(x-h.dir*(36+31*r),yy-5*dy);
+          c.lineTo(x-h.dir*14,yy+2);c.fill();
+        }
+        c.globalCompositeOperation='source-over';c.globalAlpha=.57*fade;
+        for(let i=0;i<3;i++)put(c,puff(),x0+h.dir*v*(55+34*i),y-10*i-v*31,46+68*v,54+59*v);
+      }
       c.restore();
     },
     kazan(c,h,t,b){
@@ -1762,7 +2153,21 @@ if(typeof document!=='undefined'&&window.RainBoss1)(() => {
       c.globalCompositeOperation='lighter';c.globalAlpha=(1-u)**2;c.strokeStyle='#fff0bc';c.lineWidth=7*(1-u)+1;c.beginPath();c.ellipse(q.x,q.y,r*1.3*k,r*.2*k,0,0,2*PI);c.stroke();c.restore();
     },
     leaves(c,q,u){const a=leaf();for(let i=0;i<44;i++){const d=(rnd(i+q.x)-.5)*2;c.globalAlpha=min(1,(1-u)*2);put(c,a,q.x+d*(60+280*u)+sin(u*9+i)*16,q.y-90*rnd(i+2)*(1-u)*3+190*u*u*(.5+rnd(i+5)),10+rnd(i+7)*13,10+rnd(i+7)*13,u*7*d+i)}c.globalAlpha=1},
-    ivory(c,q,u,b){const a=shard(),T=u*q.span;for(let i=0;i<q.n;i++){const g=-PI*rnd(i+q.x),v=(200+330*rnd(i+4))*q.r*1.2;let x=q.x+cos(g)*v*T,y=q.y+(rnd(i+6)-.5)*150*q.r+sin(g)*v*T+980*T*T,z=12+20*rnd(i+8);if(y>b.y-5)y=b.y-5;c.globalAlpha=min(1,(1-u)*2.6);put(c,a,x,y,z,z,T*9*(rnd(i)-.5)+i)}c.globalAlpha=1;lamp(c,q.x,q.y,170*(1-u)*q.r,'#fff0c4')}
+    ivory(c,q,u,b){
+      const a=shard(),T=u*q.span;
+      for(let i=0;i<q.n;i++){
+        const g=-PI*rnd(i+q.x),v=(200+330*rnd(i+4))*q.r*1.2;
+        const y0=q.y+(rnd(i+6)-.5)*150*q.r,vy=sin(g)*v,z=10+17*rnd(i+8);
+        const ground=b.y-z*.32,hit=(-vy+sqrt(vy*vy+3920*max(0,ground-y0)))/1960;
+        const time=min(T,hit),bounce=clamp((T-hit)/.193,0,1);
+        const x=q.x+cos(g)*v*(time+.072*bounce);
+        const y=y0+vy*time+980*time*time-11*sin(PI*bounce)*q.r;
+        c.globalAlpha=min(1,(1-u)*2.6);
+        put(c,a,x,y,z,z,(time+.077*bounce)*9*(rnd(i)-.5)+i);
+      }
+      c.globalAlpha=.58*(1-ease(u/.364));
+      if(c.globalAlpha>0)lamp(c,q.x,q.y,116*(1-u)*q.r,'#fff0c4');
+    }
   };
 
   // ---------------------------------------------------------------- dressing
@@ -1880,10 +2285,13 @@ if(typeof document!=='undefined'&&window.RainBoss1)(() => {
   function anchorAt(c,b,t,behind){
     const a=b.anchor,e=b.e;if(a.m==='hand'||!art.relics)return;
     if(a.m==='sky'&&a.y<b.y-900)return;
-    const hx=e.x+e.face*20,hy=e.y-(b.kind==='ferryman'?118:0),toward=e.x<a.x?-1:1;
+    const grip=B.getWrist(e);
+    const hx=e.x+(grip?.x??e.face*20),hy=e.y+(grip?.y??-118),toward=e.x<a.x?-1:1;
     let r=a.a,H=150;
     if(['fly','stuck','pin','pinned','taut','drag','bite'].includes(a.m))r=toward*(PI/2+.16)+(a.m==='stuck'?sin((t-a.stuckAt)*34)*.10*Math.exp(-(t-a.stuckAt)*7):a.m==='taut'?sin(t*60)*.03:0);
-    else if(a.m==='orbit'){r=-atan2(a.x-e.x,1)*.0+(a.x>e.x?-PI/2:PI/2);H=behind?128:158}
+    else if(a.m==='orbit'){
+      r=atan2(hx-a.x,a.y-hy);H=behind?128:158;
+    }
     else if(a.m==='sky')r=a.y>b.y?PI:a.a;
     const rx=a.x+sin(r)*H*.42,ry=a.y-cos(r)*H*.42;
     if(!e.hidden&&a.m!=='bite'&&!(a.m==='sky'))chain(c,hx,hy,rx,ry,a.m==='stuck'||a.m==='sink'?34:a.m==='taut'||a.m==='pinned'||a.m==='orbit'?0:14,a.m==='taut'||a.m==='pinned'?.55+.4*sin(t*30):0);
@@ -1923,8 +2331,7 @@ if(typeof document!=='undefined'&&window.RainBoss1)(() => {
     if(e.alpha!=null&&e.alpha<1)c.globalAlpha*=e.alpha;
     if(dead){
       // Beat: stagger, one knee, a long breath. Then the collapse.
-      e.progress=e.kind==='ferryman'?min(.33,.02+.31*ease(t/.6)):t<.4?.21*ease(t/.4):t<1?.21+.12*(t-.4)/.6:min(1,.33+.67*(t-1)/.75);
-      if(e.kind==='janissary')e.progress=t<.4?.21*ease(t/.4):t<1.65?.21+.12*(t-.4)/1.25:min(1,.33+.67*(t-1.65)/.7);
+      e.progress=B.fallPhase(e,t);
       if(e.fallAngle){c.translate(0,-70);c.rotate(e.fallAngle);c.translate(0,70)}
       const fade=e.kind==='ferryman'?1:1-ease((t-(B.own[e.kind].deathTime-.75))/.75);c.globalAlpha*=fade;
     }
@@ -1969,7 +2376,19 @@ if(typeof document!=='undefined'&&window.RainBoss1)(() => {
       if(b.boomAt!=null&&t-b.boomAt<.4&&!e.hidden){const u=(t-b.boomAt)/.4,x=e.x-e.face*12,y=e.y-214;lamp(c,x,y,120*(1-u),'#ffd27a');c.globalAlpha=1-u;for(let i=0;i<4;i++)put(c,puff(),x+(i-1.5)*18,y-60*u-i*8,60+90*u,60+90*u);put(c,flame(),x,y+10,44*(1-u),110*(1-u),0,.5,1);c.globalAlpha=1}
       // Pips above him spell the coming bar: gold for a cut, red for the last.
       const m=b.march;if(m&&e.hp>0){const T=b.beat.T;for(let i=0;i<m.n;i++){const last=i===m.n-1,at=m.from+T*(i+(last&&m.n===3?1:0)),u=clamp(1-(at-t)/T,0,1),done=t>at+.05,x=e.x+(i-(m.n-1)/2)*30,y=e.y-e.stats.height-34;c.globalAlpha=done?.25:1;c.fillStyle=last?'#ff4a3a':'#ffd36a';c.strokeStyle=ink;c.lineWidth=2.6;c.beginPath();c.arc(x,y,last?9:7,0,2*PI);c.fill();c.stroke();if(!done&&u>0){c.strokeStyle='#fff6d0';c.lineWidth=2.4;c.beginPath();c.arc(x,y,(last?9:7)+13*(1-u),0,2*PI);c.stroke()}}c.globalAlpha=1}
-      if(b.cracks&&e.awake){const k=min(3,b.cracks);c.save();c.translate(e.x,e.y);c.globalCompositeOperation='lighter';c.strokeStyle='#ffd99a';c.globalAlpha=k<3?.95:max(0,1-(t-b.crackAt)/.4);c.lineWidth=2.6;for(let i=0;i<k*4;i++){let x=(rnd(i+3)-.5)*66,y=-50-rnd(i+7)*110;c.beginPath();c.moveTo(x,y);for(let j=0;j<4;j++){x+=(rnd(i*5+j)-.5)*32;y+=(rnd(i*7+j)-.35)*26;c.lineTo(x,y)}c.stroke()}c.restore()}
+      if(b.cracks&&e.awake){
+        const k=min(3,b.cracks),age=t-b.crackAt,spot=B.yoke(e,t-b.deadAt,-16);
+        c.save();c.translate(e.x+spot.x*e.face,e.y+spot.y);c.scale(e.face,1);c.rotate(spot.angle);
+        c.globalCompositeOperation='lighter';c.strokeStyle='#ffd99a';
+        c.globalAlpha=(k<3?.17:0)+.72*(1-ease(age/.28));c.lineWidth=1.7;
+        for(let i=0;i<k*3;i++){
+          let x=(rnd(i+3)-.5)*37,y=28-rnd(i+7)*50;
+          c.beginPath();c.moveTo(x,y);
+          for(let j=0;j<4;j++){x+=(rnd(i*5+j)-.5)*16;y+=(rnd(i*7+j)-.48)*17;c.lineTo(x,y)}
+          c.stroke();
+        }
+        c.restore();
+      }
     }
   };
   function sway(c,s){

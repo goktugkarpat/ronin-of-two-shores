@@ -209,6 +209,8 @@
     e.introSwing=s.p.swingId;
     def.setup?.(s,e);
   }
+  const lastBeat={nermin:.81,rauf:.98,leyla:.64,kenji:.86,suna:.94,sinan:1.14};
+  const retreat={nermin:13,leyla:32,kenji:54,suna:62,sinan:49};
   function step(s,e,dt){
     if(!e.mortal)wake(s,e);
     const def=acts[e.kind],p=s.p;
@@ -219,12 +221,34 @@
       if(e.fell==null){
         e.fell=s.time;e.deathX=e.x;e.deathY=e.y;e.nodes.length=0;
         e.openUntil=-1;e.vx=0;e.duelOver=!!e.duel;
+        // Use the same local clock for the portrait, the loose tools and
+        // the contact sound. In the air the knees cannot meet the boards
+        // before the original ballistic return has finished.
+        e.groundBeat=Math.sqrt(max(0,(e.G-e.deathY)/600));
+        e.whole=!!lastBeat[e.kind];
         anchors(s,e,[]);removeDecks(s,e);def.fall?.(s,e);
         if(e.kind!=='sinan')s.emit('bossFall',{...pos(s,e,e.x,e.y),name:def.fallCue||'fallen',power:.82});
         else cue(s,e,'cloth',e.x,e.G);
       }
       if(e.kind==='siege')bridge(s,e);
       else if(e.y<e.G)e.y=min(e.G,e.deathY+600*(s.time-e.fell)**2);
+      if(e.kind==='sinan'&&!e.dropped&&s.time-e.fell>=e.groundBeat+.91){
+        e.dropped=true;
+        cue(s,e,'steel',e.x+e.face*101,e.G,.29);
+      }
+      if(e.whole&&!e.rested&&s.time-e.fell>=e.groundBeat+lastBeat[e.kind]){
+        e.rested=true;
+        const heavy=e.kind==='suna'||e.kind==='rauf';
+        const spot=e.x+e.face*((e.kind==='suna'?85:heavy?55:26)-(retreat[e.kind]||0));
+        impact(s,e,'fallen',spot,e.G,e.kind==='sinan'?.22:heavy?.7:.32);
+        if(e.kind==='suna'){
+          fx(s,e,'spray',spot,e.G,'#85ead2',.72);
+        }
+        if(e.kind==='rauf'){
+          fx(s,e,'dust',spot,e.G,'#99dfda',.74);
+          cue(s,e,'gear',e.x-e.face*156,e.G-60,.38);
+        }
+      }
       if(e.progress>=1)e.removed=true;
       return;
     }
@@ -302,6 +326,12 @@
   function bridge(s,e){
     const t=s.time-e.fell,u=ease(t/1.26);
     e.x=mix(e.deathX,e.L+905,u);e.y=e.G;
+    if(t>=.64&&!e.vented){
+      e.vented=true;
+      const x=e.x+145;
+      fx(s,e,'dust',x,e.G-102,'#c79172',.81);
+      cue(s,e,'gear',x,e.G-74,.37);
+    }
     if(t>=1.26&&!e.drawbridge){
       e.drawbridge=true;
       impact(s,e,'collapse',e.x,e.y,.9);
@@ -1525,9 +1555,26 @@
     const {face,turn}=pivot(e,t);
     const height=e.kind==='sinan'&&e.discharge!=null?
       mix(e.oldHeight,e.stats.height,ease((t-e.discharge)/.58)):e.stats.height;
-    window.RainMortalArt?.draw(c,id,t,pose(e,t),pose(e,t-.155),{
-      face,height,travel:e.travel??0,walk:e.walk||0,air:e.G==null?0:sat((e.G-e.y)/98),
-      turn,limbs:e.limbs,taut:e.kind==='leyla',...opts});
+    // Time is in seconds. The hold on a successful parry freezes the
+    // entire chain, including its delayed cloth and the detached tools.
+    const last=e.whole&&e.hp<=0?lastMotion(e,t):null;
+    const force=last?1-ease(last.age/.34):1;
+    const sample=last?e.fell+min(last.age,e.kind==='rauf'?2.24:.52):t;
+    window.RainMortalArt?.draw(c,id,sample,pose(e,t)*force,pose(e,t-.155)*force,{
+      face,height,travel:e.travel??0,walk:(e.walk||0)*force,air:e.G==null?0:sat((e.G-e.y)/98),
+      turn,limbs:e.limbs,taut:e.kind==='leyla',last,...opts});
+  }
+  // One heel arrests the backward recoil. The pelvis buckles next, then
+  // the head follows the shoulders and finally the coat catches up.
+  function lastMotion(e,t){
+    const age=max(0,t-e.fell),time=max(0,age-e.groundBeat),beat=lastBeat[e.kind];
+    const after=max(0,time-beat),phase=time/beat;
+    const shock=sin(PI*sat(age/.44))*(e.hitDir?-e.face*e.hitDir:1);
+    const settle=sin(min(PI,after*15))*Math.exp(-after*8);
+    const sink=ease((phase-.24)/.76)-.126*settle;
+    const nod=ease((phase-.86)/.62),bow=ease((phase-.6)/.77);
+    const slip=ease((phase-.02)/.55),hem=ease((phase-.68)/.97);
+    return {age,time,phase,shock,sink,nod,bow,slip,hem,settle};
   }
   const sole={siege:.85,nermin:2.26,rauf:2.1,leyla:1.7,kenji:1.65,suna:2.9,sinan:1.34};
   const swords=new WeakMap();
@@ -1537,20 +1584,20 @@
     const origin=blade?c.getTransform().inverse():null;
     local(c,0,sole[e.kind]);c.lineCap=c.lineJoin='round';
     const down=e.hp<=0,u=e.progress||0;
-    if(down){
-      const lean=ease((u-.07)/.53);
-      c.globalAlpha*=1-ease((u-.54)/.45);
-      if(e.kind==='rauf'){
-        c.beginPath();c.rect(-319,-352,638,358);c.clip();
-        c.translate(0,lean*243);c.rotate(-.27*lean);
-      }else if(e.kind==='leyla'){
-        c.scale(1-.68*lean,1-lean*.95);c.globalAlpha*=.85;
-      }else if(e.kind==='suna'){
-        c.scale(1,1-lean*.36);c.transform(1,0,-e.face*.25*lean,1,0,0);
-      }else{
-        c.beginPath();c.rect(-348,-433,696,440);c.clip();
-        c.translate(0,lean*14);c.rotate(-e.face*lean*(e.kind==='sinan'?1.08:.79));
+    if(down&&e.whole){
+      // The silhouette is intact until it has come to rest. The painted
+      // reflection uses this same fade, including while the game is paused.
+      c.globalAlpha*=1-ease((u-.73)/.26);
+      // Only the soles or a folded hem may compress at the contact plane.
+      // Keep falling tools, including their steel guards, above the lip.
+      c.beginPath();c.rect(-400,-420,800,422);c.clip();
+      if(retreat[e.kind]){
+        const distance=min(retreat[e.kind],e.face<0?e.R-e.x-34:e.x-e.L-34);
+        c.translate(-e.face*max(0,distance)*ease((t-e.fell)/.48),0);
       }
+    }else if(down){
+      // A lethal projectile may land between the body and boss steps.
+      art(c,e,t);c.restore();return;
     }else if(e.kind==='siege'){
       const v=e.sunkAt==null?0:sat((t-e.sunkAt)/.52);
       const piston=e.move==='piston'?.038*sin(PI*u):e.move==='shock'?-.043*sin(PI*sat(u*6)):0;
@@ -1603,14 +1650,15 @@
     red='#fa4261',bright='#ffd478',mint='#86ffdf',cyan='#75e5ff';
   const rand=q=>{const a=sin(q*97.31+11.17)*2831.03;return a-floor(a)};
   const paths=new Map();
+  function outline(d){
+    if(typeof d!=='string')return d;
+    if(d.includes('.'))return new Path2D(d);
+    let a=paths.get(d);
+    if(!a){a=new Path2D(d);if(paths.size<768)paths.set(d,a)}
+    return a;
+  }
   function path(c,d,fill,stroke=ink,w=2){
-    let a;
-    if(typeof d!=='string')a=d;
-    else if(d.includes('.'))a=new Path2D(d);
-    else{
-      a=paths.get(d);
-      if(!a){a=new Path2D(d);if(paths.size<768)paths.set(d,a)}
-    }
+    const a=outline(d);
     if(fill){c.fillStyle=fill;c.fill(a)}
     if(stroke&&w>0){c.lineWidth=w;c.strokeStyle=stroke;c.stroke(a)}
   }
@@ -1714,15 +1762,23 @@
       box(c,0,-h,span,h,grad(c,0,-h,0,0,col+'01',col+'12',col+'3a'));
       line(c,span,-h,span,0,col+'95',1.1);
     }
-    line(c,0,-3,span,-3,ink,6);line(c,0,-3,span,-3,col+'b3',3.6);
-    line(c,0,-3,span*sat(u),-3,bright,2);
-    for(let dx=16;dx<span;dx+=34){
-      local(c,dx,-10);
-      const edge=sat(u-span**-1*dx+.07);
-      path(c,'M-8 -6L0 0L-8 6',null,ink,4.6);
-      path(c,'M-8 -6L0 0L-8 6',null,edge>0?paper:col,2.4);
+    // The same ground register on every rushing attack. A lit sliver moves
+    // from the attacker to the end stop. Leave gaps to see the footing.
+    const edge=span*sat(u);
+    box(c,0,-19,span,18,grad(c,0,-19,0,-1,col+'00',col+'22',col+'64'));
+    line(c,0,-3,span,-3,ink,5.2);line(c,0,-3,span,-3,col+'bd',2.9);
+    if(edge>.5)line(c,0,-3,edge,-3,paper,1.8);
+    const n=Math.ceil(span/86);
+    for(let j=0;j<n;j++){
+      const dx=span*(j+.62)/n,lit=dx<=edge;
+      local(c,dx,-11,0,min(1,span/44));
+      path(c,'M-19 -6Q-8 -5 4 0L-14 5L-9 0Z',lit?paper:col,ink,2.3);
+      path(c,'M-16 -5L-2 -1L-10 -1Z',lit?bright:paper,null);
       c.restore();
     }
+    if(edge>3&&edge<span-3)glow(c,edge,-5,22,col,.7);
+    local(c,span,-4);
+    path(c,'M-6 1L0 -14L6 1L0 -1Z',edge>=span?paper:col,ink,1.8);c.restore();
     c.restore();
   }
   function impactZone(c,x,y,r,u,col=red,h=110){
@@ -1744,19 +1800,44 @@
   function wave(c,x,Y,dx,col,t,bore=false){
     for(const side of [-1,1]){
       local(c,x+side*dx,Y,0,side,1);
-      glow(c,0,-17,58,col,.75);
+      // The bright leading edge stays on the actual damage front. Everything
+      // behind it dissipates towards the source of the wave.
+      const flutter=sin(17*t+side*1.2);
+      glow(c,0,-18,51,col,.47);
       if(bore){
-        path(c,'M-154 3Q-81 -2 -57 -31Q-38 -65 -7 -58Q12 -53 17 -35Q-15 -56 -11 -26Q9 0 38 3Z',
-          grad(c,0,-61,0,4,'#d5fff8','#409eb9e2','#073b58df'),ink,1.6);
-        path(c,'M-90 -8Q-49 -20 -42 -39Q-16 -66 -1 -48Q-30 -58 -43 -22M-53 -9L-20 -6Q-45 -25 -25 -37',
-          null,'#d7ffff',2.2);
+        local(c,0,0,0,1,.969+.031*flutter);
+        path(c,'M-173 1C-96 -4 -73 -8 -55 -29C-38 -52 -26 -67 -6 -65Q17 -65 24 -38Q11 -52 -3 -44C-10 -39 -11 -21 3 -15Q30 -3 51 1Z',
+          grad(c,0,-65,0,3,'#c2fff9','#30b7bbf5','#0d5467f2','#0a344c92'),'#0b2941',2);
+        path(c,'M-55 -17Q-32 -45 -21 -45Q-44 -17 -7 -7Q-29 -19 -23 -34Q-13 -6 16 -4Q-7 -5 -41 -10L-80 -7Z',
+          grad(c,-34,-42,-51,-4,'#c5fbe3d0','#61efd0ad','#0f657a32'),null);
+        path(c,'M-85 -9Q-61 -14 -43 -46Q-36 -58 -28 -55Q-20 -68 -9 -64Q-1 -73 8 -63Q21 -64 24 -39Q16 -52 8 -47Q-4 -52 -9 -37Q-8 -52 4 -55Q-25 -58 -43 -33Q-63 -11 -85 -9Z',
+          grad(c,0,-68,0,-18,paper,'#b1ffff','#cfffff6c'),null);
+        path(c,'M-3 -43C-29 -26 0 -7 28 -5M-80 -4Q-52 -12 -33 -39M-47 -47Q-37 -61 -25 -61M-13 -55Q-2 -60 9 -53',
+          null,'#c4fffa',1.8);
+        c.restore();
       }else{
-        path(c,'M-102 0Q-36 -10 -11 -63Q15 -26 27 -7L44 -3Z',grad(c,0,-64,0,0,col+'19',col+'84',col+'e4'),null);
-        path(c,'M-70 -3Q-23 -20 -9 -50L9 -12L34 -4',null,paper,2.85);
+        // A hot seam lifts the floor in overlapping iron scales. Each
+        // plate turns away from the leading crack, trailing a short ember.
+        path(c,'M-130 1Q-63 -4 -23 -33L-9 -51Q11 -20 44 0Z',
+          grad(c,0,-55,0,0,'#db421a32','#e26428b0','#ffb12cd8'),null);
+        for(let j=0;j<4;j++){
+          const k=(j*.25+t*3.8)%1,x=19-105*k,z=sin(k*PI);
+          local(c,x,-2-24*z,.21-.76*k,.48+.4*z,.26+.45*z);
+          path(c,'M-21 -2L-16 -15L4 -19L18 -9L15 3L-11 6Z',grad(c,-11,-17,8,3,'#d78e44','#642e32','#292535'),ink,1.9);
+          path(c,'M-18 -11L-14 -16L5 -19L18 -9M-6 -11L3 -11L8 -5',null,'#ffd184',2.7);
+          c.restore();
+        }
+        local(c,0,0,0,1,.96+.04*flutter);
+        path(c,'M-82 -4Q-49 -10 -26 -45L-13 -40L-6 -60L7 -29L18 -26L29 -9L43 -2L15 -4Q5 -20 -8 -27Q-28 -9 -82 -4Z',
+          grad(c,0,-57,0,0,'#ffe5a3','#ffc34d','#ff6c14aa'),null);
+        path(c,'M-53 -10L-26 -31L-20 -29L-6 -54L2 -30L8 -31L14 -16L35 -5',null,paper,2.4);
+        c.restore();
       }
-      for(let i=0;i<16;i++){
-        const k=(i*.61+t*2.95)%1;
-        line(c,-k*88,-62*k*(1-k)*3.9*rand(i+8),-k*89-3,-62*k*(1-k)*3.9*rand(i+8)+4,i%2?paper:col,1.8);
+      for(let i=0;i<17;i++){
+        const k=(i*.61+t*(2.28+rand(i)*1.63))%1;
+        const x=(bore?13:23)-k*(92+rand(i)*67),h=4*k*(1-k)*(24+57*rand(i+8));
+        if(bore)oval(c,x,-h,.6+rand(i)*1.7,1.25+rand(i)*2.5,i%3?paper:'#b7ffff');
+        else line(c,x,-h,x-4-k*7,-h+(k-.5)*14,i%2?paper:col,1.13+rand(i)*1.38);
       }
       c.restore();
     }
@@ -1835,13 +1916,24 @@
       c.restore();
     }
     if(k==='fire'){
-      glow(c,0,-59,165,'#ff6923',.88*(1-u));
-      for(let j=0;j<5;j++){
-        local(c,(j-2)*26,0,(j-2)*.16,.9*(1-u),(.52+rand(j)*.55)*sin(PI*(.3+.7*u)));
-        path(c,'M-34 1L-24 -52L-11 -36L-5 -123L3 -81L14 -143L9 -21L30 -48L25 2Z',
-          grad(c,0,-137,0,0,'#f6412966','#ff6625',bright,paper),null);c.restore();
+      // A pressure leak, followed by individually curling jets of flame.
+      // The hottest colour stays at the ruptured seam.
+      const pressure=(1-u)**.72,spread=38+42*ease(u*3);
+      glow(c,0,-29,130,'#ff6923',.62*pressure);
+      const ember=grad(c,0,-127,0,0,'#d7373009','#dc301e99','#fa641ee9','#f69029','#ffd876');
+      const white=grad(c,0,-82,0,0,'#f58e2700','#ffb12fab','#fff1ae');
+      for(let j=-3;j<=3;j++){
+        const r=rand(j*7+3),a=sin(23*u+8*r),z=sin(18*u+j);
+        const h=pressure*(.64+r*.53)*(1+.17*a);
+        if(h<.025)continue;
+        local(c,j*spread/3,-2,j*.109+.095*z,(.88+.12*z)*pressure,h);
+        c.transform(1,0,.1*a,1,0,0);
+        path(c,'M-21 0Q-36 -18 -15 -43C-1 -61 -23 -68 -7 -112Q-10 -81 6 -70Q1 -99 25 -132Q8 -104 21 -71C34 -39 11 -39 22 -19Q27 -13 19 0Z',ember,null);
+        c.scale(.85+.14*a,.84+.13*z);
+        path(c,'M-11 0Q-20 -11 -4 -42Q0 -50 -6 -73Q13 -60 4 -25Q16 -30 18 -46Q22 -18 11 0Z',white,null);
+        c.restore();
       }
-      oval(c,0,1,110*sin((.4+.6*u)*PI),9,'#e76e2fce',paper,1.4);
+      oval(c,0,0,spread*1.13*pressure,4*pressure,'#ffb561a8','#ffd68290',1.3);
     }
     const shards=k==='glass',water=k==='spray',mist=k==='dust'||k==='steam',n=mist?10:shards?23:water?15:18;
     for(let j=0;j<n;j++){
@@ -1901,7 +1993,7 @@
     const t=s.time;
     c.save();c.lineCap=c.lineJoin='round';
     if(!front){
-      const inView=ease((t-e.born)/.55)*(e.hp>0?1:1-ease((t-e.fell)/1.9));
+      const inView=ease((t-e.born)/.55)*(e.fell==null?1:1-ease((t-e.fell)/1.9));
       if(inView>0){
         c.save();c.globalAlpha*=inView;
         box(c,cam-160,e.G-620,1630,634,grad(c,0,e.G-578,0,e.G+12,
@@ -1975,12 +2067,21 @@
     }
   }
   function ruin(c,s,e,t){
-    const a=t-e.fell,u=ease(a/1.23),h=e.rise||0;
+    const a=max(0,t-(e.fell??t)),u=ease(a/1.23),h=e.rise||0;
+    // The seized pinion folds first. The boiler tips into the trench,
+    // followed by the weight of the barrel, then the deck latch catches.
+    const buckle=ease((a-.14)/.57),roll=ease((a-.19)/1.07),dip=ease((a-.46)/.84);
+    const shock=sin(PI*sat(a/.39)),after=sat((a-1.21)/.37);
+    const echo=sin(after*2*PI)*(1-after)*(1-after);
+    const flag=ease((a-.19)/.68),power=1-ease((a-.11)/.93);
+    const wreck={buckle,roll,dip,flag,power,shock,echo};
     // The side armour falls into the trench. The deck is the actual walk
     // profile, including both slopes, so the sole follows its brass lip.
     c.save();c.beginPath();c.rect(e.L-60,e.G-560,1420,597);c.clip();
-    local(c,e.x+58*u,e.G+104*u,.56*u);
-    art(c,e,min(t,e.fell+1.34));c.restore();c.restore();
+    local(c,e.x+58*u+9*shock,e.G+74*roll+28*buckle-7*shock+8*echo,
+      .56*roll-.049*shock+.031*echo,1,.90+.10*buckle);
+    art(c,e,min(t,(e.fell??t)+1.56),e.skin,{wreck,walk:0});
+    c.restore();c.restore();
     if(!e.drawbridge)return;
     const x=e.x-325,y=e.G;
     local(c,x,y);
@@ -2085,7 +2186,7 @@
       local(c,x,24,.052*sin(t*3+k)+.11*jolt);
       const f=k%2?'#be2949':'#9a7042';
       path(c,'M-18 0H18L14 68L0 86L-16 66Z',grad(c,-18,0,18,0,'#28162c',f,'#4b2139'),ink,1.7);
-      c.save();c.clip(new Path2D('M-17 1H17L13 67L0 84L-15 65Z'));
+      c.save();c.clip(outline('M-17 1H17L13 67L0 84L-15 65Z'));
       chip(c,'implements',k%2?111:321,99,96,109,-17,2,34,74,k%2?.92:.69);
       box(c,-18,1,36,84,grad(c,-18,3,22,-3,'#29132ea1','#ffa34e16','#300d2dc4'));
       c.restore();
@@ -2188,7 +2289,7 @@
     const tarnish=grad(c,0,-64,0,64,'#0a2332','#465967','#18303e','#0f1b2e');
     path(c,'M-65 -40L-41 -64H41L65 -40L65 36L42 58H-42L-65 36Z',tarnish,ink,4);
     c.save();
-    c.clip(new Path2D('M-64 -40L-41 -63H41L64 -40L64 36L42 57H-42L-64 36Z'));
+    c.clip(outline('M-64 -40L-41 -63H41L64 -40L64 36L42 57H-42L-64 36Z'));
     chip(c,'foundry',702,674,124,132,-64,-63,128,125,.9);
     c.restore();
     path(c,'M-61 -37L-38 -60H37L61 -39V35L39 54H-40L-61 35Z',null,'#9a7653',1.4);
@@ -2659,7 +2760,16 @@
         line(c,x,y-465,x,y-192,'#99827296',2);
         line(c,x,y-415,x+64,y-448,ink,4);
       }
+      // With the cable cut the brakes release. The carriages roll
+      // behind the falling singer rather than fading while stationary.
+      const roll=e.fell==null?0:sat((t-e.fell)/2.15);
+      const coast=(e.real===0?-1:1)*(roll*416+roll*roll*1030);
+      if(roll){
+        c.save();c.beginPath();c.rect(e.L-36,e.G-465,1352,522);c.clip();
+        c.translate(coast,0);
+      }
       for(const f of e.cars)tram(c,e,f,t);
+      if(roll)c.restore();
       for(const f of e.cars)vocal(c,e,f,t);
       c.restore();
     },
@@ -2925,7 +3035,7 @@
       c.restore();
     }
     c.save();
-    c.clip(new Path2D('M-20 1L-20 -210L11 -231L19 -290L31 -309L84 -309L93 -280V6Z'));
+    c.clip(outline('M-20 1L-20 -210L11 -231L19 -290L31 -309L84 -309L93 -280V6Z'));
     chip(c,'gate',760,29,233,710,-22,-312,119,320,.92);
     chip(c,'oak',249,531,284,383,-18,-306,136,140,.51);
     box(c,-23,-312,122,326,grad(c,-16,-271,87,5,'#06312673','#0d2e2b40','#0a292880'));
@@ -2972,7 +3082,7 @@
     const flare='M28 -8Q10 -8 -17 -22Q-36 -3 -17 22Q9 9 28 9Z';
     path(c,flare,bronze(c,-16,18),ink,2.5);
     local(c,0,0,0,-1,1);
-    c.clip(new Path2D('M-28 -8Q-10 -8 17 -22Q36 -3 17 22Q-9 9 -28 9Z'));
+    c.clip(outline('M-28 -8Q-10 -8 17 -22Q36 -3 17 22Q-9 9 -28 9Z'));
     chip(c,'foundry',1220,62,278,367,-28,-22,55,44);
     c.restore();
     oval(c,-16,0,9,21,'#341e1f',ink,2.4);
@@ -3000,15 +3110,22 @@
     const f=ease((t-e.floodAt)/1.66);
     if(!f)return;
     const y=e.G,lo=e.C-401,hi=e.C+401;
-    const a=new Path2D();a.moveTo(lo,y+51);
-    for(let x=lo;x<=hi+9;x+=9){
-      const h=sin((x-lo)/804*PI);
-      const yy=y-f*(29+5*sin(x*.044+t*4)+2.5*sin(x*.081-t*3))*sat(h*7);
-      a.lineTo(x,yy);
-    }
-    a.lineTo(hi,y+54);a.closePath();
+    // A ragged bank instead of a vertical cut through the flooded stones.
+    const depth=x=>sat(Math.min(x-lo,hi-x)/82);
+    const crest=x=>y-f*(29+5*sin(x*.044+t*4)+2.5*sin(x*.081-t*3))*depth(x);
+    const a=new Path2D();a.moveTo(lo,y);
+    for(let x=lo+8;x<hi;x+=8)a.lineTo(x,crest(x));
+    a.lineTo(hi,y);a.lineTo(hi-43,y+22);a.lineTo(hi-117,y+61);
+    a.lineTo(lo+92,y+61);a.lineTo(lo+35,y+28);a.closePath();
     c.save();c.globalAlpha*=f;
-    path(c,a,grad(c,0,y-36,0,y+61,'#a6edde75','#156980b5','#05304dbe','#14314212'),'#b4efe39b',1.25);
+    path(c,a,grad(c,0,y-36,0,y+58,'#a3e9d489','#12687d9a','#033954ad','#14314200'),null);
+    c.clip(a);
+    for(let j=0;j<34;j++){
+      const off=t*2.18+j*47;
+      const x=lo+rand(j+4)*792+7*sin(off*.69),h=crest(x)+2;
+      const w=8+rand(j+15)*19;
+      ribbon(c,x,h,x+w,h+1,x+w/2,h+sin(off)*4,'#a5fff135',.9);
+    }
     for(let j=0;j<119;j++){
       const x=lo+rand(j*3)*754,yy=y+17-36*rand(j*3+1);
       const w=5+rand(j+2)*34;
@@ -3017,7 +3134,8 @@
     if(abs(s.p.x-e.C)<389&&s.p.ground){
       for(let i=0;i<3;i++){
         const k=(t*1.6+i/3)%1;
-        oval(c,s.p.x,s.p.y-10,13+69*k,k*9,null,'#d7fff6a8',1.4);
+        c.save();c.globalAlpha*=1-k;
+        oval(c,s.p.x,s.p.y-13,13+69*k,k*9,null,'#d7fff6cb',1.5);c.restore();
       }
     }
     c.restore();
@@ -3103,7 +3221,7 @@
     const h=last?253:224;
     const d='M-'+w+' -20L-'+w+' -'+(h-33)+'L-24 -'+h+'H24L'+w+' -'+(h-33)+'V-20Z';
     path(c,d,grad(c,-w,-h,w,0,'#354d61d6','#112337e6','#316184e9','#14324cfa','#4f8890d9'),ink,4.2);
-    c.save();c.clip(new Path2D(d));
+    c.save();c.clip(outline(d));
     if(!f.broken){
       glow(c,0,-113,146,cyan,.31);
       if(last&&window.Ronin?.draw){
@@ -3216,33 +3334,51 @@
     const near=e.shadow-e.safe*d,far=e.shadow+e.safe*d;
     const hot=e.move==='flash',v=hot?1:u;
     const x=e.lightFrom,X=e.lightTo,beamY=y-121;
-    const fill=grad(c,0,y-231,0,y,'#ffdb7700','#ffb94352','#ff662557');
+    // One Fresnel lens, one fan of light. Split it where the shelter
+    // occludes the beam. The cutout uses the exact bounds of contact().
+    const show=ease(v),burn=hot?1-ease((u-.28)/.72):0;
     for(const [a,b] of [[x,near],[far,X]]){
+      const w=(b-a)*d;
+      if(w<.5)continue;
       local(c,a,y,0,d,1);
-      const w=abs(b-a);
-      c.globalAlpha*=hot?.95:.48+.47*ease(v);
-      // The floor prisms are directional. Each side lights at the same
-      // distance from the hand, irrespective of the width of the shelter.
-      box(c,0,-243,w,243,hot?grad(c,0,-243,0,0,'#ffd97500','#ffdc810d','#ffe49e94','#ffffecb3'):fill);
-      for(let j=0;j<w-19;j+=25){
-        const lit=hot||abs(a+j*d-x)<v*e.spread;
-        local(c,j+10,-13,0,1,1+(lit?.4:0));
-        path(c,'M-8 0L-5 -4L4 -4L10 0L4 4L-5 4Z',lit?bright:'#672e3c',ink,1.2);
-        path(c,'M-6 0L4 -3L2 0L5 2Z',lit?paper:'#efd999',null);
-        if(lit)line(c,0,-6,0,-10-18*rand(j),bright+'a8',1.3);
+      const base=(a-x)*d,lo=base/e.spread,hi=(base+w)/e.spread;
+      c.globalAlpha*=hot?.94:.46+.52*show;
+      box(c,0,-213,w,213,grad(c,0,-213,0,0,'#ffa34400','#ffb24316',hot?'#fda23861':'#f45f2429',hot?'#ffd889a4':'#ff7e334f'));
+      // Concentric facets trace the curved ribs in the lighthouse lens.
+      // The arcs stay behind the fighters. Never tint the playable shadow.
+      const spread=hot?1:.24+.64*show;
+      const height=r=>(19+88*r)*spread;
+      const H0=height(lo),H1=height(hi);
+      const tint=grad(c,0,-121-H1,0,-121+H1,'#ffb14000','#dc65264a',hot?'#fff7c2ba':'#ffcf6939','#fea25847','#ffc26100');
+      c.beginPath();c.moveTo(0,-121-H0);c.lineTo(w,-121-H1);
+      c.lineTo(w,-121+H1);c.lineTo(0,-121+H0);c.closePath();
+      c.fillStyle=tint;c.fill();
+      for(let j=-2;j<=2;j++){
+        const f=j*.46,q=hot?.024:.035;
+        const l=-121+H0*f,r=-121+H1*f;
+        c.beginPath();c.moveTo(0,l-q*H0);c.lineTo(w,r-q*H1);
+        c.lineTo(w,r+q*H1);c.lineTo(0,l+q*H0);c.closePath();
+        c.fillStyle=hot?'#ffe49392':'#ffba5535';c.fill();
+        if(hot||j===0)line(c,0,l,w,r,j===0?paper:'#ffdd89b0',j===0?1.2+burn*2.7:1);
+      }
+      // Tiny amber shutters fan open in travel order. They do not blink
+      // on and off when the flash ends, so the refuge stays easy to read.
+      const count=max(1,Math.ceil(w/56));
+      for(let j=0;j<count;j++){
+        const off=w*(j+.5)/count;
+        const on=ease(1+(v*e.spread-base-off)/52);
+        local(c,off,-6,0,min(1,w/44),.5+.5*on);
+        path(c,'M-17 1L-13 -7L-5 -11L11 -9L17 -1L14 2Z',on>.5?'#db7433':'#713641',ink,2.4);
+        path(c,'M-13 -5L-5 -10L11 -8L6 -4Z',on>.5?paper:'#ffb455',null);
+        if(on>0){
+          line(c,-11,-5,8,-5,'#fffbcb',1.4);
+          const r=(t*.92+rand(j))%1;
+          c.globalAlpha*=on*(1-r);
+          oval(c,-5+r*17,-16-r*48,1.1,3,bright);
+        }
         c.restore();
       }
-      for(let j=0;j<6;j++){
-        const b=(j/6+t*.9)%1;
-        const h=-102+6*sin(j*8+t*3)+j*13;
-        line(c,w*b,h,min(w,w*b+55),h,'#ffdda0ad',1.1);
-      }
-      if(hot){
-        for(let j=0;j<4;j++)beam(c,0,-44-j*29,w,-44-j*25,bright,5);
-      }else{
-        beam(c,0,-100,w,-100,'#ff8e4c',1.55,true,t);
-        line(c,0,-3,w,-3,'#ff794a',2);
-      }
+      line(c,0,-2,w,-2,hot?paper:'#ff9447',2.3);
       c.restore();
     }
     glow(c,x,beamY,hot?157:48+v*43,'#ff8b32',.5+.35*v);
@@ -3265,7 +3401,7 @@
     roundel(c,'foundry',951,854,43,0,-71,14);
     line(c,-22,-149,-13,-136,paper,2);
     local(c,0,-174);path(c,'M-14 -1Q-10 -17 0 -15Q13 -16 15 0Z',bronze(c,-14,0),ink,2.3);
-    c.clip(new Path2D('M-14 -1Q-10 -17 0 -15Q13 -16 15 0Z'));
+    c.clip(outline('M-14 -1Q-10 -17 0 -15Q13 -16 15 0Z'));
     chip(c,'implements',212,565,93,48,-14,-14,29,14);c.restore();
     c.restore();
   }
@@ -3334,7 +3470,7 @@
       }
       path(c,'M-93 -187Q-31 -177 -11 -105V-172Z',bronze(c,-190,-124),ink,2.2);
       c.save();
-      c.clip(new Path2D('M-93 -187Q-31 -177 -11 -105V-172Z'));
+      c.clip(outline('M-93 -187Q-31 -177 -11 -105V-172Z'));
       chip(c,'implements',1222,559,137,102,-92,-186,80,83,.93);c.restore();
       cog(c,-5,-167,23,i*u*3);
       local(c,-5,-167,i*u*3);roundel(c,'foundry',951,854,41,0,0,19);c.restore();
@@ -3350,7 +3486,7 @@
     }
     path(c,'M-205 -171L-185 -209L-38 -218L-14 -228H14L38 -218L185 -209L205 -171Z',
       grad(c,0,-225,0,-173,'#94735e','#573042','#182434','#29384e'),ink,3.2);
-    c.save();c.clip(new Path2D('M-203 -172L-184 -208L-38 -217L-14 -227H14L38 -217L184 -208L203 -172Z'));
+    c.save();c.clip(outline('M-203 -172L-184 -208L-38 -217L-14 -227H14L38 -217L184 -208L203 -172Z'));
     chip(c,'tailor',103,653,322,54,-205,-231,410,59,.95);
     for(let j=0;j<3;j++)chip(c,'foundry',532,631,108,33,-193+128*j,-193,128,20,.9);
     box(c,-168,-204,336,22,'#0c1023a7',ink,1.7);

@@ -121,19 +121,53 @@
   // frame. Rewriting an already sampled canvas forces texture snapshots.
   const layers=Array.from({length:3},()=>document.createElement('canvas').getContext('2d',window.RainPaintOptions));
   let scale=1,foeLayer=0;
+  const boards=[ctx,sky,...layers];
+  // A 2D context can stop accepting commands without throwing. The three
+  // isolated actor canvases have no parent for a stage event to bubble to.
+  const lostActors=new Set();
+  for(const c of [ctx,...layers]){
+    c.canvas.addEventListener('contextlost',()=>{
+      lostActors.add(c);
+      ctx.canvas.dispatchEvent(new Event('actorslost'));
+    });
+    c.canvas.addEventListener('contextrestored',()=>lostActors.delete(c));
+  }
+  const available=()=>!lostActors.size&&!ctx.isContextLost?.();
+  function align(c){
+    if(c===ctx||c===sky)c.setTransform(c.canvas.width/1280,0,0,c.canvas.height/720,0,0);
+    else c.setTransform(scale,0,0,scale,320*scale,360*scale);
+    c.lineJoin='round';c.lineCap='round';
+  }
+  for(const c of boards)c.canvas.addEventListener('contextrestored',()=>{
+    align(c);
+    if(c===sky)mistSheet=stormSheet=null;
+    if(c===ctx)RainCity.invalidate?.();
+    // An offscreen actor has no DOM parent for the stage listener.
+    if(c!==ctx&&c!==sky)ctx.canvas.dispatchEvent(new Event('repaint'));
+  });
   function size(w,h){
     scale=w/1280;
-    for(const paint of layers){
-      const mirror=paint.canvas;
-      mirror.width=Math.ceil(640*scale);mirror.height=Math.ceil(446*scale);
-      paint.setTransform(scale,0,0,scale,320*scale,360*scale);
-      paint.lineJoin='round';paint.lineCap='round';
+    for(const c of boards){
+      const screen=c===ctx||c===sky,board=c.canvas;
+      const width=screen?w:Math.ceil(640*scale),height=screen?h:Math.ceil(446*scale);
+      if(board.width!==width)board.width=width;
+      if(board.height!==height)board.height=height;
+      align(c);
     }
     RainCity.resize(w,h);
-    for(const c of [ctx,sky]){
-      c.canvas.width=w;c.canvas.height=h;c.setTransform(w/1280,0,0,h/720,0,0);
-      c.lineJoin='round';c.lineCap='round';
+  }
+  // A failed draw can leave multiple nested clips, translations and saved
+  // states behind. setTransform alone cannot undo the clip. Reset only on
+  // a fault, never during ordinary animation or a scene handoff.
+  const backdrop=document.querySelector('#city').getContext('2d');
+  function resetPaint(){
+    for(const c of [...boards,backdrop]){
+      if(c.isContextLost?.())continue;
+      if(c.reset)c.reset();else c.canvas.width=c.canvas.width;
+      if(c!==backdrop)align(c);
     }
+    RainCity.invalidate?.();
+    RainCity.resize(ctx.canvas.width,ctx.canvas.height);
   }
   function line(x,y,u,v,color,w=1){
     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();
@@ -675,6 +709,16 @@
     return pose;
   }
   function draw(s,cam,t,save,fps,showHUD=true){
+    try{return paintScene(s,cam,t,save,fps,showHUD)}
+    catch(error){
+      console.warn('Interrupted paint in '+s.level.name+'. Rebuilding the image.',error);
+      resetPaint();
+      // Replay the picture only, never the input, physics, damage or rewards.
+      try{return paintScene(s,cam,t,save,fps,showHUD)}
+      catch(again){resetPaint();throw again}
+    }
+  }
+  function paintScene(s,cam,t,save,fps,showHUD){
     const impact=save.steady?0:impulse();
     const worldX=cam-kick.x*impact,shift=(s.p.frameLift||0)+kick.y*impact,z=s.p.frameScale||1;
     const reflections=!save.simpleLight;
@@ -729,5 +773,9 @@
     ctx.restore();if(s.index>=14)window.RainMortalCity?.front(ctx,s,worldX,t);else window.RainEmpire?.front(ctx,s,worldX,t);RainCity.front?.(ctx,s,worldX,t);if(showHUD){RainHud.draw(ctx,s,cam,save,fps);window.RainJourney?.hud(ctx,s);RainBloom.hud(ctx,s,fps);window.RainSignal?.hud(ctx,s)}airThin=s.index===6?.4:1;if(s.index<7||s.index===12||s.index>=15&&s.index<=17)weather(t,cam,false,roof(s,cam),reflections?1:.6,shift);else{sky.clearRect(0,0,1280,720);if(washed)sky.canvas.style.backgroundImage=washed='';}
   }
   function clear(){RainHud.clear();grade=null;kick.age=1;sparks.length=0;ripples.length=0;accents.length=0;plant.deck=null;plant.id=-1}
-  window.RainScene={size,draw,advance,weather,effect,clear,toast};
+  function cross(dx,dy){
+    for(const list of [sparks,ripples,accents])for(const q of list){q.x+=dx;q.y+=dy}
+    if(plant.deck)plant.deck={...plant.deck,x:plant.deck.x+dx,y:plant.deck.y+dy};
+  }
+  window.RainScene={size,draw,advance,weather,effect,clear,toast,cross,available};
 })();

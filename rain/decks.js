@@ -503,10 +503,21 @@
   }
   G.decks={S,solid,tick,press,shove,ivy,drops,lamp,torch,laundry,sheet,below,reaction,minaretHead,shaft,chipTone,tread,halo};
   // Paint what a street needs in idle slices; drop what it no longer uses.
+  let previous=-1;
   G.chores=(level,next)=>{
     const want=new Set(),each=[];
     for(const l of [level,next])if(l){const mine=new Set();for(const p of l.platforms){const k=G.skin(l,p);if(S[k]){want.add(k);mine.add(k)}}each.push([G.streetOf(l),mine])}
-    for(const key of [...sheets.keys()]){const at=/@(\d+)$/.exec(key),k=key.replace(/@\d+$/,'').replace(/^mural-/,'').replace(/(\d+|-low|-top)$/,'');if(S[k]&&!want.has(k)||at&&+at[1]!==G.streetOf(level)&&+at[1]!==(next?G.streetOf(next):-1))sheets.delete(key)}
+    const current=G.streetOf(level),ahead=next?G.streetOf(next):-1;
+    for(const [key,im] of sheets){
+      if(key.startsWith('tex-')){
+        // Keep the prior span until both sides of its join have left view.
+        if(im.street!==previous&&im.street!==current&&im.street!==ahead)sheets.delete(key);
+        continue;
+      }
+      const at=/@(\d+)$/.exec(key),k=key.replace(/@\d+$/,'').replace(/^mural-/,'').replace(/(\d+|-low|-top)$/,'');
+      if(S[k]&&!want.has(k)||at&&+at[1]!==current&&+at[1]!==ahead)sheets.delete(key);
+    }
+    previous=current;
     window.RainUnity?.keep?.([level,next].filter(Boolean).map(G.streetOf));
     // In the order a runner meets them, so paint stays ahead of the feet.
     const jobs=[],dry=document.createElement('canvas').getContext('2d'),done=new Set();dry.canvas.width=dry.canvas.height=2;

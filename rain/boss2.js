@@ -330,6 +330,7 @@
   }
   const crane=brains.cranequeen={
     ownTell:true,phases:[.64,.33],deathTime:3.3,linger:3.2,farewell:3.9,weak:.72,armor,hint,
+    posture:window.RainBoss1.posture,
     opening:e=>e.attack?.move==='rush'?'pass':e.attack?'crown':'',
     wake(s,e){setup(s,e)},
     stage(s,e){
@@ -652,7 +653,14 @@
       e.flight=0;s.emit('bossFall',{...points(e),kind:e.kind,power:1,beat:'final',height:e.stats.height});
       e.fallY=e.y;cue(s,e,'crane',e.x,e.y-100,1);
     },
-    dying(s,e,dt){e.y=min(e.groundY,e.y+900*dt);e.shadeTo=0}
+    dying(s,e,dt){
+      const elapsed=s.time-e.fell;
+      e.y=min(e.groundY,e.fallY+215*elapsed+1070*elapsed*elapsed);e.shadeTo=0;
+      if(elapsed>=1.41&&!e.groundedAt){
+        e.groundedAt=s.time;
+        s.emit('bossImpact',{x:e.x-79*e.face,y:e.groundY,face:e.face,kind:e.kind,what:'fallen',power:.45});
+      }
+    }
   };
   brains.stage2={hazard,age,live,common,setup,footing,facing,cue,hold,stalk,glide,reel,interrupt,blow,recover,heart,deck,armor,entrance,hint,begin,
     lane,crossing,twin,mix,ease,hash,BODY};
@@ -1007,13 +1015,23 @@
       Object.assign(e,{hidden:false,waterTo:0,stoneAt:s.time,stoneSpan:9,eyeAt:null,runs:false,upward:null});
       s.emit('bossFall',{...points(e),kind:e.kind,power:1,beat:'final',height:160});cue(s,e,'stone',e.x,e.y-50,1);
       e.diedX=clamp(e.x,e.L+160,e.R-160);
+      e.finalCoil={x:e.x,y:e.y,anchor:e.ax};
     },
     dying(s,e,dt){
-      e.shadeTo=0;e.gapeTo=1;
-      // It rears towards the vault, hardens there, and breaks.
-      e.x=mix(e.x,e.diedX,1-Math.exp(-dt*4));e.anchorTo=e.x-e.face*120;
-      if(e.progress<.62)e.y=mix(e.y,e.G-170,1-Math.exp(-dt*3.2));
-      else if(!e.shattered){e.shattered=s.time;s.emit('slam',{x:e.x,y:e.G,kind:e.kind,face:e.face});cue(s,e,'collapse',e.x,e.G-140,1)}
+      if(e.shattered)return;
+      const t=e.actionTime,q=e.finalCoil;
+      const recoil=ease(t/.13)*(1-ease((t-.14)/.39));
+      const rise=ease((t-.122)/.89),rear=ease((t-.65)/.72);
+      const sag=ease((t-1.23)/.74),give=ease((t-2.014)/.466);
+      // A last full extension, a slowly stiffening neck, then the
+      // lower coil fails and its weight drives the head into the water.
+      e.shadeTo=0;e.gapeTo=t<.21?.17:t<.93?1:.58;
+      e.x=mix(q.x,e.diedX,rise)-e.face*(34*recoil+33*rear-26*sag-33*give);
+      e.y=mix(q.y,e.G-207,rise)+18*recoil+27*sag+112*give;
+      e.anchorTo=mix(q.anchor,e.diedX-136*e.face,rise)-e.face*(29*rear-20*sag-31*give);
+      if(e.progress>=.62){
+        e.shattered=s.time;s.emit('slam',{x:e.x,y:e.G,kind:e.kind,face:e.face});cue(s,e,'collapse',e.x,e.G-140,1);
+      }
     }
   };
 
@@ -1022,6 +1040,7 @@
   // and at last the echoes of every duel he ever won, as the walls come down.
   const emperor=brains.emperor={
     ownTell:true,big:e=>e.form==='colossus'&&e.hp>0,phases:[.75,.45,.2],deathTime:4.2,linger:4,farewell:4.6,weak:.62,hint,
+    posture:window.RainBoss1.posture,
     armor(s,e,amount,dir,source){
       amount=armor(s,e,amount);
       if(amount==null)return null;
@@ -1317,7 +1336,13 @@
       e.shadeTo=0;e.dawn=s.time;e.flight=0;
       s.emit('bossFall',{...points(e),kind:e.kind,power:1,beat:'final',height:e.stats.height});cue(s,e,'steel',e.x,e.y-100,1);
     },
-    dying(s,e,dt){e.y=min(e.G,e.y+900*dt)}
+    dying(s,e,dt){
+      e.y=min(e.G,e.y+900*dt);
+      if(s.time-e.fell>=1.92&&!e.groundedAt){
+        e.groundedAt=s.time;
+        s.emit('bossImpact',{x:e.x+71*e.face,y:e.G,face:e.face,kind:e.kind,what:'fallen',power:.61});
+      }
+    }
   };
 })();
 /* ---- stagecraft: everything below only draws ---- */
@@ -1407,21 +1432,60 @@
   function crossing(c,s,e,h,ink,pale){
     const t=age(s,h),G=e.G,{x0,x1,dir}=h,span=x1-x0,y=G-62;
     if(t<0){
-      const u=clamp(1+t/h.tell),k=clamp(1+t/.24);
-      c.save();c.globalCompositeOperation='lighter';
-      c.globalAlpha=.10+.2*u;line(c,x0,y,x0+span*ease(u*1.25),y,ink,44*u);
-      c.globalAlpha=.5+.4*u;line(c,x0,G-3,x0+span*ease(u*1.25),G-3,ink,3);
-      for(let i=0;i<9;i++){const v=(i+((s.time*2.2)%1))/9,x=x0+span*v;if(v<ease(u*1.25)){c.globalAlpha=(.25+.6*u)*sin(PI*v);path(c,[x-dir*13,y-9,x,y,x-dir*13,y+9],null,pale,2.4,true)}}
-      if(t>-.24){c.globalAlpha=k;line(c,x0,y,x1,y,'#ffffff',1+3*k)}
+      // Each echo has its own approach. Do not add four warnings on
+      // top of the same floor while the first one is still on the way.
+      const u=clamp(1+t/min(h.tell,h.ghost?.73:1)),k=ease(1+t/.24);
+      if(!u)return;
+      const f=ease(u*1.4),end=x0+span*f;
+      if(abs(end-x0)<2)return;
+      const rose=e.kind==='cranequeen',bow=(rose?-1:1)*(12+6*(1-u));
+      const ribbon=[x0,y-16];
+      for(let i=1;i<=18;i++){
+        const v=i/18;
+        ribbon.push(mix(x0,end,v),y-16*(1-v)+bow*sin(PI*v)-6*sin(2*PI*v));
+      }
+      c.save();c.globalAlpha=(.38+.48*u)*ease(u*5);
+      window.RainFeel?.beamPath(c,ribbon,ink,u,s.time,1.25+.36*k);
+      c.globalAlpha=.22+.25*u;
+      window.RainFeel?.beam(c,x0,G-4,end,G-4,ink,u,s.time,.62,true);
+      c.globalCompositeOperation='lighter';
+      const count=max(2,Math.round(abs(span)/125));
+      for(let i=0;i<count;i++){
+        const v=(i+((s.time*2.2)%1))/count,x=x0+span*v;if(v>=f)break;
+        const w=v/f,z=y-16*(1-w)+bow*sin(PI*w)-6*sin(2*PI*w);
+        c.globalAlpha=(.44+.51*u)*sin(PI*v)*ease((f-v)*16);
+        path(c,[x-dir*15,z-9,x,z,x-dir*15,z+9],null,pale,2.4,true);
+      }
       c.restore();
     }else{
-      const u=clamp(t/.15),f=1-clamp((t-.12)/(h.fade*.9)),a=x0+span*max(0,u-.75*(1-clamp((t-.12)/.2))),b=x0+span*u;
-      c.save();c.globalCompositeOperation='lighter';c.globalAlpha=f;
-      const m=(a+b)/2;
-      path(c,[a,y+10,m,y-26*f-3,b,y-14,m,y+14*f],ink+'aa');path(c,[a,y+6,m,y-13*f-1,b,y-12,m,y+5*f],pale);
-      path(c,[a,y+3,m,y-5*f-1,b,y-11,m,y+1],'#ffffff');
-      glow(c,b,y-10,90*f,ink,.8);c.restore();
-      line(c,min(x0,x1),G-1,max(x0,x1),G-1,pale+'66',2*f);
+      // Keep the wet edge on the swordsman. Only the last two-fifths
+      // of the dash are live. The drying pigment contracts into the hilt.
+      const dur=h.live-.03,u=clamp(t/dur),l=clamp((t-dur)/.183);
+      const f=1-ease(l),runner=h.ghost||e;
+      const end=runner.x+dir*22;
+      const tail=min(abs(runner.x-x0),abs(span)*.4)*f;
+      if(f<=0||tail<2)return;
+      c.save();c.translate(end,y-23-11*sin(u*PI));c.scale(dir,1);
+      c.globalCompositeOperation='lighter';
+      const echo=h.ghost,rose=e.kind==='cranequeen';
+      const bow=(rose?-1:1)*(7+16*u),tip=14*sin(u*PI+.35),wash=echo?.77:.92;
+      const stroke=(color,power,width,lift,length)=>{
+        const dx=tail*length;
+        c.globalAlpha=f*power*wash;c.fillStyle=color;
+        c.beginPath();c.moveTo(-dx,tip+lift);
+        c.bezierCurveTo(-dx*.65,bow+lift-width*.44,-dx*.29,9-width,0,0);
+        c.bezierCurveTo(-dx*.34,9+width,-dx*.6,bow+lift+width*.62,-dx,tip+lift);c.fill();
+      };
+      stroke(ink,.23,41,3,1.14);stroke(ink,.63,19,1,1);
+      stroke(pale,.76,6,-1,.92);stroke('#fff7da',.91,2,1,.87);
+      stroke(ink,.51,4,19,.71);stroke(pale,.48,1.4,-16,.89);
+      c.globalAlpha=.78*f;glow(c,0,0,84,ink);
+      if(!calm)for(let i=0;i<8;i++){
+        const v=(hash(i+17)+t*1.9)%1,x=-v*tail,z=sin(v*PI);
+        const dy=tip*v+(hash(i+87)-.5)*74*z;
+        c.globalAlpha=.88*f*z;line(c,x,dy,x-(7+hash(i)*23)*z,dy+3*sin(i),i%2?ink:pale,1.1+z);
+      }
+      c.restore();
     }
   }
   function glint(c,x,y,r,a,ink='#ffffff'){
@@ -1484,17 +1548,30 @@
   }
   const poses=new WeakMap();
   function stand(e,over){let p=poses.get(e);if(!p){p=Object.create(e);poses.set(e,p)}for(const k of Object.keys(p))delete p[k];return Object.assign(p,over)}
-  function drawCrane(c,e,t,clock){
+  function drawCrane(c,e,t,clock,wingPass=false){
     const dying=e.action==='dead',fly=e.flight||0;
-    const k=e.stats.height/169;
-    const spread=e.wingAt??0;
-    c.save();c.scale(e.face*k,k);
-    if(!dying||e.progress<.3){
-      c.globalAlpha=dying?1-e.progress/.3:1;
-      wings(c,spread,(fly?.34*sin(t*9.5):.05*sin(t*2.1)));
+    // The outer quills rise beyond the 360 px reflection surface.
+    // In the arena they unfold on the roof layer behind the fighter.
+    // Isolated previews still paint the complete figure in one pass.
+    if(wingPass||!e.stage){
+      const k=e.stats.height/169,spread=e.wingAt??0;
+      c.save();c.scale(e.face*k,k);
+      if(dying&&e.actionTime<1.24){
+        const v=e.actionTime,z=window.RainBoss1.yoke(e,v),open=ease(v/.29)*(1-ease((v-.31)/.58));
+        c.beginPath();c.rect(-540,-540,1080,541);c.clip();
+        c.translate(z.x/k-12,z.y/k+12);
+        c.rotate(.74*z.angle-.216*open);c.translate(9,114);
+        c.globalAlpha*=1-ease((v-.39)/.85);
+        wings(c,mix(spread,1,open),.26*open-.49*ease((v-.28)/.38));
+      }else if(!dying)wings(c,spread,fly?.34*sin(t*9.5):.05*sin(t*2.1));
+      c.restore();
+      if(wingPass)return;
     }
-    c.restore();
-    if(fly&&e.action==='run')window.RainFoes.draw(c,stand(e,{action:'attack',move:'rush',progress:.42,duration:.4,actionTime:.17}),t,clock);
+    if(dying){
+      const phase=e.progress;
+      try{e.progress=window.RainBoss1.fallPhase(e,e.actionTime);window.RainFoes.draw(c,e,t,clock)}
+      finally{e.progress=phase}
+    }else if(fly&&e.action==='run')window.RainFoes.draw(c,stand(e,{action:'attack',move:'rush',progress:.42,duration:.4,actionTime:.17}),t,clock);
     else window.RainFoes.draw(c,e,t,clock);
     if(e.glint>t&&e.glint-t<.24)glint(c,e.face*44,-92,40,sin(PI*(1-(e.glint-t)/.24)));
     if(e.ghosts?.length){glow(c,e.face*16,-138,26,'#ff2b2bcc');glow(c,0,-70,90,'#ff1f3c55')}
@@ -1562,6 +1639,10 @@
     mahya(c,s,e,t);
     for(const b of e.perches){const x=b.x+b.w/2;put(c,painted('rail','spire')?minaretArt():minaret(),x,b.y);
       if(e.lightsAt==null){for(const d of [-62,0,62]){glow(c,x+d,b.y+52,34,'#ffa23c',.55+.1*sin(t*2+d));at(c,x+d,b.y+34,0,.6,.6,g=>put(g,lantern(1)))}glow(c,x,b.y-190,46,'#ff9d3a88')}}
+    if(!e.hidden&&!e.removed){
+      c.save();c.translate(e.x+(window.RainFeel?.tremble(e)||0),e.y);
+      drawCrane(c,e,t,t,true);c.restore();
+    }
   }
   function craneFront(c,s,e,wx,t){
     const ink='#ff3f68',pale='#ffe6cf',G=e.G;
@@ -1595,7 +1676,7 @@
         if(q<0){c.globalAlpha=.6+.4*lock;window.RainFeel?.beam(c,h.x,h.y+90,h.x,G-4,ink,lock,t,1+.4*lock);
           const r=46-18*lock;window.RainFeel?.beamRing(c,h.x,G-3,r,r*.17,ink,lock,t,1);c.globalAlpha=1}
         c.globalAlpha=h.flung?1:f;glow(c,h.x,h.y-40,44,'#ff4a6c77');
-        if(q>=0&&q<.14)line(c,h.x,G-330,h.x,h.y-90,'#ffe5ec',7);
+        if(q>=0&&q<.14){c.globalAlpha=1-ease(q/.14);window.RainFeel?.beam(c,h.x,G-330,h.x,h.y-90,ink,1,t,1.5);c.globalAlpha=f}
         const spin=h.flung?(s.time-h.flung)*32:0;
         at(c,h.x,h.y-(h.stuck?6:0),PI/2+spin+(q<0?.12*sin(t*5+h.k):h.stuck?.05*Math.exp(-(s.time-h.stuck)*7)*sin((s.time-h.stuck)*60):0),.8,.8,g=>put(g,saber(),-112,12));
         if(h.stuck&&!h.flung){c.globalAlpha=.6+.4*sin(t*9);glow(c,h.x,G-84,24,'#ffe28a');c.globalAlpha=1}
@@ -1619,7 +1700,24 @@
         c.globalAlpha=min(1,w*5)*(1-clamp((w-2.3)/1.1));glow(c,x,y,20,'#ff4a5a66');bird(c,x,y,(cos(a)<0?-1:1)*(.7+.5*hash(i+3)),w*13+i,'#e62744')}
       for(let i=0;i<30;i++){const w=v-.1-hash(i+70)*.8;if(w<0||w>2.6)continue;const x=e.x+(hash(i+20)-.5)*190+30*sin(w*2+i),y=min(G-4,e.y-150-60*hash(i)+w*w*46+w*30);c.globalAlpha=1-clamp((w-1.7)/.9);at(c,x,y,sin(w*2.2+i)*1.2,.24,.32,g=>put(g,i%3?feathers(1):feathers(0)))}
       c.globalAlpha=1;
-      const u=clamp((v-.2)/.35),f=1-clamp((v-2.9)/.5);c.globalAlpha=f;for(const d of [-1,1])at(c,e.x+d*64,G-6-240*(1-u*u),PI/2+d*.16+(1-u)*9*d,.8,.8,g=>put(g,saber(),-112,12));c.globalAlpha=1;
+      // The second sabre comes clear of the wing later. Let the pair
+      // tumble away from one another and strike the deck point first.
+      const origin=window.RainBoss1.releaseAt(e);
+      for(const side of [1,-1]){
+        const when=side>0?.124:.204,land=side>0?.55:.655,age=e.actionTime??v;
+        if(age<when)continue;
+        const d=side*e.face,u=clamp((age-when)/(land-when));
+        const fall=4*u*(1-u),sink=sin(PI*ease((age-land)/.124));
+        const start=side>0?origin.angle:origin.angle-e.face*.41;
+        const end=PI*.5+.16*d;
+        const spin=atan2(sin(end-start),cos(end-start))+d*TAU;
+        const a=start+spin*u+.073*sink;
+        const x=mix(origin.x-side*3,e.x+76*d,u),y=mix(origin.y,G-9,u*u)-96*fall+3*sink;
+        const k=.77,h=122*k*u;
+        c.save();c.globalAlpha=(1-clamp((v-2.9)/.5))*(side>0?1:ease(u/.13));
+        at(c,x-cos(a)*h-9*u*sin(a),y-sin(a)*h+9*u*cos(a),a,k,k,g=>put(g,saber()));
+        c.restore();
+      }
     }
   }
   const disc0=()=>bake('disc',110,110,55,55,c=>{
@@ -1833,8 +1931,12 @@
   const tiltOf=(e,t)=>{
     if(e.upward!=null)return -1.15;
     if(e.runs)return .02;
-    if(e.hp<=0)return -.62*ease(e.progress*3);
-    const tilt=-.10+.05*sin(t*1.6)+(e.action==='stunned'?.22+.07*sin(t*7):0)+(e.flinch>t-.18?-.16:0);
+    if(e.hp<=0){
+      const v=e.actionTime;
+      return -.09+.28*ease(v/.18)-.986*ease((v-.166)/.77)+.161*ease((v-1.18)/.47)+.563*ease((v-2.084)/.396);
+    }
+    const hit=t-(e.hitAt??-10),rear=ease(hit/.062)*(1-ease((hit-.062)/.164));
+    const tilt=-.10+.05*sin(t*1.6)+(e.action==='stunned'?.22+.07*sin(t*7):0)-rear*(e.hitCombo===3?.238:.147);
     return e.diveAt!=null&&t<e.diveAt+.18?mix(-1.15,tilt,ease((t-e.diveAt)/.18)):tilt;
   };
   // The painted body leaves the skull along its own neck, bends and goes under.
@@ -1843,7 +1945,13 @@
     const hx=jx*ca-jy*sa,hy=jx*sa+jy*ca,v=[],w0=80;
     if(e.runs){for(let i=0;i<=34;i++){const u=i/34,d=u*1180;v.push(X(hx-d),oy+hy-10*sin(PI*min(1,u*3))-44*sin(u*15-t*13)*min(1,u*4)+24*u,mix(w0,96,min(1,u*5))*(1-.6*max(0,u-.45)/.55))}return v}
     const bx=(e.ax-ox)*f,by=e.G+74-oy,rise=by-hy,bow=clamp((rise-90)/220);
-    const len=max(70,min(210,hypot(hx-bx,rise)*.55)),p1x=hx-ca*len,p1y=hy-sa*len-8*sin(t*1.2),p2x=bx-(10+36*bow)+12*sin(t*1.1),p2y=by-max(min(70,max(0,rise)),rise*.62);
+    const dead=e.hp<=0,life=dead?1-ease((e.actionTime-.71)/.789):1;
+    const impact=t-(e.hitAt??-10),transfer=life*ease(impact/.14)*(1-ease((impact-.142)/.246));
+    const buckle=dead?ease((e.actionTime-1.918)/.462):0;
+    const len=max(70,min(210,hypot(hx-bx,rise)*.55));
+    const p1x=hx-ca*len-14*transfer,p1y=hy-sa*len-8*life*sin(t*1.2)+17*transfer;
+    const p2x=bx-(10+36*bow)+12*life*sin(t*1.1)-39*buckle+12*transfer;
+    const p2y=by-max(min(70,max(0,rise)),rise*.62)+34*buckle;
     for(let i=0;i<=30;i++){const u=i/30,w=1-u,A=w*w*w,b=3*w*w*u,d=3*w*u*u,g=u*u*u;v.push(X(A*hx+b*p1x+d*p2x+g*bx),oy+A*hy+b*p1y+d*p2y+g*by,mix(w0,122,ease(u*1.5)))}
     return v;
   }
@@ -1878,7 +1986,7 @@
     if(stone>0){c.globalAlpha=stone;drawAll(1);c.globalAlpha=1}
   }
   function serpentHead(c,s,e,t,stone){
-    const g=e.gape,shake=e.eyeAt!=null&&!calm?sin(t*47)*1.2:0;
+    const g=e.gape,shake=e.eyeAt!=null&&!calm?sin(t*12.2)*.59:0;
     const tilt=tiltOf(e,t);
     const real=painted('shut','wide','hide'),show=ease((g-.22)/.34);
     const one=k=>{
@@ -1927,7 +2035,7 @@
     c.beginPath();c.rect(e.L-400,e.G-1300,2100,1312);c.clip();
     if(e.eyeAt!=null||e.phase===3)glow(c,e.x,e.y-60,190,e.phase===3?'#ff5a3a44':'#d8ff7a44');
     serpentBody(c,e,t,stone);serpentHead(c,null,e,t,stone);
-    if(e.hitAt>t-.09){c.globalCompositeOperation='lighter';glow(c,e.x,e.y-50,130,'#ffffffbb')}
+    if(e.hitAt>t-.109){c.globalCompositeOperation='lighter';glow(c,e.x,e.y-50,106,'#fffde6',.56*(1-ease((t-e.hitAt)/.109)))}
     c.restore();
   }
   // Broken cistern columns: tall enough to hide behind, wide enough to stand on.
@@ -2027,16 +2135,47 @@
           at(c,h.x-d*20,G-24,.1*sin(t*22),.62*d,.72,g=>put(g,tailTip(0)))}
           for(let i=0;i<5;i++)at(c,h.x-d*(i*60-10),G+4,0,d*.5,.34*(1-i*.13)*(.8+.3*hash(i+floor(t*14))),g=>put(g,spray((i+floor(t*14))%3)));c.globalAlpha=1}
       }else if(h.kind==='gaze'){
-        const u=clamp(1+q/h.tell),on=q>=0,f=on?1-clamp((q-h.live)/h.fade):1,ex=e.x+e.face*8,ey=e.y-84,tint=e.rage?'#ff8a5a':'#fff27a';
+        const u=clamp(1+q/h.tell),on=q>=0,f=on?1-clamp((q-h.live)/h.fade):1;
+        const tilt=tiltOf(e,t)+(painted('shut','wide','hide')?0:-.3*e.gape);
+        const ex=e.x+e.face*(1.02*(46*cos(tilt)+36*sin(tilt))-40);
+        const ey=e.y-46+1.02*(46*sin(tilt)-36*cos(tilt)),tint=e.rage?'#ff8a5a':'#fff27a';
+        // Dust picks up the light first. Keep the brightest edge on
+        // the water and leave the runner visible through the shaft.
         c.save();c.globalCompositeOperation='lighter';
-        for(const [a0,b0] of h.zones){const a=clamp(a0,e.L-40,e.R+40),b=clamp(b0,e.L-40,e.R+40);if(b-a<2)continue;
-          c.globalAlpha=on?.62*f:.07+.20*u*u;path(c,[ex,ey,b,G,a,G],tint);if(on){c.globalAlpha=.5*f;path(c,[ex,ey,b-6,G,a+6,G],'#fffce0')}
-          c.globalAlpha=(on?1:.35+.6*u)*f;line(c,a,G-2,b,G-2,on?'#ffffff':tint,on?7:3.4);}
+        const rays=grad(c,ex,ey,ex,G,[tint+'bc',tint+'35',tint+'28',tint+'4a',tint+'e0']);
+        for(const [a0,b0] of h.zones){
+          const a=clamp(a0,e.L-40,e.R+40),b=clamp(b0,e.L-40,e.R+40);if(b-a<2)continue;
+          c.globalAlpha=on?.51*f:.08+.24*u*u;path(c,[ex,ey,b,G,a,G],rays);
+          const weight=on?f:.27+.54*u;
+          c.globalAlpha=.47*weight;
+          for(const x of [a,b])window.RainFeel?.beam(c,ex,ey,x,G-3,tint,u,t,.59);
+          if(!calm)for(let i=0;i<10;i++){
+            const v=(hash(i+3)+t*(on?.81:.33))%1;
+            const x=mix(a,b,hash(i+75)),l=max(0,v-(on?.027:.014));
+            c.globalAlpha=weight*sin(PI*v)*(.35+.57*hash(i));
+            line(c,mix(ex,x,l),mix(ey,G,l),mix(ex,x,v),mix(ey,G,v),'#fff9ba',1.1+hash(i+23));
+          }
+          c.globalAlpha=weight;window.RainFeel?.beam(c,a,G-2,b,G-2,tint,u,t,on?1.72:1,true);
+        }
         c.restore();
-        // The shade behind each column is the refuge; it gets its own cool mark.
-        for(const o of e.cols)if(o.standing){const [a,b]=h.dir>0?[o.x+24,o.x+176]:[o.x-176,o.x-24];c.globalAlpha=(.35+.5*u)*f;path(c,[a,G-120,(a+b)/2,G-86,b,G,a,G],'#04122c');line(c,a+4,G-3,b-4,G-3,'#58c8ff',3.6);
-          const x=(a+b)/2,y=G-26-3*sin(t*6);path(c,[x-9,y-8,x,y,x+9,y-8],null,'#b6ecff',3,true);c.globalAlpha=1}
-        if(on)glow(c,ex,ey,260*f,tint);else{glow(c,ex,ey,50+90*u,tint,.8);for(let i=0;i<10;i++){const v=(t*1.6+i/10)%1,a=i*2.4;c.globalAlpha=v*u;line(c,ex+cos(a)*130*(1-v),ey+sin(a)*130*(1-v),ex+cos(a)*110*(1-v),ey+sin(a)*110*(1-v),'#fffbd0',2)}c.globalAlpha=1}
+        // The shade behind each column is the refuge.
+        const shade=grad(c,0,G-136,0,G,['#10244300','#08163765','#07224a95']);
+        for(const o of e.cols)if(o.standing){
+          const [a,b]=h.dir>0?[o.x+24,o.x+176]:[o.x-176,o.x-24];
+          c.globalAlpha=(.35+.54*u)*f;path(c,[a,G-136,b,G-136,b,G,a,G],shade);
+          window.RainFeel?.beam(c,a+4,G-3,b-4,G-3,'#58c8ff',u,t,1.25,true);
+          const x=(a+b)/2,y=G-26-3*sin(t*6);
+          path(c,[x-9,y-8,x,y,x+9,y-8],null,'#b6ecff',3,true);c.globalAlpha=1;
+        }
+        if(on)glow(c,ex,ey,164,tint,.79*f);
+        else{
+          glow(c,ex,ey,50+76*u,tint,.64);
+          for(let i=0;i<10;i++){
+            const v=(t*1.6+i/10)%1,a=i*2.4;c.globalAlpha=v*u;
+            line(c,ex+cos(a)*130*(1-v),ey+sin(a)*130*(1-v),ex+cos(a)*110*(1-v),ey+sin(a)*110*(1-v),'#fffbd0',2);
+          }
+          c.globalAlpha=1;
+        }
       }else if(h.kind==='breach'){
         if(q<0){const u=clamp(1+q/h.tell);lane(c,h,q,h.low?G:G-166*clamp(e.water),'#ffb04a','#fff0c4');c.globalAlpha=u;glint(c,h.x-24,G-18-20*u,18*u,u,'#b8ff6a');glint(c,h.x+24,G-18-20*u,18*u,u,'#b8ff6a');c.globalAlpha=1}
       }else if(h.kind==='stone'){
@@ -2074,9 +2213,9 @@
     if(e.mirror&&s.time-e.mirror<.4){const u=(s.time-e.mirror)/.4;c.save();c.globalCompositeOperation='lighter';c.globalAlpha=1-u;line(c,s.p.x,s.p.y-70,e.x,e.y-80,'#fff27a',26*(1-u)+4);line(c,s.p.x,s.p.y-70,e.x,e.y-80,'#ffffff',9*(1-u)+2);glow(c,e.x,e.y-80,220,'#fff6b0');c.restore()}
     if(e.shattered){
       const v=s.time-e.shattered,b=spines.get(e);
-      if(b)for(let i=0;i<b.length;i+=3)if(b[i+1]<G+20)chunks(c,b[i],b[i+1]+20,v,i,4,60,46,G,1);
+      if(b)for(let i=0;i<b.length;i+=3)if(b[i+1]<G+20)chunks(c,b[i],b[i+1]+20,max(0,v-.19*i/b.length),i,4,60,46,G,1);
       chunks(c,e.x,e.y-20,v,77,14,150,90,G,1.15);
-      if(v<.6){glow(c,e.x,e.y-60,340*(1-v/.6),'#fff3c0')}
+      if(v<.55)glow(c,e.x,e.y-60,236*(1-v/.55),'#fff3c0',.65);
       // The eye lands last and stays lit.
       const y=min(G-14,e.y-80-300*v+900*v*v),a=1-clamp((v-1.2)/.6);c.globalAlpha=a;glow(c,e.x+40*min(1,v),y,54,'#d8ff7a');c.fillStyle='#fffbd0';c.beginPath();c.arc(e.x+40*min(1,v),y,9,0,TAU);c.fill();c.globalAlpha=1;
     }
@@ -2247,9 +2386,29 @@
     g.phase=bare?3:2;
     if(e.stance){g.action='windup';g.move='lunge';g.progress=.35+.03*sin(t*3);g.duration=1;g.actionTime=.35}else for(const k of ['action','move','progress','duration','actionTime'])delete g[k];
     if(!bare&&e.hp>0&&s){const y=-e.stats.height+18;c.save();c.globalAlpha=.9;halo(c,s,e,-e.face*8,y,62,t);c.restore()}
+    if(v>0){
+      g.action='dead';g.progress=window.RainBoss1.fallPhase(e,e.actionTime);
+      g.actionTime=e.actionTime;g.duration=e.duration;
+    }
     if(v>.5)c.globalAlpha=1-ease((v-.5)/.3);
     window.RainFoes.draw(c,g,t,clock);c.globalAlpha=1;
-    if(v>0&&v<.85){c.save();c.globalCompositeOperation='lighter';c.globalAlpha=ease(v*2)*(1-ease((v-.55)/.3));for(let i=0;i<7;i++){const a=-PI/2+(i-3)*.42;path(c,[0,-90,cos(a-.05)*240,-90+sin(a-.05)*240,cos(a+.05)*240,-90+sin(a+.05)*240],'#ffd88a66')}glow(c,0,-90,120,'#fff0c0');c.restore()}
+    if(v>0&&v<.85){
+      // Light escapes from the broken plate, following the breast as
+      // it descends. Leave the mask and the hand on the deck legible.
+      const chest=window.RainBoss1.yoke(e,e.actionTime,-12),heat=ease(v*2)*(1-ease((v-.55)/.3));
+      c.save();c.globalCompositeOperation='lighter';c.translate(e.face*chest.x,chest.y);
+      c.globalAlpha=.53*heat;
+      for(let i=0;i<7;i++){
+        const h=118+126*hash(i+4),r=4.2+3*hash(i+77);
+        const col=grad(c,0,0,0,-h,['#fffde71a','#ffd3584c','#ffcb651c','#ffc55800']);
+        c.save();c.rotate((i-3)*.34-.13*e.face+.117*sin(i+v*4.1));
+        c.fillStyle=col;c.beginPath();c.moveTo(0,0);
+        c.quadraticCurveTo(-r,-h*.49,-r*2,-h);c.lineTo(r*2,-h);
+        c.quadraticCurveTo(r,-h*.48,0,0);c.fill();c.restore();
+      }
+      glow(c,0,0,63,'#ffbd56',.42*heat);
+      glow(c,0,0,19,'#fff0c0',.73*heat);c.restore();
+    }
     if(e.glint>t&&e.glint-t<.24)glint(c,e.face*40,-96,46,sin(PI*(1-(e.glint-t)/.24)));
     if(e.stance){const u=clamp((t-e.stance.at)/.3);c.save();c.globalAlpha=.8*u;c.strokeStyle='#9fe8ff';c.lineWidth=2.4;for(let i=0;i<3;i++){c.beginPath();c.arc(0,-84,96+i*9+4*sin(t*4+i),t*(i%2?1:-1)+i,t*(i%2?1:-1)+i+1.5);c.stroke()}glow(c,0,-84,150,'#58c8ff55');
       // Crossed blades, struck out: steel is the wrong answer.
@@ -2318,7 +2477,8 @@
       }else if(h.kind==='sword'){
         lane(c,h,q,G,ink,pale);
         const drop=clamp((q+.13)/.13),y=q<-.13?G-520+30*sin(t*3+h.i)+(-clamp(-q-.13)*0):mix(G-520,G-168,drop*drop),f=1-clamp((q-h.live-.35)/.55),back=h.back?(s.time-h.back):0;
-        c.globalAlpha=f*(q<-.13?clamp((q+h.tell)*4):1);if(q>=0&&q<.12)line(c,h.x,G-560,h.x,G-150,'#fff3cf',9);
+        c.globalAlpha=f*(q<-.13?clamp((q+h.tell)*4):1);
+        if(q>=0&&q<.12){c.globalAlpha*=1-ease(q/.12);window.RainFeel?.beam(c,h.x,G-560,h.x,G-150,ink,1,t,2.1);c.globalAlpha=f}
         at(c,h.x,y-back*1600,back*14+(q>0&&!back?.05*Math.exp(-q*9)*sin(q*70):0),.98,.98,g=>put(g,greatsword()));c.globalAlpha=1;
         if(q>=0&&q<.3)glow(c,h.x,G-10,70*(1-q/.3),'#ffd27a');
       }else if(h.kind==='debris'){
@@ -2341,12 +2501,32 @@
       // Gold leaf leaves the body and the sun takes it.
       const v=s.time-e.dawn;c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.34*ease((v-.6)/2);c.drawImage(bake('dawn',4,128,0,0,g=>{g.fillStyle=grad(g,0,0,0,128,['#3a4a8000','#ff9a5a66','#ffd98acc','#ff8a4a33']);g.fillRect(0,0,4,128)},1).cv,wx-80,G-720,1440,760);c.restore();
       for(let i=0;i<60;i++){const w=v-1.5-hash(i)*1.2;if(w<0||w>2.4)continue;const x=e.x+(hash(i+4)-.5)*80+60*sin(w*1.7+i)+w*50,y=e.y-20-hash(i+9)*130-w*110;c.globalAlpha=min(1,w*4)*(1-w/2.4);at(c,x,y,w*4+i,1,cos(w*6+i),g=>path(g,[-5,-3,4,-5,6,3,-3,5],i%3?'#ffd98a':'#fff6d8'))}
-      // The sword lands in two pieces.
-      const fallen=min(1,v/.55),y=G-300*(1-fallen*fallen),off=1-clamp((v-3.6)/.5);
-      for(const tip of [0,1]){
-        c.save();c.globalAlpha=off;c.translate(e.x+(tip?58:-52),y-(tip?0:7));c.rotate(tip?.16+(1-fallen)*7:1.72-(1-fallen)*9);c.beginPath();
-        if(tip){c.rect(-30,-92,60,96);c.clip();put(c,greatsword(),0,-190)}
-        else{c.moveTo(-30,-70);c.lineTo(30,-70);c.lineTo(30,38);c.lineTo(4,28);c.lineTo(-30,42);c.closePath();c.clip();put(c,greatsword(),0,-52)}
+      // The released blade tumbles from the hand. Its point catches
+      // first. Only then does it split, dropping the hilt to the stones.
+      const age=e.actionTime??v;
+      if(age>=.124){
+        const origin=window.RainBoss1.releaseAt(e),f=e.face;
+        const fallen=clamp((age-.124)/.426),k=.613+.074*fallen;
+        const start=origin.angle-PI/2,end=.182*f;
+        const spin=atan2(sin(end-start),cos(end-start))+TAU*f;
+        const turn=start+spin*fallen;
+        const mark=e.x-66*f,targetY=G-2,span=168*k;
+        const hx=mix(origin.x,mark+span*sin(end),fallen);
+        const hy=mix(origin.y,targetY-span*cos(end),fallen*fallen)-341*fallen*(1-fallen);
+        c.save();c.globalAlpha=1-clamp((v-3.6)/.5);
+        if(fallen<1)at(c,hx,hy,turn,k,k,g=>put(g,greatsword(),0,-24));
+        else{
+          const u=clamp((age-.55)/.332),bounce=sin(PI*clamp((age-.882)/.152));
+          const tilt=end+.057*f*sin(PI*clamp((age-.55)/.121));
+          const x0=mark+90*k*sin(end),y0=targetY-90*k*cos(end);
+          const x=mix(x0,e.x-34*f,u),y=mix(y0,G-8,u*u)-7*bounce;
+          at(c,mark,targetY,tilt,k,k,g=>{
+            g.beginPath();g.rect(-28,-90,56,92);g.clip();put(g,greatsword(),0,-192);
+          });
+          at(c,x,y,mix(end,f*1.56,ease(u))+.15*f*bounce,k,k,g=>{
+            g.beginPath();g.rect(-28,-104,56,104);g.clip();put(g,greatsword(),0,-102);
+          });
+        }
         c.restore();
       }
       c.globalAlpha=1;

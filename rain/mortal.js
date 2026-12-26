@@ -42,7 +42,7 @@
       const dir=opts.face>0?-1:1;
       c.scale(scale*dir,scale);
       if(m.turn>.001)c.transform(1-.14*m.turn,0,-.047*m.turn,1,0,0);
-      if(id==='1b')c.translate(0,-2.4*sin(6*t)-3.3*m.walk);
+      if(id==='1b')c.translate(0,(-2.4*sin(6*t)-3.3*m.walk)*(opts.fall?.dim??1));
       if(m.tilt&&id!=='1'&&id!=='3')c.transform(1,0,m.tilt,1,0,0);
       if(window.RainMortalBeasts?.draw(c,id,t,pose,lag,opts))return;
       if(window.RainMortalSkins?.draw(c,id,t,pose,lag,opts))return;

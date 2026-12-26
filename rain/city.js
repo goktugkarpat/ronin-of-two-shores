@@ -15,28 +15,156 @@
     const gain=(e.boss?1.12:.72)+(e.action==='windup'?e.progress*.6:0);
     return gain*(e.kind==='viper'||e.kind==='collector' ? .76 : .86);
   }
-  const images={};
+  const images={},sourceRoot=document.currentScript?.src;
+  // The same deck, carriage or tower can be requested by multiple districts.
+  // A weak index lets those districts share one decoded source without
+  // pinning the artwork after its last active consumer has let it go.
+  const illustrations=new Map(),decodes=new WeakMap();
+  function picture(name){
+    const old=illustrations.get(name)?.deref();
+    if(old&&!old.retryAt&&!(old.complete&&old.naturalWidth===0))return old;
+    const image=new Image(),file=name+'.webp';
+    image.decoding='async';
+    image.src=window.RainTextures?.[file]||(sourceRoot?new URL('art/'+file,sourceRoot).href:'rain/art/'+file);
+    if(typeof WeakRef==='function')illustrations.set(name,new WeakRef(image));
+    return image;
+  }
+  function decode(image){
+    let work=decodes.get(image);
+    if(!work){
+      work=unpack(image);
+      decodes.set(image,work);
+      work.catch(()=>decodes.delete(image));
+    }
+    return work;
+  }
+  // decode() may reject when Chrome suspends a tab even though the image
+  // finished loading. Accept a drawable surface or fetch once more. Never
+  // insert a broken image into a permanently cached canvas.
+  async function unpack(image){
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        if(image.decode)await image.decode();
+        else if(!image.complete)await new Promise((resolve,reject)=>{
+          image.addEventListener('load',resolve,{once:true});
+          image.addEventListener('error',reject,{once:true});
+        });
+        if(image.width&&image.height)return image;
+      }catch(error){
+        if(image.complete&&image.naturalWidth&&image.naturalHeight)return image;
+        if(attempt)throw error;
+      }
+      if(!attempt)image.src=image.src;
+    }
+    throw new Error('Empty city illustration');
+  }
   // Keep opening the first district independent of the chapter's artwork.
   // Decode incoming streets in the background; use the first shore on failure.
-  function empireImage(k){
-    const key='empire'+k;
-    if(!images[key]){
-      const im=images[key]=new Image();
-      im.decoding='async';
-      im.src=window.RainTextures?.[key+'.webp']||'rain/art/'+key+'.webp';
-      im.decode().then(()=>im.painted=true,()=>im.failed=true);
+  // Full-size panoramas cross the compositor boundary at native scale.
+  // Keep only one decoded source. A slow or interrupted bitmap decode can
+  // still use the regular Image loader, including mixed or file builds.
+  async function panoramaSource(name){
+    const file=name+'.webp',embedded=window.RainTextures?.[file];
+    if(window.createImageBitmap){
+      try{
+        if(embedded?.startsWith('data:image/webp;base64,')&&Uint8Array.fromBase64){
+          const bytes=Uint8Array.fromBase64(embedded.slice(23));
+          return await createImageBitmap(new Blob([bytes],{type:'image/webp'}));
+        }
+        if(!embedded&&/^https?:/.test(sourceRoot)&&window.fetch){
+          const response=await fetch(new URL('art/'+file,sourceRoot));
+          if(response.ok)return await createImageBitmap(await response.blob());
+        }
+      }catch{} // Retain the original element path on unsupported devices.
     }
-    return images[key];
+    return decode(picture(name));
   }
-  const ready=Promise.all(['strait','quarter','station','glass','harbor','facades','railcar','houses','cover',"shore0","shore1","shore2","shore3","shore4","shore5","shore6",
-    ...[0,1,2,3,4,5,6].flatMap(i=>["coast"+i,"sky-"+i]),"far-bosphorus","far-harbor","near-galata","near-bridge","near-pier","near-haydarpasa","near-maiden","near-ortakoy","mega-back","mega-front","c-pillar"].map(name=>{
-    const image=images[name]=new Image();
-    image.src=window.RainTextures?.[name+'.webp']||'rain/art/'+name+'.webp';
-    return image.decode();
-  })).then(prepareBase);
-  // Decode the seven plates during the title warm-up. These never hold up
-  // starting Rain District, but the chapter picker can instantly select any street.
-  ready.then(()=>{for(let k=0;k<7;k++)empireImage(k)},()=>{});
+  function paintedImage(cache,key){
+    let im=cache[key];
+    if(!im||im.retryAt&&performance.now()>=im.retryAt){
+      const pending=im=cache[key]={};
+      pending.task=panoramaSource(key).then(plate=>{
+        if(cache[key]!==pending){plate.close?.();return false}
+        plate.painted=true;cache[key]=plate;return true;
+      }).catch(()=>{pending.retryAt=performance.now()+12000;return false});
+    }
+    return im;
+  }
+  function forgetImage(cache,key){
+    cache[key]?.close?.();
+    delete cache[key];
+  }
+  const empireImage=k=>paintedImage(images,'empire'+k);
+  // Distant skies are the largest single group of images. Keep the first
+  // painting for New game and the active approach for turning back. Menu
+  // previews start their own decode, never a chain through the chapter.
+  const skiesLoading=new Map();
+  function holdSkies(index){
+    for(let i=1;i<7;i++){
+      if(index===i||district>=0&&district<7&&Math.abs(i-district)<=1)continue;
+      delete images['sky-'+i];
+      skiesLoading.delete(i);
+    }
+  }
+  function sky(i){
+    const file='sky-'+i,entry=skiesLoading.get(i);
+    if(images[file])return Promise.resolve(true);
+    if(entry&&(!entry.retry||performance.now()<entry.retry))return entry.ready;
+    const image=picture(file),next={};
+    skiesLoading.set(i,next);
+    // A delayed or missing sky must not stall Continue. Keep painting
+    // the street's own shore beneath the towers until decoding finishes.
+    next.ready=new Promise(resolve=>{
+      const timeout=setTimeout(()=>resolve(false),850);
+      decode(image).then(()=>{
+        clearTimeout(timeout);
+        if(skiesLoading.get(i)===next)images[file]=image;
+        resolve(true);
+      },()=>{
+        clearTimeout(timeout);
+        next.retry=performance.now()+12000;
+        resolve(false);
+      });
+    });
+    return next.ready;
+  }
+  let requested=-1;
+  function preload(i){
+    if(!Number.isInteger(i)||i<0)return Promise.resolve(false);
+    holdSkies(i);
+    const old=requested;requested=i;
+    if(i<7||i>=14){
+      if(old>=7&&old<14&&(district<7||district>=14)){
+        for(let j=0;j<7;j++)forgetImage(images,'empire'+j);
+        window.RainEmpire?.release?.();
+      }
+      return i<7?sky(i):Promise.resolve(true);
+    }
+    // Resolve menu navigation bursts before starting a large decode.
+    return Promise.resolve().then(()=>requested===i?previewEmpire(i):false).catch(()=>false);
+  }
+  function previewEmpire(i){
+    // Start at chapter selection and release abandoned panoramas.
+    for(let j=7;j<14;j++)if(Math.abs(j-i)>1)forgetImage(images,'empire'+(j-7));
+    const plate=empireImage(i-7),panorama=plate.task||!!plate.painted;
+    return new Promise(resolve=>{
+      const cap=setTimeout(()=>resolve(false),850);
+      Promise.all([panorama,window.RainEmpire?.preload?.(i)??true]).then(values=>{
+        clearTimeout(cap);resolve(values.every(Boolean));
+      },()=>{clearTimeout(cap);resolve(false)});
+    });
+  }
+  const ready=Promise.all([sky(0),...['strait','quarter','station','glass','harbor','facades','railcar','houses',"shore0","shore1","shore2","shore3","shore4","shore5","shore6",
+    ...[0,1,2,3,4,5,6].map(i=>"coast"+i),"far-bosphorus","far-harbor","near-galata","near-bridge","near-pier","near-haydarpasa","near-maiden","near-ortakoy","mega-back","mega-front","c-pillar"].map(name=>{
+    return decode(images[name]=picture(name));
+  })]).then(prepareBase);
+  // Keep the previous and next paintings through a crossing. Preloading
+  // the entire second chapter on the first title screen starves small GPUs.
+  function evict(index){
+    for(let k=0;k<7;k++)if(index<7||index>=14||Math.abs(index-7-k)>1)forgetImage(images,'empire'+k);
+    if(index<7||index>=14)window.RainEmpire?.release?.();
+    if(index<14)window.RainMortalCity?.release?.();
+  }
   const skies=['strait','quarter','station','station','glass','harbor','harbor','harbor','quarter','glass','glass','station','station','harbor','quarter','quarter','harbor','station','glass','quarter','harbor'];
   const bg=document.getElementById('city').getContext('2d',{alpha:false});
   const surface=document.getElementById('solids');
@@ -383,6 +511,13 @@
     }
     return {
       resize(w,h){renderer.setSize(w,h,false)},
+      restored(){
+        current=null;
+        // The brush tile itself was also a 2D surface on the old GPU.
+        metalPlate=null;
+        patina.image=forgedSteel();patina.needsUpdate=true;
+        wet.uniforms.plate.value.needsUpdate=true;
+      },
       render(s,cam,t,rays,shift){
         if(current!==s.level)rebuild(s.level);
         if(camera.zoom!==view.z){
@@ -430,12 +565,53 @@
     }
     return metalPlate=a;
   }
-  let model;
-  try{model=makeRenderer()}catch(err){console.warn('Using the painted roof layer',err)}
-  function resize(w,h){
-    bg.canvas.width=w;bg.canvas.height=h;
+  let model,lost=false,retryDeck=0,interruptions=0;
+  function paintedRoofs(error){
+    lost=true;surface.style.visibility='hidden';
+    // An interrupt can arrive before the context-lost message, or on a
+    // device which never sends it. Draw the painted floor immediately
+    // and space out any attempts to reconstruct the hardware layer.
+    retryDeck=error?performance.now()+Math.min(30000,350*4**Math.min(4,interruptions++)):0;
+    if(error&&interruptions===1)console.warn('Using the painted roof layer',error);
+  }
+  function restoreDeck(){
+    try{
+      model.restored();model.resize(bg.canvas.width,bg.canvas.height);
+      lost=false;retryDeck=0;surface.style.visibility='';
+    }catch(error){paintedRoofs(error)}
+  }
+  try{model=makeRenderer()}catch(error){paintedRoofs(error)}
+  if(model){
+    // THREE rebuilds its internal state before our restored handler.
+    surface.addEventListener('webglcontextlost',e=>{e.preventDefault();paintedRoofs()});
+    surface.addEventListener('webglcontextrestored',restoreDeck);
+  }
+  let cityLost=false;
+  // A restored 2D surface has an identity transform. The independently
+  // cached canvases may also have been discarded with the graphics device.
+  // Forget only derived paint. Decoded WebPs and the simulation stay put.
+  function invalidate(){
+    epoch++;district=pendingTitle=-1;
+    for(const key of Object.keys(cutouts))delete cutouts[key];
+    lights.clear();ferryArt.length=0;metalPlate=null;
+    window.RainPassage?.invalidate?.();
+    window.RainMortalCity?.invalidate?.();
+    window.RainGround?.kit?.sheets?.clear();
+    if(!cityLost){
+      bg.setTransform(bg.canvas.width/1280,0,0,bg.canvas.height/720,0,0);
+      if(carriageSource)trimCarriage();
+    }
+  }
+  bg.canvas.addEventListener('contextlost',()=>{cityLost=true});
+  bg.canvas.addEventListener('contextrestored',()=>{cityLost=false;invalidate()});
+  function resize(w=bg.canvas.width,h=bg.canvas.height){
+    if(!(w>0&&h>0))return;
+    if(bg.canvas.width!==w)bg.canvas.width=w;
+    if(bg.canvas.height!==h)bg.canvas.height=h;
     bg.setTransform(w/1280,0,0,h/720,0,0);
-    if(model)model.resize(w,h);
+    if(model&&!lost&&(surface.width!==w||surface.height!==h)){
+      try{model.resize(w,h)}catch(error){paintedRoofs(error)}
+    }
   }
   // Bow faces +x. Rasterise fittings, light pools and the broken reflection once per boat.
   const ferryArt=[];
@@ -2012,10 +2188,12 @@
   // Discard the unused top and bottom margins after decoding. The body
   // remains at native pixel density, but uploading the entire original sheet
   // alongside all the water and glass layers can stall the first rail shot.
+  let carriageSource;
   function trimCarriage(){
+    carriageSource??=images.railcar;
     const strip=document.createElement('canvas');
     strip.width=2172;strip.height=500;
-    strip.getContext('2d').drawImage(images.railcar,0,133,2172,500,0,0,2172,500);
+    strip.getContext('2d').drawImage(carriageSource,0,133,2172,500,0,0,2172,500);
     images.railcar=strip;
     // Keep the fine metal ribs from sparkling when the train passes at a
     // distance. Each two-to-one reduction averages four source texels once.
@@ -5350,7 +5528,16 @@
     const {dx,H,w,z}=frame,y=frame.y+sink,top=frame.top+sink,power=gridPower(s);
     const reach=(s.level.link?.start??s.level.width)-1280,look=boroughs.looks[i];
     // Sky, towers and traffic pass behind the cut line of the hills.
-    boroughs.sky(i,cam,t,rise);
+    if(images['sky-'+i])boroughs.sky(i,cam,t,rise);
+    else{
+      // The original uncut painting includes the exact horizon, even
+      // while its independent moving cloud layer is still in flight.
+      sky(i);
+      const base=images['shore'+i];
+      bg.fillStyle=look.wash;bg.fillRect(0,0,1280,720);
+      bg.drawImage(base,dx,top,w,H);
+      if(top>0)bg.drawImage(base,0,0,base.width,1,dx,0,w,top+1);
+    }
     const strike=boroughs.far(i,cam,reach,t,y,rise,travel);
     if(wetLight)boroughs.veil(i,cam,t,0,rise);
     // Keep the water's lighting attached to the moving shore.
@@ -7002,7 +7189,10 @@
     if(wetLight){
       const incoming=s.level.link&&x>=s.level.link.origin-2400;
       const scenery=incoming?nextView(s):s;
-      const sky=scenery.index>=7?empirePlate(scenery.index):images['shore'+scenery.index];
+      // Chapter III has its own atlas. Passing 14…20 to empirePlate used
+      // to request seven nonexistent paintings and abort the whole frame.
+      const i=scenery.index;
+      const sky=i>=14?(window.RainMortalCity?.plate(i)||images.harbor):i>=7?empirePlate(i):images['shore'+i];
       const k=1640/sky.width;
       const dx=(k*sky.width-1280)*skylineTravel(scenery,incoming?cam-s.level.link.origin:cam);
       bg.save();bg.globalCompositeOperation='lighter';
@@ -7108,8 +7298,9 @@
   }
   let pendingTitle=-1;
   function prime(index=0){
-    if(index>=14)return window.RainMortalCity?.prime(index);
-    if(index>=7)empireImage(index-7);
+    if(requested!==index)preload(index);
+    if(index>=14){pendingTitle=-1;return window.RainMortalCity?.prime(index)}
+    if(index>=7){empireImage(index-7);window.RainEmpire?.prime(index)}
     if(!Number.isInteger(index)||!painters[index])index=0;
     pendingTitle=index;
     // Register idle work on the first title frame. The actual raster jobs
@@ -7123,12 +7314,12 @@
   function prepareDistrict(index,fromTitle=false){
     const from=skies[district];
     district=index;epoch++;
-    if(index>=14){
-      // Bake the coming passage during idle time, long before the last fight.
-      if(index<20)queuePaint(index,[()=>arcadeBay(index)]);
-      return window.RainMortalCity?.prime(index);
+    evict(index);
+    preload(index);
+    if(index>=7&&index<14){
+      window.RainEmpire?.prime(index);empireImage(index-7);
+      if(index<13)empireImage(index-6);
     }
-    if(index>=6)window.RainEmpire?.prime(index);if(index>=7){empireImage(index-7);if(index<13)empireImage(index-6)}
     for(const key in cutouts){
       // Retire obsolete full-size light masks. Keep the five cropped
       // water strips, and allow shared sprites one district of grace.
@@ -7138,19 +7329,28 @@
         cutouts[key].width=1;delete cutouts[key];
       }
     }
-    gridQueued=index===3; // Only the station arena opens on a partially powered grid.
+    // Use the same bounded cache across all three chapters. A direct visit
+    // from the menu can otherwise keep an entire previous chapter alive.
+    const nextLevel=index%7===6?null:RainLevels[index+1];
+    const ground=window.RainGround?.chores?.(RainLevels[index],nextLevel)||[];
     passageQueued=baysQueued=false;
+    if(index>=14){
+      if(index<20)ground.unshift(()=>arcadeBay(index));
+      if(ground.length)queuePaint(index,ground,false,true);
+      return window.RainMortalCity?.prime(index);
+    }
+    gridQueued=index===3; // Only the station arena opens on a partially powered grid.
     const list=[()=>lightBank(skies[index]),()=>window.Nocturne?.prime?.()];
     if(wetLight){
       list.push(()=>wetPlate(skies[index]));
       if(!model)list.push(()=>scintillation('red'));
     }
-    list.push(...boroughs.prime(index),...(window.RainPassage?.openingCargo?.(index)||[]),...painters[index]);
+    list.push(...boroughs.prime(index,sights[index]),...(window.RainPassage?.openingCargo?.(index)||[]),...painters[index]);
     queuePaint(index,list,fromTitle);
     // Cache all three painted arcade spans and all three vine panels,
     // including the panel that can first enter during a post-boss jump.
     const next=transitionPaint(index);
-    next.unshift(...(window.RainGround?.chores?.(RainLevels[index],RainLevels[index+1])||[]));
+    next.unshift(...ground);
     for(let i=0;i<4;i++)next.push(()=>interior(i));
     for(const p of RainLevels[index].platforms)if(!p.thin&&p.y<720)next.push(()=>storefrontWash(p.y));
     queuePaint(index,next,false,true);
@@ -7158,6 +7358,13 @@
   // Keep the large power and passage layers off the first frame. Begin
   // work on the next street while the player is still in the current one.
   function approach(index,cam,link,cleared){
+    if(index>=14){
+      if(link&&cleared&&!passageQueued&&cam>link.start-380){
+        passageQueued=true;
+        queuePaint(index,window.RainMortalCity?.approach?.(index+1,unfold)||[],false,true);
+      }
+      return;
+    }
     if(!gridQueued&&cam>256){
       gridQueued=true;
       queuePaint(index,[()=>paintGrid(skies[index])]);
@@ -7171,17 +7378,45 @@
     if(!passageQueued&&link&&cleared&&cam>link.start-1800&&painters[index+1]){
       passageQueued=true;
       const list=[()=>arcadeBay(index)];
+      const next=index+1;
+      if(next<7){
+        sky(next).then(ok=>{
+          if(ok&&district===index)queuePaint(index,[()=>unfold(images['sky-'+next])],false,true);
+        });
+        list.push(()=>unfold(images['coast'+next]));
+      }else{
+        window.RainEmpire?.prime(next);
+        list.push(...(window.RainEmpire?.approach?.(next,unfold)||[]));
+      }
       if(skies[index]!==skies[index+1]){
         list.push(()=>lightBank(skies[index+1]));
         if(wetLight)list.push(()=>wetPlate(skies[index+1]));
       }
-      list.push(...boroughs.prime(index+1),...(window.RainPassage?.openingCargo?.(index+1)||[]),...painters[index+1]);
+      list.push(...boroughs.prime(next,sights[next]),...(window.RainPassage?.openingCargo?.(index+1)||[]),...painters[index+1]);
       queuePaint(index,list,false,true);
     }
   }
+  // The browser may discard decoded pixels long before a new street opens.
+  // Ask for the two large layers again while the old street is visible.
+  function unfold(im){
+    if(!im?.width)return;
+    // decode() alone does not ensure the first pixel has reached the
+    // renderer. Commit a tiny, native-scale tile during an idle slice,
+    // then discard it. No readback or additional full-size texture.
+    if(typeof OffscreenCanvas!=='undefined'&&OffscreenCanvas.prototype.transferToImageBitmap){
+      try{
+        const stamp=new OffscreenCanvas(16,16);
+        stamp.getContext('2d').drawImage(im,-Math.floor(im.width*.5),-Math.floor(im.height*.5));
+        stamp.transferToImageBitmap().close();
+        return;
+      }catch{} // Suspended GPU or no accelerated offscreen canvas.
+    }
+    im.decode?.().catch(()=>{});
+  }
   function queuePaint(index,list,fromTitle=false,spread=false){
+    if(!list.length)return;
     const turn=epoch;
-    let next=0;
+    let next=0,retries=0;
     function enqueue(){
       if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:fromTitle&&next<14?32:250});
       else setTimeout(run,14);
@@ -7190,7 +7425,14 @@
       if(district!==index||turn!==epoch)return;
       const start=performance.now();
       do{
-        list[next++]();
+        const job=list[next++];
+        try{if(job()===false&&spread&&retries++<10)list.push(job)}
+        catch(error){
+          // Idle previews are optional. Keep the rest of the queue alive.
+          // Only a complete plate enters the cache, so its first visible
+          // frame can draw it again through the normal recovery path.
+          console.warn('Street preview deferred',error);
+        }
       }while(!spread&&next<list.length&&deadline&&deadline.timeRemaining()>3&&performance.now()-start<1.2);
       if(next<list.length){
         if(spread)requestAnimationFrame(enqueue);else enqueue();
@@ -7289,7 +7531,10 @@
   // The skyline changes behind the enclosed shops. A single live panorama
   // is drawn per frame, including at the boundary.
   function arcadeBay(route){
-    return cutout('han'+route,400,650,(c,p,l)=>{
+    // A cold rehearsal can reach the arch before the cistern has decoded.
+    // Never keep the reserve shore in that arch after the real plate arrives.
+    const key=route===9&&!empirePlate(10).painted?'han9-reserve':'han'+route;
+    return cutout(key,400,650,(c,p,l)=>{
       const box=(x,y,w,h,ink)=>{c.fillStyle=ink;c.fillRect(x,y,w,h)};
       if(route>=14)return window.RainMortalCity.arcadeBay(c,route,p,l);
       const trim=['#95513a','#327580','#92412c','#536984','#326268','#544569','#324466','#396278','#987838','#7b4c79','#327580','#81492b','#963749'][route];
@@ -7529,11 +7774,50 @@
     bg.rotate(t);bg.fillStyle='#132038';bg.fillRect(-2,-43,4,48);
     bg.rotate(2);bg.fillRect(-3,-28,6,31);bg.restore();
   }
-  function courtWindow(route,left,t,player,state){
+  // The central arcade briefly hides both skylines. Continue the painted
+  // windows below the boardwalk as reflections in the canal. Otherwise the
+  // old sky disappears through the open ironwork a few frames too soon.
+  function courtCanal(image,route,left,floor,t,ink,pan){
+    const h=route>=14?752:765;
+    const w=route>=14?h*image.width/image.height:1840;
+    const x=route>=14?3000-w/2+Math.max(-129,Math.min(129,(left+2360)*.103)):2210-pan;
+    bg.save();
+    bg.beginPath();bg.rect(2300,649,1400,721);bg.clip();
+    bg.fillStyle='#081423';bg.fillRect(2300,648,1400,722);
+    const line=route>=14?626:650;
+    bg.translate(0,650);bg.scale(1,-.72);
+    bg.globalAlpha=.62;bg.drawImage(image,x,-line,w,h);
+    const deep=bg.createLinearGradient(0,-35,0,-480);
+    deep.addColorStop(0,'#041122a1');deep.addColorStop(.23,'#08213e21');deep.addColorStop(1,'#071225ed');
+    bg.globalAlpha=1;bg.fillStyle=deep;bg.fillRect(2300,-850,1400,852);
+    // The scattered strokes follow the lamps and remain behind the truss.
+    const bound=Math.min(463,(720-floor)/.72+4);
+    for(let j=0;j<4;j++){
+      const mid=2475+j*350;
+      if(mid+left<-135||mid+left>1415)continue;
+      bg.fillStyle=j%2?ink:'#ffc87d';
+      for(let k=0;k<13;k++){
+        const v=j*53+k,y=60+random(v+87)*278;
+        if(y>bound)continue;
+        const u=t*(1.2+.5*random(v))+v;
+        bg.globalAlpha=.08+.16*random(5+v)*(.65+.35*Math.sin(u));
+        bg.fillRect(mid-67+random(v+4)*110+4*Math.cos(u),-y-1.3*Math.sin(u),8+32*random(v*3+12),1.4+random(v+37)*2.8);
+      }
+    }
+    bg.restore();
+    if(floor>649){
+      // A high jump can expose the top of the vault.
+      bg.save();bg.beginPath();bg.rect(2300,-721,1400,722);bg.clip();
+      bg.fillStyle='#0b1524';bg.fillRect(2300,-722,1400,724);
+      bg.globalAlpha=.48;bg.scale(1,-1);bg.drawImage(image,x,-4,w,h);bg.restore();
+    }
+  }
+  function courtWindow(route,left,t,player,state,floor){
     if(left+3700<0||left+2300>1280)return;
     const image=galleryPlate(route),ink=choiceInk(route,state);
     const near=x=>ease(1-Math.abs(x-player)/560);
     const pan=Math.max(0,Math.min(274,(-left-890)*.09));
+    courtCanal(image,route,left,floor,t,ink,pan);
     bg.save();bg.beginPath();bg.rect(2300,0,1400,650);bg.clip();
     bg.fillStyle='#111627';bg.fillRect(2300,0,1400,650);
     if(route>=14){
@@ -7812,12 +8096,7 @@
       giftGlow(left,floor,t,route,state,player);return}
     const tt=stillAir?4.1:t;left0=left;
     bg.save();bg.translate(left,floor-650);
-    if(route>=14){
-      // Close both ends of the image vertically as well as horizontally.
-      // Even a jump past the deck lip cannot reveal the skyline swapping.
-      bg.fillStyle='#0a1524';bg.fillRect(2300,-720,1400,2090);
-    }
-    courtWindow(route,left,tt,player,state);
+    courtWindow(route,left,tt,player,state,floor);
     // Only the central 1400 units are enclosed. The rest frames the live skyline.
     for(let i=0;i<12;i++){
       const closed=i>=4&&i<8,w=closed?350:400;
@@ -7885,6 +8164,8 @@
   }
   function draw(s,cam,t,rays=true,shift=0){
     pendingTitle=-1;
+    if(cityLost)return;
+    if(model&&lost&&retryDeck&&performance.now()>=retryDeck)restoreDeck();
     wetLight=rays;lightTime=t;
     const z=s.p?.frameScale||1;
     view.z=z;view.shift=shift;view.rise=shift-(s.p?.baseLift??shift);
@@ -7897,11 +8178,16 @@
     if(link&&s.cleared&&!incoming){catKeep=(link.start+820-cam-640)*z+640;catReach=s.index%3===2?360:210;catFloor=link.floor+shift}
     const vista=beyond?nextView(s):s;
     if(district!==vista.index)prepareDistrict(vista.index);
-    if(!beyond&&s.index<14)approach(s.index,cam,link,s.cleared);
-    if(!incoming&&local>-3698&&local<-3582){
-      bg.fillStyle='#101728';bg.fillRect(0,0,1280,720);
-    }else if(vista.index>=14)window.RainMortalCity?.draw(bg,vista,beyond?local:cam,t,view.rise);
-    else panorama(vista,beyond?local:cam,t);
+    if(!beyond&&!incoming)approach(s.index,cam,link,s.cleared);
+    // Skip a skyline only when the painted court or bridge spans the
+    // entire viewport. Unusual lifts can see above or below the bridge.
+    const crossing=s.index===0||s.index===3,deck=(link?.floor??0)+shift;
+    const enclosed=!incoming&&local>-3698&&local<-3582&&
+      (crossing?deck>471&&deck<709:deck>1&&deck<1369);
+    if(!enclosed){
+      if(vista.index>=14)window.RainMortalCity?.draw(bg,vista,beyond?local:cam,t,view.rise);
+      else panorama(vista,beyond?local:cam,t);
+    }
     // On the crossing look south, away from the bridge itself.
     if(((s.index===3&&!incoming&&s.cleared)||(s.index===4&&incoming))&&local>-7300&&local<0){
       const fade=ease(Math.min((local+7300)/1300,-local/1050));
@@ -7910,7 +8196,10 @@
     }
     if(!incoming&&!beyond)window.RainActs?.behind(bg,s,cam,t,shift);
     if(!incoming&&!beyond)window.RainScenesB?.behind?.(bg,s,cam,t,shift-(s.p?.baseLift??shift));
-    if(!incoming&&!beyond)battleAir(s,cam,shift);
+    // A patrol can already be near the hero before the camera reaches
+    // street zero. Let its contrast follow distance through the entire
+    // approach, including a retreat back into the covered crossing.
+    if(!beyond)battleAir(s,cam,shift);
     if(incoming)arcade(-6000-local,t,s.level.platforms[0].y+shift,s.index-1,s,s.p.x+6000);
     else if(link)arcade(-6000-local,t,link.floor+shift,s.index,s,s.p.x-link.start);
     bg.save();bg.translate(640,0);bg.scale(z,z);bg.translate(-cam-640,shift);
@@ -7921,7 +8210,7 @@
       if(p.moored||window.RainGround?.skin(s.level,p))continue;
       const far=link&&p.x>=link.origin-2400;
       facade(p,t,far?s.index+1:s.index,cam,far?0:power,s.level);
-      if(!model)paintedDeck(s,p,cam,t,far?0:power);
+      if(!model||lost)paintedDeck(s,p,cam,t,far?0:power);
     }
     if(window.Nocturne?.active&&s.index!==10&&s.index!==11)for(const p of s.level.platforms){
       if(!p.thin&&p.x+p.w>view.left-750&&p.x<view.right+24&&
@@ -7930,7 +8219,15 @@
         if(slot<0||slot===2)roofFlight(s,p);
       }
     }
-    bg.restore();if(model)model.render(s,cam,t,rays,shift);
+    bg.restore();
+    if(model&&!lost){
+      try{model.render(s,cam,t,rays,shift);interruptions=0}
+      catch(error){
+        paintedRoofs(error);
+        // Replay only the scenery at the same coordinates and time.
+        return draw(s,cam,t,rays,shift);
+      }
+    }
   }
-  window.RainCity={front,ready,images,draw,spanTraffic,bridgeView,glow,resize,landmark,gallerySlot,prime,primeWater,three:!!model};
+  window.RainCity={front,ready,images,picture,decode,preload,panoramaSource,paintedImage,forgetImage,invalidate,draw,spanTraffic,bridgeView,glow,resize,landmark,gallerySlot,prime,primeWater,get three(){return !!model&&!lost}};
 })();

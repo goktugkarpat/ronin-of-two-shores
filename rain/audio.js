@@ -1447,7 +1447,7 @@
     return false;
   }
   // Simulation event -> sound name. main.js reads this as its `sounds` table.
-  const events={bow:'shoot',hook:'tether',relic:'perk',victory:'bosskill',death:'die',exit:'door'};
+  const events={bow:'shoot',hook:'tether',relic:'perk',victory:'bosskill',death:'die',exit:'door',splashdown:'splash'};
   for(const k of ('latch crack shatter nock bell spring arrival tethergrab tetherpull tetherdrop tether arenastart arenaenter arenawave arenaclear arenaedge sheathe dash land step parry guard heal hurt boss slam phase fire swipe windup '+
     'crash quake stomp charge charged unleash through finisher evade notice lost radio flee peril foeJump foeLand vanish appear bash whirr ray mineSet mineTick mineBlast turretUp turretFire turretBreak rage yank chat lighter '+
     'trainaway trainbrake gantry gantrypass gantryhit parkgrab parkjump swinggrab balloon crumble crumbled stall vent wallbreak shutter ledge mantle slide wallrun zip doorin pressdown pressup semazen ladderdrop skylight '+

@@ -188,7 +188,9 @@
   }
   function resize(){
     const r=stage.getBoundingClientRect();
-    resolution=min(window.devicePixelRatio||1,2560/max(r.width,1));
+    // Keep the last usable buffers while a tab or window has no layout.
+    if(r.width<2||r.height<2)return;
+    resolution=min(window.devicePixelRatio||1,2560/r.width);
     canvasSize=[max(1,round(r.width*resolution)),max(1,round(r.height*resolution))];scene.size(...canvasSize);
     dirty=true;
   }
@@ -286,6 +288,7 @@
     const turn=dir=>empireMenu(around(startAt,dir),selection);
     const preview=slot=>{
       const i=startAt+slot, info=RainAtlas.info(i);
+      RainCity.preload?.(i);
       const gallery=ui.querySelector('.print');
       if(!gallery)return;
       gallery.innerHTML='<div class="postcard"><img alt="" src="'+info.photo+'"><div class="stamp">0'+(slot+1)+'</div><div class="port">'+
@@ -665,14 +668,22 @@
       [['Resume',play],['District map',openChart,input.mapShortcut()||' '],['Night workshop',()=>workshop(pause),walletLabel()],['Story so far',()=>readStory(storyIndex())],['Passenger book',()=>albumScreen(pause)],['Controls',()=>controls(pause)],['Settings',()=>settings(pause)],['Restart street',()=>enter(false)],['Quit to title',quitStreet]],play,'rest');
   }
   function play(){
+    if(state&&!scene.available())return holdPicture();
     ui.replaceChildren();menu=[];back=null;mode='play';input.clear();Sound.pause(false);prev=performance.now();
     updateCrossing();
   }
   function enter(story,again=null){
     const run=profile.run;stage.className='';scene.clear();RainImpact.clear();paused=false;replay=null;
     Sound.pause(false);Sound.setScene(zones[run.index],'play');
+    const view=RainCity.preload?.(run.index);
     if(run.index>=14)RainMortalCity.prime(run.index);
     state=sim.create(run.index,profile.skills,emit);
+    // The story panel normally paints just once. Refresh its view when the
+    // selected sky is ready, but never invalidate a different street.
+    if(story&&run.index<14&&view){
+      const arrival=state;
+      view.then(()=>{if(state===arrival&&mode==='story')dirty=true});
+    }
     restoreStreet(run);if(again)revive(again);aid(state);
     cam=sim.camera(state,state.p.x-390,0);
     dirty=true;sim.update(state,{},.0001);
@@ -726,8 +737,8 @@
     dark.textContent=lines[run.falls%3];dark.classList.add('shut');
     setTimeout(()=>{
       if(mode!=='lost'||state!==old)return dark.classList.remove('shut');
-      enter(false,{spot:old.lantern,alive,streak:old.streak,old});
-      dark.classList.remove('shut');
+      try{enter(false,{spot:old.lantern,alive,streak:old.streak,old})}
+      finally{dark.classList.remove('shut')}
       if(old.streak===3&&!profile.assist)scene.toast('A HARD NIGHT','Settings  ·  Difficulty can lend two hearts.',4);
     },520);
   }
@@ -785,8 +796,11 @@
     RainBook.collect(profile);
     if(state.level.link){
       RainJourney.depart(state,run);
-      cam-=state.level.link.origin;
+      const {origin,floor,arrival}=state.level.link;
+      cam-=origin;
       state=sim.cross(state,profile.skills,emit);
+      scene.cross(-origin,arrival-floor);
+      RainImpact.cross(-origin,arrival-floor,state);
       run.index=state.index;
       restoreStreet(run);
       saveProgress();Sound.setScene(zones[run.index],'play');Sound.play('checkpoint');state.aided=profile.assist?2:0;
@@ -992,6 +1006,7 @@
     }
     if(mode==='ferryPause')return;
     if(mode==='play'){
+      if(!scene.available())return holdPicture();
       RainFeel.noStop=!!profile.noStop;
       const n=max(1,ceil(dt*120));
       for(let i=0;i<n&&mode==='play';i++){
@@ -1017,12 +1032,42 @@
       }
     }
     if(mode==='play'||mode==='story')weatherTime=elapsed;
+    if(mode==='display')return;
     if(mode==='moves'){RainMoves.step(dt);RainMoves.draw(elapsed,profile)}
     else if(mode==='win'||!state){scene.weather(elapsed,0,true);if(!state)RainTitle.draw(elapsed,mode,...canvasSize)}
-    else if(dirty){scene.draw(state,cam,weatherTime,profile,stats?fps:0,mode==='play');dirty=false}
+    else if(dirty){
+      dirty=false;
+      try{scene.draw(state,cam,weatherTime,profile,stats?fps:0,mode==='play')}
+      catch(error){
+        console.error('Unable to recover street image',state.index,cam,error);
+        if(mode==='play')holdPicture();
+      }
+    }
+  }
+  // No invisible fight while the display is unavailable. A retry must
+  // restore the same instant before another simulation step is allowed.
+  function holdPicture(){
+    Sound.pause(true);
+    const retry=()=>{
+      if(!scene.available())return;
+      try{scene.draw(state,cam,weatherTime,profile,stats?fps:0,true)}
+      catch(error){console.error(error);return}
+      play();
+    };
+    panel('display',heading(state.level.name,'Game paused')+
+      '<p>The display was interrupted. Your fight is paused right here.</p>',
+      [['Restore picture',retry],['Restart street',()=>enter(false)],['Quit to title',quitStreet]],retry,'reading');
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')pause();else if(document.hidden&&mode==='aboard')pauseFerry()});
   window.addEventListener('resize',resize);
+  stage.addEventListener('actorslost',()=>{
+    if(mode==='play')holdPicture();
+  },true);
+  const repaint=()=>{dirty=true};
+  for(const event of ['contextrestored','webglcontextlost','webglcontextrestored','repaint']){
+    stage.addEventListener(event,repaint,true);
+  }
+  window.addEventListener('pageshow',resize);
   input.init(stage,()=>mode==='play'||mode==='aboard',command);
   resize();
   Promise.all([RainCity.ready,RainFoes.ready,Ronin.ready,RainPassage.ready,window.RainGround?.ready,window.RainMortalSkins?.ready,window.RainMortalBeasts?.ready,window.RainFolk?.ready,window.RainPier?.ready,window.RainHome?.ready]).then(async()=>{
@@ -1030,7 +1075,7 @@
     // Submit the entire opening stack under the loading cover, including
     // the actor reflection, HUD and first patrol. No live event handler.
     const opening=sim.create(profile.run?.index??0,profile.skills);
-    if(opening.index>=14)await RainMortalCity.prime(opening.index);
+    await Promise.all([RainCity.preload?.(opening.index),opening.index>=14&&RainMortalCity.prime(opening.index)]);
     sim.update(opening,{},.0001);
     const firstCam=sim.camera(opening,opening.p.x-390,0);
     const paintFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));

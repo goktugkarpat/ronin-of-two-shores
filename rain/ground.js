@@ -77,13 +77,18 @@
     const c=a.getContext('2d',window.RainPaintOptions);c.scale(density,density);
     paint(c,w,h);if(own)season(a);sheets.set(key,a);return a;
   }
+  function illustration(file){
+    if(window.RainCity?.picture)return window.RainCity.picture(file);
+    const im=new Image();
+    im.src=window.RainTextures?.[file+'.webp']||new URL('art/'+file+'.webp',root).href;
+    return im;
+  }
   const arts={};
   function art(name,file=name){
     const shared=window.RainCity?.images?.[name];if(shared)return shared;
     if(!arts[name]){
-      const im=arts[name]=new Image();
-      im.onload=()=>im.ok=true;
-      im.src=window.RainTextures?.[file+'.webp']||new URL('art/'+file+'.webp',root).href;
+      const im=arts[name]=illustration(file);
+      (window.RainCity?.decode?.(im)||im.decode()).then(()=>{im.ok=true},()=>{});
     }
     return arts[name];
   }
@@ -107,15 +112,20 @@
   // Dry brush over finished work: grime, scrapes, cold sky and warm window.
   function grit(c,x,y,w,h,seed,power=1){
     c.save();c.globalCompositeOperation='source-atop';
-    const n=ceil(w*h/150);
-    ['#0208163c','#0a10264a','#ffc58a1f','#bfe4ff1c'].forEach((tone,k)=>{
-      c.fillStyle=tone;c.globalAlpha=power;c.beginPath();
+    // Keep tiny brush strokes close to their neighbours. One enormous
+    // non-zero winding path across a complete dome makes some drivers
+    // tessellate thousands of unrelated flecks against one another.
+    const n=ceil(w*h/150),cols=ceil(w/128);
+    for(let k=0;k<4;k++){
+      c.fillStyle=['#0208163c','#0a10264a','#ffc58a1f','#bfe4ff1c'][k];c.globalAlpha=power;
+      const areas=[];
       for(let i=0;i<n;i++){
         const q=seed+k*911+i*4,u=x+w*rnd(q),v=y+h*rnd(q+1),l=1.5+rnd(q+2)*7,s=.4+rnd(q+3)*1.3,d=(rnd(q+5)-.6)*l*.6;
-        c.moveTo(u,v);c.lineTo(u+l*.7,v+d*.7-s);c.lineTo(u+l,v+d);c.lineTo(u+l*.3,v+d*.3+s*.8);c.closePath();
+        const id=floor((u-x)/128)+cols*floor((v-y)/128),path=areas[id]??=new Path2D();
+        path.moveTo(u,v);path.lineTo(u+l*.7,v+d*.7-s);path.lineTo(u+l,v+d);path.lineTo(u+l*.3,v+d*.3+s*.8);path.closePath();
       }
-      c.fill();
-    });
+      for(const path of areas)if(path)c.fill(path);
+    }
     c.restore();
   }
   // Rain run-off below a sill or a lip.
@@ -129,12 +139,15 @@
   // Painted, seamless materials. px: size of one whole swatch on screen.
   const swatches={};
   const materials=Promise.all(['tas','tugla','kursun','kiremit','tahta','mermer','demir'].map(name=>{
-    const im=new Image();im.src=window.RainTextures?.['z-'+name+'.webp']||new URL('art/z-'+name+'.webp',root).href;
-    return im.decode().then(()=>{swatches[name]=im},()=>{});
+    const im=illustration('z-'+name);
+    return (window.RainCity?.decode?.(im)||im.decode()).then(()=>{swatches[name]=im},()=>{});
   }));
   function tex(c,name,x,y,w,h,px,seed=0,night=.34){
     const im=swatches[name];if(!im)return false;
     const n=round(px*2),a=bake('tex-'+name+n,n,n,q=>{q.imageSmoothingQuality='high';q.drawImage(im,0,0,n,n)},1);
+    // Swatches are reusable at full resolution, but a large tower or
+    // factory may ask for a size no later street needs.
+    a.street=air.k;
     c.save();c.beginPath();c.rect(x,y,w,h);c.clip();
     const ox=x-floor(rnd(seed*3+1)*n)/2,oy=y-floor(rnd(seed*7+2)*12)*n/24;
     for(let v=oy;v<y+h;v+=n/2)for(let u=ox;u<x+w;u+=n/2)if(u+n/2>x&&v+n/2>y)c.drawImage(a,u,v,n/2+.3,n/2+.3);

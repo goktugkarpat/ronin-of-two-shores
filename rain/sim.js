@@ -109,7 +109,7 @@
       wind:base.wind*(spot.kind===level.bossKind?.965:1-.042-.005*min(index,13)),
       wait:base.wait*(spot.elite?.81:1)*(1-pressure)};
     if(spot.elite){stats.hp+=9;stats.height+=14}
-    return {...spot, role:roles[spot.kind]||spot.kind, stats, hp:stats.hp, maxHp:stats.hp, face:-1, phase:1, aim:PI, vx:0,vy:0,
+    return {...spot, role:roles[spot.kind]||spot.kind, material:surfacesByKind[spot.kind], stats, hp:stats.hp, maxHp:stats.hp, face:-1, phase:1, aim:PI, vx:0,vy:0,
       originX:spot.x, originY:spot.y, seed:i*2.96, action:'idle', progress:0, duration:0, actionTime:0,
       flash:0, push:0, stridePx:0, hitAt:-5, hitCombo:0, hitSource:'', cooldown:spot.entryDelay??.22, attackNumber:0, lastSwing:-1,
       boss:spot.kind===level.bossKind, move:'', range:stats.reach, hit:false, awake:false
@@ -492,6 +492,7 @@
           wound(s,e,2,unit(e.hitDir),0,'blade',{type:'crash',power,settle:true});
           if(e.hp>0)action(e,'wall',.5);
         }
+        if(e.hp<=0)window.RainFall?.rebound?.(e);
         if(e.removed)return true;
       }
     }
@@ -528,9 +529,15 @@
       if(alive)wound(s,e,2,unit(e.hitDir),0,'blade',{type:'crash',power:.85,settle:true});
       tremor(s,e.x,e.y,120,1,unit(e.hitDir),.45,e);
       f.vy=-330*bulk(e);f.vx*=.45;f.from=e.y;f.bounced=true;
+      if(e.hp<=0)window.RainFall?.rebound?.(e);
       return true;
     }
-    if(!f.bounced&&speed>520){f.bounced=true;f.vy=-speed*.24;f.vx*=.55;f.from=e.y;return true}
+    if(!f.bounced&&speed>520){
+      f.bounced=true;f.vy=-speed*.24;f.vx*=.55;f.from=e.y;
+      if(e.hp<=0)window.RainFall?.rebound?.(e);
+      return true;
+    }
+    if(e.hp<=0&&!e.boss)window.RainFall?.land(e);
     e.push=f.vx*.62;e.fling=null;e.vy=0;
     if(e.hp>0){
       action(e,'down',.3+.22*power);
@@ -666,6 +673,7 @@
         const loft=blow.loft||(blow.slam?[120,airborne||e.y<e.surface.y-26?1180:-230]:airborne?[150,-260]:[blow.type==='cut3'?360:240,-250]);
         fling(s,e,dir*loft[0],loft[1],!!blow.slam&&loft[1]>0);
       }
+      if(!e.boss)window.RainFall?.start(s,e);
       reward(s,e);
       return;
     }
@@ -2226,6 +2234,9 @@
       const side=e.role==='drone'?85:-a.r;
       e.x=clamp(e.x+e.push*dt,e.surface.x-side,e.surface.x+e.surface.w+side);
       e.push=approach(e.push,0,dt*1510);
+      // Bring the mirror origin down with a fallen flier so its body and
+      // loose wings stay inside the actor layer as they reach the roof.
+      if(e.role==='drone')window.RainFall?.descend?.(e,dt,s);
       if(e.progress>=1)e.removed=true;
       return;
     }
@@ -2544,6 +2555,20 @@
     if(window.RainParkour?.lens)window.RainParkour.lens(s,dt);else s.p.frameLift=lift;
     if(s.arriving&&cam>=0&&s.p.x>510)s.arriving=false;
     const edge=link?s.level.width:s.level.width-1280;
+    // The chain pulls the Ferryman beyond the stage. Follow its last arc
+    // out over the water, leaving the living swordsman inside the frame.
+    const ferry=s.b1;
+    if(ferry?.kind==='ferryman'&&ferry.yankAt!=null&&ferry.deadAt!=null&&s.cleared){
+      const t=s.time-ferry.deadAt-ferry.yankAt;
+      if(t>=.38&&t<2.12){
+        const d=ferry.sinkDir;
+        const u=clamp((t-.38)/.70,0,1),v=clamp((t-1.66)/.46,0,1);
+        const stage=s.level.arenaX;
+        const room=(d>0?s.p.x-stage:stage+1280-s.p.x)-74;
+        const lean=d*clamp(room,0,220)*u*u*(3-2*u)*(1-v*v*(3-2*v));
+        return cam+(stage+lean-cam)*(1-Math.exp(-dt*11));
+      }
+    }
     if(s.level.bossKind&&s.cleared&&s.p.x>=edge+920){
       const offset=clamp((s.p.x-edge-994)/220,0,1);
       return cam+(edge+offset*offset*(3-2*offset)*100-cam)*(1-Math.exp(-dt*7));
@@ -2569,19 +2594,44 @@
     const {origin,arrival,floor}=old.level.link,p=old.p,dy=arrival-floor;
     const s=create(old.index+1,upgrades,emit,true);
     s.p=p;s.time=old.time;
+    // The blade, cape and feet retain their world-space history. A
+    // district can change altitude just as much as horizontal origin.
     p.travelOrigin=(p.travelOrigin||0)+origin;
+    p.travelOriginY=(p.travelOriginY||0)-dy;
     p.x-=origin;p.y+=dy;p.frameLift-=dy;p.baseLift=streetOrigin[s.index];p.lens=null;
     const apron=s.level.platforms.find(b=>b.x<=p.x&&b.x+b.w>p.x&&!b.thin);
     p.surface=p.ground?apron:null;
     p.safe={x:p.x,y:arrival,surface:apron};
+    // Enemies and their fixtures belong to the previous street. Free
+    // projectiles and motion in the shared passage belong to the player.
+    const shift=q=>({...q,x:q.x-origin,y:q.y+dy});
+    for(const q of old.shots)if(q.friendly&&q.kind==='arrow'&&q.life>0){
+      const a=shift(q);
+      a.fixture=null;a.source=null;
+      if(a.pierced)a.pierced=[];
+      s.shots.push(a);
+    }
+    if(old.wakes?.length)s.wakes=old.wakes.map(q=>({
+      ...shift(q),hits:[],flash:q.flash.map(shift)
+    }));
+    if(old.wake&&!old.wake.spent&&old.time<=old.wake.until)
+      s.wake={...old.wake,origin:old.wake.origin-origin,y:old.wake.y+dy,anchor:shift(old.wake.anchor)};
+    if(Number.isFinite(p.throughX))p.throughX-=origin;
+    if(p.clicked)p.clicked=shift(p.clicked);
+    if(p.queuedClick)p.queuedClick=shift(p.queuedClick);
+    p.drawTarget=p.knotAim=p.tracked=p.prey=p.cordAt=null;
+    p.postAim=false;
     if(p.hook){
       const h=p.hook;
-      h.x-=origin;h.startX-=origin;h.endX-=origin;
-      h.y+=dy;h.startY+=dy;h.endY+=dy;
+      // A live tether uses the Hermite control points sx, ax and X.
+      // Support older rails too without inventing NaN endpoints.
+      for(const k of ['x','sx','ax','X','startX','endX'])if(Number.isFinite(h[k]))h[k]-=origin;
+      for(const k of ['y','sy','ay','Y','startY','endY'])if(Number.isFinite(h[k]))h[k]+=dy;
+      if(h.anchor)h.anchor=shift(h.anchor);
     }
     return s;
   }
   window.RainSim={levels,trick,create,cross,update,camera,wound,opening,enlist,weakPoint,hurt,action,launch,fallBack,stunPatrol,foe,
     kit:{castRite,flair,parryWave,heal,combos,actors,roles,minds,action,advance,points,hurt,counter,shot,trick,take,opening,disrupt,discharge,stunPatrol,crowded,approach,tick,clamp,unit}};
 })();
-if(typeof module!=='undefined'&&module.exports)for(const part of ['encounters','lanterns','wake','parkour','newfoes','mortal-art','mortal','foes3','wallguns','patrol','boss1','boss2','boss3','acts-d','scenes-b','scenes-c'])require('./'+part+'.js');
+if(typeof module!=='undefined'&&module.exports)for(const part of ['encounters','lanterns','wake','parkour','fall','newfoes','mortal-art','mortal','foes3','wallguns','patrol','boss1','boss2','boss3','acts-d','scenes-b','scenes-c'])require('./'+part+'.js');

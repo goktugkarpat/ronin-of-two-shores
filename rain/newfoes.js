@@ -16,6 +16,27 @@
   // Shared body rules -------------------------------------------------------
   function fall(s,e,dt){
     advance(e,dt);
+    // A ceiling repairer on a wall is already below the roof of its
+    // mounting block. A glider may have flown clear of its starting deck.
+    // Receive them on the first actual surface under the body.
+    if(!e.fallChecked){
+      e.fallChecked=true;
+      if(e.pool)e.dropTo=e.pool.y??700;
+      else if((e.kind==='weaver'||e.kind==='hezarfen')&&e.dropTo==null){
+        let next=null,under=Infinity;
+        for(const b of s.surfaces){
+          if(b.goneUntil||e.x<b.x-6||e.x>b.x+b.w+6)continue;
+          const y=deckY(b,e.x);
+          if(y<e.y-3||y>=under)continue;
+          next=b;under=y;
+        }
+        if(next){
+          e.surface=next;
+          window.RainFall?.support(e,under,1900,e.vy||0);
+        }
+        else{e.dropTo=e.y+950;e.overboard=true}
+      }
+    }
     const floor=e.dropTo??deckY(e.surface,e.x);
     if(e.y<floor){e.vy=(e.vy||0)+1900*dt;e.y=min(floor,e.y+e.vy*dt)}
     e.x+=e.push*dt;
@@ -1350,10 +1371,17 @@ if(tex){
   const hitAge=(e,t)=>e.hitAt>0?max(0,t-e.hitAt):9;
   // Shared reaction numbers in the figure's own facing.
   function react(e,t){
-    const age=hitAge(e,t),dir=(e.hitDir||-e.face)*e.face;
-    const jolt=(age<.045?ease(age/.045):1-ease((age-.045)/.22))*(age<.27?1:0);
-    return {dir,jolt:jolt*(e.hitCombo===3||e.hitSource==='parry'?1.35:1),dead:e.action==='dead'?e.progress:0,
-      dizzy:e.action==='stunned'?1-ease((e.progress-.82)/.18):0};
+    const face=e.action==='dead'?pivots.get(e)?.shown||e.face:e.face;
+    const age=hitAge(e,t),dir=(e.hitDir||-face)*face;
+    const hit=(age<.045?ease(age/.045):1-ease((age-.045)/.22))*(age<.27?1:0);
+    const m=minds.get(e),fall=e.action==='dead'?window.RainFall?.pose(e):null;
+    let jolt=hit*(e.hitCombo===3||e.hitSource==='parry'?1.35:1);
+    let dizzy=e.action==='stunned'?1-ease((e.progress-.82)/.18):0;
+    if(fall&&m){
+      jolt+=(m.hitLean||0)*dir*(1-ease(fall.t/.079));
+      dizzy=(m.dizzy||0)*(1-ease(fall.t/.121));
+    }else if(m){m.hitLean=jolt*dir;m.dizzy=dizzy}
+    return {dir,jolt,dead:e.action==='dead'?e.progress:0,fall,dizzy};
   }
   function stars(c,e,t,y,n=3){
     // Loose sparks orbit a dazed machine.
@@ -1429,9 +1457,10 @@ if(tex){
       for(let k=0;k<3;k++)K.tuft(3+k*4,-w+1,6,-.8,'#ecc98d',2.4);
     }));
   };
-  function dogLeg(c,x,y,fx,fy,hind,far,curl){
+  function dogLeg(c,x,y,fx,fy,hind,far,curl,folded=false){
     const g=parts.paw?.80:1,U=(hind?32:34)*g,L=(hind?41:37)*g;
-    const [kx,ky]=knee(x,y,fx,fy-(parts.paw?12:5),U,L,hind?-1:1);
+    let [kx,ky]=knee(x,y,fx,fy-(parts.paw?12:5),U,L,hind?-1:1);
+    if(folded)ky=min(ky,-7);
     if(parts.paw){
       const q=parts.paw;
       // The original shaft includes the claws. Cut at the brass ankle
@@ -1458,6 +1487,25 @@ if(tex){
     }
     c.restore();
   }
+  function dogMouth(c,turn,gape,heat){
+    const open=ease((gape-.13)/.78)*(1-ease(turn/.21));
+    if(!parts.muzzle||!parts.chin||open<.012){frontMask(c,parts.hound,28,-9,turn);return}
+    // A three-quarter cheek, with the chin cut from its own painting.
+    // Its gold hinge stays on the collar while the upper jaw lunges.
+    const a=.71*open,x=28.6,y=-13.8,dx=15*cos(a)+4*sin(a),dy=15*sin(a)-4*cos(a);
+    c.save();c.translate(x,y);
+    c.beginPath();c.moveTo(-1,-3);c.lineTo(15,-6);c.lineTo(dx,dy+1);
+    c.lineTo(3,2);c.closePath();c.fillStyle='#180e17';c.fill();
+    line(c,2,-.7,dx*.77,dy*.78-1,'#a1241d',2.5*open);
+    glow(c,9,-1+dy*.36,6+5*open,'#ff3914',open*(.43+.28*heat));
+    c.rotate(a);put(c,parts.chin);
+    for(let j=0;j<3;j++){
+      const px=9+j*2,py=-1.4-(j>0?1.4:0);
+      c.beginPath();c.moveTo(px-1,py+.5);c.lineTo(px+.65,py-(j===2?4.2:2.5)*open);
+      c.lineTo(px+1,py+.3);c.fillStyle='#eee0bd';c.fill();
+    }
+    c.restore();put(c,parts.muzzle);
+  }
   figures.kangal=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action;
     const v=abs(e.vx),fast=ease((v-150)/220),moving=clamp(v/70);
@@ -1465,16 +1513,21 @@ if(tex){
     const strideLength=mix(88,144,fast),ph=footPhase(e,m,strideLength);
     const wind=A==='windup',leap=A==='attack'&&!!e.air&&!e.entry,snap=A==='attack'&&!e.air,rec=A==='recover';
     const flung=A==='launch'||A==='down'||A==='wall'||A==='dead',rise=A==='rise';
-    let a=leap?e.air.t:0;
+    const a=leap?e.air.t:0;
+    if(!leap&&!snap)m.biteAt=null;
+    else if(e.hit&&m.biteAt==null)m.biteAt=t;
+    const clampJaw=m.biteAt==null?0:ease((t-m.biteAt+.01)/.051);
+    const dive=leap&&e.air.bite?pulse(a,.18,.495,.84):0;
     // Body: height, pitch and stretch.
     const crouch=wind&&e.move!=='slash'?ease(u*2.2):0;
     const bob=moving*(1-crouch)*mix(2.2*sin(ph*2),5*sin(ph),fast);
     const sag=A==='stunned'?16:rec?9*(1-u):0;
     const lift=m.to('lift',crouch*19+sag+(rise?14*(1-u):0),18)-bob*.8;
-    const pitch=m.to('pitch',leap?mix(-.42,.40,ease(a)):wind?(e.move==='slash'?-.12:.13+.05*u):rec?-.16*(1-u):A==='stunned'?-.32+.05*sin(t*6):0,leap?16:12)
-      +fast*.1*sin(ph+.9)-r.jolt*r.dir*.24;
+    let pitch=m.to('pitch',leap?mix(-.42,.40,ease(a)):wind?(e.move==='slash'?-.12:.13+.05*u):rec?-.16*(1-u):A==='stunned'?-.32+.05*sin(t*6):0,leap?16:12)
+      +fast*.1*sin(ph+.9)-r.jolt*r.dir*.24+.218*dive;
     const surge=m.to('surge',wind?-13*ease(u*1.6):snap?18*pulse(u,.05,.32,.95):0,20)-r.jolt*r.dir*-7;
-    const gape=m.to('gape',leap?(a<.62?1:.1):wind?.35+.4*u+.08*sin(t*47):snap?(u<.26?1:0):A==='stunned'?.5:rec?.25:.1+.07*sin(t*3.1),snap||leap?34:12);
+    const gape=m.to('gape',leap?(1-ease((a-.66)/.22))*(1-clampJaw):wind?.24+.56*u+.037*sin(t*37):
+      snap?(1-ease((u-.45)/.22))*(1-clampJaw):A==='stunned'?.5:rec?.18:.1+.07*sin(t*3.1),snap||leap?34:12);
     const head=m.to('head',crouch*.12+(A==='stunned'?.5+.12*sin(t*5):leap?-.1:snap?.12:0),14);
     const heat=wind?ease(u):leap?1:0;
     c.save();
@@ -1483,13 +1536,21 @@ if(tex){
     if(A==='launch')m.over=r.dir||-1;
     const over=A==='launch'||A==='wall'||A==='down'||A==='dead'&&m.over;
     if(rise||!over&&!flung)m.over=rise?m.over:0;
+    const fall=r.fall;
     const spin=m.to('spin',A==='launch'?(m.over||1)*(.5+2.4*u):over?(m.over||1)*PI:0,A==='launch'?20:rise?7:16);
     const fold=A==='dead'&&!over?ease(u/.34):0;
-    if(abs(spin)>.01||over||fold){
+    if(fall){
+      if(over){
+        c.translate(0,-51+21*fall.roll-4*fall.bounce);c.rotate(spin);c.translate(0,51);
+      }else{
+        pitch=mix(pitch,.017,fall.roll)+.287*fall.hang-.09*fall.bounce;
+      }
+    }else if(abs(spin)>.01||over||fold){
       const low=m.to('low',over&&A!=='launch'?33:0,14)+fold*36-pulse(u,.3,.42,.6)*fold*5;
       c.translate(0,-64+low);c.rotate(spin+fold*.1*(r.dir||-1));c.translate(0,64);
     }else m.to('low',0,30);
-    const low0=parts.paw?13:0,y0=-64+low0+lift*(low0?.72:1)+5*turn.hip;
+    const low0=parts.paw?13:0,base=-64+low0+lift*(low0?.72:1)+5*turn.hip;
+    const y0=fall&&!over?mix(base,-24,fall.buckle*.21+fall.drop*.79)-3.6*fall.bounce:base;
     c.translate(surge,0);
     // Joints in body space, feet in deck space.
     const cp=cos(pitch),sp=sin(pitch),at=(x,y)=>[x*cp-y*sp,y0+x*sp+y*cp];
@@ -1505,12 +1566,18 @@ if(tex){
       if(leap){
         const out=1-ease((a-.45)/.5);
         fx=rootX+(hind?mix(12,-37,out):mix(20,43,out))+(far?7:0);
-        fy=y0*0+(hind?mix(-6,-16,out)+sp*-30:mix(4,-38,out));curl=out*.8;
+        fy=hind?mix(-6,-16,out)+sp*-30:mix(4,-38,out);curl=out*.8;
+        if(!hind){fx-=dive*(far?21:9);fy+=dive*(far?23:12);curl-=dive*.46}
         fy=clamp(fy,rootY-6,rootY+66);
       }else if(rec){const k=1-u;fx+=k*(hind?10:19);}
       else if(snap&&!hind)fx+=14*pulse(u,.05,.3,.9);
       else if(A==='stunned'){fx=rootX+(hind?18:17)+(far?9:0);fy=0}
-      if(flung||rise&&u<.5){
+      if(fall&&!over){
+        const q=ease((fall.u-(hind?.31:.093)+(far?.046:0))/(hind?.76:.81));
+        fx=mix(fx,(hind?-1:1)*(far?42:67),q);
+        fy-=fall.snap*(hind?5:9)+fall.hang*(fall.thrown?11:4)+(hind?fall.trail:fall.bounce)*6;
+        curl=mix(curl,hind?-1.16:.82,q);
+      }else if(flung||rise&&u<.5){
         const k=sin(t*17+i*1.9)*(A==='down'?6:A==='dead'?7*(1-u):10);
         fx=rootX+(hind?-14:16)+k+(far?7:0);fy=rootY+(low0?44:56)+k*.4-(over?6:0);curl=.8;
         if(fold){fx=mix(fx,rootX+(hind?-46:47)+(far?8:0),fold);fy=mix(fy,rootY+26,fold)}
@@ -1520,13 +1587,14 @@ if(tex){
         fx=mix(fx,(hind?-1:1)*(far?35:23),turn.step);
         fy=mix(fy,far?0:-8,turn.step);
       }
-      legs.push([rootX,rootY,fx,fy,hind,far,curl]);
+      legs.push([rootX,rootY,fx,fy,hind,far,curl,!!fall&&!over]);
     }
     for(const i of [2,0])dogLeg(c,...legs[i]);
     // Tail: a hard curl over the rump, lashing when it means it.
     let tx,ty;[tx,ty]=at(-52+34*turn.hip,-10-6*turn.hip);
     let ta=pitch+PI+.62+.88*turn.hip+m.to('tail',wind?.45:leap?-.5:A==='stunned'?-1.1:.12,9)+.16*sin(t*(wind?17:4)+e.seed);
     for(let i=0;i<5;i++){
+      if(fall&&!over)ta=mix(ta,PI-.53+.083*i,ease((fall.t-.05-i*.038)/.35));
       put(c,parts.tail[i],tx,ty,ta,.92);
       tx+=cos(ta)*13;ty+=sin(ta)*13;ta+=.72+(leap?-.42:0)+.08*sin(t*5-i);
     }
@@ -1538,14 +1606,16 @@ if(tex){
     if(heat)glow(c,17,17,20+7*sin(t*38),'#ff7a26',heat*.85);
     c.restore();
     const [nx,ny]=at(45-45*turn.head,-13-6*turn.head);
-    const na=pitch*.55+head+m.to('nose',wind?.18:v>40?-.05:-.16+.07*sin(t*1.4+e.seed),8)-r.jolt*r.dir*.5;
-    c.save();c.translate(nx,ny);c.rotate(na*(1-turn.head));
+    const nose=pitch*.55+head+m.to('nose',wind?.18:v>40?-.05:-.16+.07*sin(t*1.4+e.seed),8)-r.jolt*r.dir*.5+.754*dive;
+    const na=fall?mix(nose,.068,fall.head)+.18*fall.hang-.213*fall.trail:nose;
+    c.save();c.translate(nx,ny-5*crouch);c.rotate(na*(1-turn.head));
     if(parts.hound){
-      // One painted head and collar: the bite is in the throw of the neck.
+      // Tuck the neck to put the bite under the chest at the crest.
       const [ex,ey]=parts.hound.eye,[jx,jy]=parts.hound.jaw,eye=A==='dead'?1-ease(u*3):A==='stunned'?.25+.25*sin(t*23):.5+.5*heat;
-      c.translate(8-36*turn.head+(snap?15*pulse(u,.05,.28,.8):0),17);c.rotate((.10-gape*.20)*(1-turn.head));
+      c.translate(8-36*turn.head-11*dive+(snap?8*pulse(u,.05,.28,.8):0),17+3*dive);c.rotate((.10-gape*.20)*(1-turn.head));
       const maw=clamp((gape-.2)/.6)*(r.dead?0:1);
-      glow(c,jx-4,jy+7,16+13*maw,'#ff3418',maw);frontMask(c,parts.hound,28,-9,turn.head);glow(c,jx,jy+1,9+9*maw,'#ff3a1c',maw*.95);
+      glow(c,jx-4,jy+7,11+11*maw,'#ff3418',maw*.73);
+      dogMouth(c,turn.head,gape,heat);
       beacon(c,ex,ey,'#ff8a1e',heat,eye>.5?1:eye);
       if(turn.head>=.85)beacon(c,56-ex,ey,'#ff8a1e',heat,ease((turn.head-.85)/.15)*eye);
       if(!calm&&(fast>.4||leap)){c.globalAlpha*=.6*max(fast,leap?1:0);line(c,ex,ey,ex-40,ey-3,'#ff9a3a',1.6)}
@@ -1576,14 +1646,38 @@ if(tex){
   function biped(c,o){
     const [hx,hy]=o.hip,L=o.legs,R=o.arms,cl=cos(o.lean),sl=sin(o.lean);
     const at=(x,y)=>[hx+x*cl-y*sl,hy+x*sl+y*cl];
+    const f=o.reaction?.fall,dir=o.reaction?.dir;
+    if(f){
+      for(let i=0;i<2;i++){
+        const shoe=o.feet[i],wrist=o.hands[i],lead=(i?1:-1)===dir;
+        const step=ease((f.u-(lead?.16:.34))/(lead?.77:.715));
+        const span=(L.u+L.l)*(lead?.46:.86),reach=R.u+R.l;
+        shoe[0]=mix(shoe[0],hx-dir*span,step);
+        shoe[1]=mix(shoe[1],lead?-.4:-1.9,step)-f.hang*(lead?7:4)
+          -(lead?f.bounce:f.trail)*6-f.snap*(f.thrown?12:2);
+        shoe[2]=(shoe[2]||0)+dir*(.44*step-.41*f.hang);
+        const letGo=ease((f.u-(i?.12:.21))/(i?.86:.93));
+        const armX=hx+dir*(i?(f.lift?1.26:.22):.74)*reach;
+        wrist[0]=mix(wrist[0],armX,letGo);
+        wrist[1]=mix(wrist[1],-(i?9:14),letGo)-6*f.snap-9*(i?f.trail:f.bounce);
+        const [ax,ay]=at(R.sx+(i?0:R.gap??9),R.sy);
+        const spanArm=hypot(wrist[0]-ax,wrist[1]-ay);
+        if(spanArm>reach*1.11){
+          const q=reach*1.11/spanArm;
+          wrist[0]=mix(ax,wrist[0],q);wrist[1]=mix(ay,wrist[1],q);
+        }
+      }
+    }
     const leg=i=>{
       const [fx,fy,p=0]=o.feet[i],[x,y]=at(i?3:-3,0),far=!i;
       // On the change of lead, open the knees to opposite sides and
       // bring the toes towards the viewer without displacing either heel.
       const square=o.square||0;
-      const [kx,ky]=knee(x,y,fx,fy-L.foot,L.u,L.l,mix(L.bend??-1,far?-.26:.26,square));
+      let angle=mix(L.bend??-1,far?-.26:.26,square);
+      if(f)angle=mix(angle,-dir,f.roll);
+      const [kx,ky]=knee(x,y,fx,fy-L.foot,L.u,L.l,angle);
       bone(c,far?L.topFar:L.top,x,y-4,kx,ky,L.w*(far?.92:1),[.5,.03,.5,.95]);
-const ax=fx-1,ay=fy-L.foot;
+      const ax=fx-1,ay=fy-L.foot;
       bone(c,far?L.lowFar:L.low,kx,ky-2,ax,ay+2,L.w*.98,[.5,.04,.42,.97]);
       const im=far?L.bootFar:L.boot,w=L.w*1.16,h=w*im.height/im.width;
       c.save();c.translate(ax,ay);c.rotate(p);
@@ -1625,8 +1719,28 @@ const ax=fx-1,ay=fy-L.foot;
     const step=u<1?1-2*u:-1+2*ease(s)-2*s*(1-s)*(1-2*s);
     return [x+step*reach*on,-lift*high*on,lift*(.56-.24*s)*on];
   }
+  // The knees receive the load before the hip hits the deck. The actual
+  // arm and boot targets are solved in biped(), outside this torso pivot.
+  function crumple(r,x,y,angle,thick){
+    const f=r.fall,d=r.dir;
+    if(!f)return [x,y,angle];
+    const weight=thick>35;
+    x+=d*((weight?11:16)*f.roll+4*f.hang);
+    y=mix(y,-thick,(weight?.49:.32)*f.buckle+(weight?.51:.68)*f.drop)
+      -(weight?3:5)*f.bounce+(f.smash?6:-3)*f.snap;
+    angle=mix(angle,d*1.558,f.roll)+d*(.16*f.shock-.101*f.bounce+.043*f.trail);
+    return [x,y,angle];
+  }
   // Knock-downs for upright figures: pivot at the belt, land on the back.
   function topple(c,e,m,r,mid,thick){
+    if(r.fall){
+      const a=m.v.fall||0;
+      if(abs(a)>.002){
+        const hold=1-ease(r.fall.t/(abs(a)>.69?.184:.095));
+        c.translate(0,-mid+(m.lower||0)*hold);c.rotate(a*hold);c.translate(0,mid);
+      }
+      return r.fall.roll;
+    }
     const A=e.action,u=e.progress||0;
     if(A==='launch'||A==='dead'&&!m.fell)m.fell=r.dir||-1;
     const down=A==='down'||A==='dead'||A==='launch'||A==='wall';
@@ -1634,7 +1748,8 @@ const ax=fx-1,ay=fy-L.foot;
     const goal=A==='launch'?(m.fell||-1)*(.5+1.25*u):A==='wall'?-.25*(m.fell||-1):down?(m.fell||-1)*PI/2:0;
     const a=m.to('fall',A==='dead'&&!e.fling?(m.fell||-1)*PI/2*ease(u/.36):goal,A==='rise'?7:16);
     const lying=abs(sin(a)),hop=A==='dead'&&!e.fling?pulse(u,.0,.16,.34)*16+pulse(u,.36,.43,.52)*4:0;
-    if(lying>.002){c.translate(0,-mix(mid,thick,lying*(A==='launch'||A==='wall'?.25:1))-hop);c.rotate(a);c.translate(0,mid)}
+    m.lower=(mid-thick)*lying*(A==='launch'||A==='wall'?.25:1)-hop;
+    if(lying>.002){c.translate(0,-mid+m.lower);c.rotate(a);c.translate(0,mid)}
     return lying;
   }
   const limbs=(top,low,a,b,s=.75,boot)=>({top:cut(top,a,s),low:cut(low,b,s),topFar:cut(top,shadeOf(a),.9),lowFar:cut(low,shadeOf(b),.9),
@@ -1720,16 +1835,17 @@ const ax=fx-1,ay=fy-L.foot;
     const on=clamp(abs(e.vx)/50),ph=footPhase(e,m,92);
     const turn=pivots.get(e)||resting;
     const [angle,bend]=rodPose(e,t,m,u);
-    const ra=mix(angle,-PI/2,turn.arc),rb=bend*(1-turn.arc),wind=A==='windup',chain=e.move==='chain';
+    let ra=mix(angle,-PI/2,turn.arc),rb=bend*(1-turn.arc);
+    const fall=r.fall,wind=A==='windup',chain=e.move==='chain';
     c.save();
     const lying=topple(c,e,m,r,70,27);
     const pull=e.reel?1:0;
-    const lean=(1-turn.chest)*m.to('lean',(wind?(chain?-.24:-.14)*ease(u*1.6):A==='attack'?(e.reel?-.30:.24):A==='recover'?.16*(1-u):A==='stunned'?.34+.05*sin(t*5):.08)+on*.05,15)-r.jolt*r.dir*-.26;
+    const pitch=(1-turn.chest)*m.to('lean',(wind?(chain?-.24:-.14)*ease(u*1.6):A==='attack'?(e.reel?-.30:.24):A==='recover'?.16*(1-u):A==='stunned'?.34+.05*sin(t*5):.08)+on*.05,15)-r.jolt*r.dir*-.26;
     const dip=m.to('dip',wind?8*ease(u*1.8):pull?13+3*sin(t*13):A==='stunned'?12:A==='recover'?6*(1-u):2,13)+1.2*sin(t*2.6)-on*1.8*abs(sin(ph));
-    const hx=m.to('hx',pull?-10:wind&&chain?-9:A==='attack'?9:0,16)+r.jolt*r.dir*7,hy=-60+dip+5*turn.hip;
+    const [hx,hy,lean]=crumple(r,m.to('hx',pull?-10:wind&&chain?-9:A==='attack'?9:0,16)+r.jolt*r.dir*7,-60+dip+5*turn.hip,pitch,27);
     const wide=m.to('wide',pull||wind&&chain?25:A==='attack'?22:A==='stunned'?14:13,14);
     const f0=stride(ph,true,mix(-wide,-2,on),23,9,on),f1=stride(ph,false,mix(wide,2,on),23,9,on);
-    if(lying>.6){f0[0]=-10+7*sin(t*9);f1[0]=14;f1[1]=-7}
+    if(!fall&&lying>.6){f0[0]=-10+7*sin(t*9);f1[0]=14;f1[1]=-7}
     if(turn.step){
       f0[0]=mix(f0[0],-14,turn.step);f1[0]=mix(f1[0],14,turn.step);
       f0[1]*=1-turn.step;f1[1]=mix(f1[1],-9,turn.step);
@@ -1737,21 +1853,31 @@ const ax=fx-1,ay=fy-L.foot;
     const hand=[hx+21*(1-turn.arc)+cos(ra)*15,hy-27+sin(ra)*13-7*turn.arc+(A==='stunned'?10:0)];
     const off=[hand[0]-cos(ra)*19,hand[1]-sin(ra)*19+2];
     if(pull){off[0]+=6*cos(t*21);off[1]+=6*sin(t*21)}
-    const [tx,ty]=rodTip(hand[0],hand[1],ra,rb);
+    const grip=hand.slice();
+    if(fall){
+      // Both hands release. Cork grip and flexible tip arrive on separate
+      // beats. The line coils up on the boards instead of dangling in air.
+      const q=window.RainFall.loose(fall.t,.104,max(.3,fall.touch+.011),13);
+      grip[0]=mix(grip[0],-r.dir*36,q.x);
+      grip[1]=mix(grip[1],-9,q.y)-q.lift;
+      ra=mix(ra,r.dir<0?.014:-PI-.014,q.u)-.18*q.hop;
+      rb=mix(rb,0,q.u)+.29*sin(PI*q.u)*r.dir;
+    }
+    const [tx,ty]=rodTip(grip[0],grip[1],ra,rb);
     m.tip=[tx,ty];
     const rod=()=>{
-      const mx=hand[0]+cos(ra)*54,my=hand[1]+sin(ra)*54;
-      c.beginPath();c.moveTo(hand[0],hand[1]);c.quadraticCurveTo(mx,my,tx,ty);
+      const mx=grip[0]+cos(ra)*54,my=grip[1]+sin(ra)*54;
+      c.beginPath();c.moveTo(grip[0],grip[1]);c.quadraticCurveTo(mx,my,tx,ty);
       for(const [w,ink] of [[5.4,INK],[3,'#7a4425'],[1.1,'#f2bd72']]){c.lineWidth=w;c.strokeStyle=ink;c.stroke()}
       for(let i=1;i<6;i++){
-        const f=i/5.2,q=1-f,x=q*q*hand[0]+2*q*f*mx+f*f*tx,y=q*q*hand[1]+2*q*f*my+f*f*ty;
+        const f=i/5.2,q=1-f,x=q*q*grip[0]+2*q*f*mx+f*f*tx,y=q*q*grip[1]+2*q*f*my+f*f*ty;
         c.beginPath();c.arc(x,y,2.2-.2*i,0,TAU);c.fillStyle=INK;c.fill();c.beginPath();c.arc(x,y,1.3,0,TAU);c.fillStyle='#ffd98a';c.fill();
       }
-      put(c,parts.rod,hand[0],hand[1],ra);
+      put(c,parts.rod,grip[0],grip[1],ra);
       const hot=wind&&chain?ease(u):pull?1:0;
-      glow(c,tx,ty,8+16*hot,'#25e6f2',.35+.6*hot);
+      glow(c,tx,ty,8+16*hot,'#25e6f2',(.35+.6*hot)*(fall?.dim??1));
     };
-    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],hands:[[...off,0,1],[...hand,0,1]],
+    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],reaction:r,hands:[[...off,0,1],[...hand,0,1]],
       legs:{u:31,l:26,w:25,foot:9,...parts.anglerLeg},arms:{u:25,l:26,w:21,sx:B.arm?.[0]??-11,sy:B.arm?.[1]??-41,gap:B.arm?.[2],...parts.anglerArm},
       torso(){
         c.save();c.scale(1-.085*turn.chest,1);
@@ -1765,9 +1891,9 @@ const ax=fx-1,ay=fy-L.foot;
     // The resting line droops from the tip with the lure swinging on it.
     if(!e.reel&&!(A==='attack'&&chain&&(e.lure||0)>6)){
       const l=wind&&chain?16+20*(1-u):30,sw=sin(t*2.4+e.seed)*.3+(wind&&chain?t*17:0);
-      const lx=tx+sin(sw)*l,ly=ty+cos(sw)*l*(wind&&chain?.75:1);
+      const lx=tx+sin(sw)*l-(fall?26*r.dir*fall.head:0),ly=min(fall?-5:Infinity,ty+cos(sw)*l*(wind&&chain?.75:1));
       line(c,tx,ty,lx,ly,INK,2.2);line(c,tx,ty,lx,ly,'#b9f7ff',.9);
-      put(c,parts.lure,lx,ly,.4+sw*.4,.8);glow(c,lx,ly,wind&&chain?15:8,'#25e6f2',wind&&chain?.9:.45);
+      put(c,parts.lure,lx,ly,.4+sw*.4+(fall?1.12*fall.hand:0),.8);glow(c,lx,ly,wind&&chain?15:8,'#25e6f2',(wind&&chain?.9:.45)*(fall?.dim??1));
     }
     c.restore();
     if(A==='stunned')stars(c,e,t,-146);
@@ -1838,7 +1964,16 @@ const ax=fx-1,ay=fy-L.foot;
     const draw=turn.arc;
     const f0=seat?[hx+15,hy+30+2*sin(t*3)]:stride(ph,true,mix(-wide,0,on),24.5,12,on);
     const f1=seat?[hx+21,hy+31+2*sin(t*3+1)]:stride(ph,false,mix(wide,0,on),24.5,12,on);
-    if(lying>.6){f0[0]=-9+8*sin(t*11);f0[1]=-4;f1[0]=11;f1[1]=-9}
+    if(o.unseat){
+      const {weight,kick,step}=o.unseat;
+      for(let i=0;i<2;i++){
+        const foot=i?f1:f0;
+        foot[0]=mix(foot[0],hx+(i?12:-14)+kick*(i?9:-6),weight);
+        foot[1]=mix(foot[1],-kick*(i?14:8)-step*(i?2:12),weight);
+        foot[2]=weight*(i?.42:-.39)*kick;
+      }
+    }
+    if(!o.r?.fall&&lying>.6){f0[0]=-9+8*sin(t*11);f0[1]=-4;f1[0]=11;f1[1]=-9}
     // Cock, reach the take-off point and follow through. A loaded
     // rocket belongs to the hand right up to the projectile's first tick.
     const a=mix(mix(.4,-2.42,ease(back/.64)),.4,ease(out/.56));
@@ -1846,6 +1981,13 @@ const ax=fx-1,ay=fy-L.foot;
     const hand=[mix(hx+2+cos(a)*31,rx-gripX,reach),mix(hy-32+sin(a)*31,ry-gripY,reach)];
     const tuck=ease((back-.42)/.56)*(1-ease(out));
     const off=[hx+22-22*tuck,hy-30+14*tuck];
+    if(o.unseat){
+      const {weight,kick,step}=o.unseat;
+      off[0]=mix(off[0],hx-14-16*step,weight);
+      off[1]=mix(off[1],hy-34-33*kick,weight);
+      hand[0]=mix(hand[0],hx+22+9*kick,weight);
+      hand[1]=mix(hand[1],hy-28-29*kick,weight);
+    }
     if(draw){
       // The rockets stay strapped to his back. Carry the one in his
       // hand across the belt, below both lenses, as he changes grip.
@@ -1855,7 +1997,7 @@ const ax=fx-1,ay=fy-L.foot;
       f0[0]=mix(f0[0],-11,turn.hip);f1[0]=mix(f1[0],11,turn.hip);
       f1[1]-=5*turn.step;
     }
-    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],square:draw,hands:[[...off,0,1],[...hand,0,1-2*ease((-a-.94)/.91)*(1-reach)]],
+    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],square:draw,reaction:o.r,hands:[[...off,0,1],[...hand,0,1-2*ease((-a-.94)/.91)*(1-reach)]],
       legs:{u:24,l:18,w:19,foot:7,...parts.cirakLeg},arms:{u:B.arm?22:19,l:B.arm?22:19,w:16,sx:B.arm?.[0]??-8,sy:B.arm?.[1]??-34,gap:B.arm?.[2]??12,...parts.cirakArm},
       torso(){
         if(parts.cirakFront&&turn.head>.56){
@@ -1865,7 +2007,7 @@ const ax=fx-1,ay=fy-L.foot;
           c.strokeStyle=INK;c.lineWidth=3;c.stroke();c.strokeStyle='#efb755';c.lineWidth=1.45;c.stroke();
           line(c,18,-84,18+2*sin(t*27),-76,'#ffb441',3);c.restore();
           for(const k of [-1,1])beacon(c,k*7.4,-63.5,'#ff992b',back,1);
-        }else if(B.eye){put(c,B);beacon(c,...B.eye,'#ff9a2c',blaze,lying?.4:1)}
+        }else if(B.eye){put(c,B);beacon(c,...B.eye,'#ff9a2c',blaze,o.r?.fall?.dim??(lying?.4:1))}
         else{put(c,B);glow(c,16,-61,7+6*back,'#ff9a2c',.5+.4*back)}
       },
       held(){
@@ -1883,10 +2025,16 @@ const ax=fx-1,ay=fy-L.foot;
     c.save();const lying=topple(c,e,m,r,52,24);
     const air=e.drop?1:0;
     const turn=pivots.get(e)||resting;
+    const [hx,hy,lean]=crumple(r,r.jolt*r.dir*6,
+      -42+m.to('dip',A==='stunned'?9:A==='recover'?5*(1-u):0,14)-on*3*abs(sin(ph))+1.4*sin(t*3.6)*(1-on),
+      m.to('lean',(A==='windup'?-.25*u:A==='attack'?.3:A==='stunned'?.35+.1*sin(t*7):0)+on*.24,14)-r.jolt*r.dir*-.3+air*sin(t*14)*.4,20);
     drawCirak(c,{t,on,ph,lying,r,turn,
       toss:A==='windup'?u:A==='attack'?1+u:0,rocket:A!=='attack'&&A!=='recover'&&!r.dead,
-      lean:m.to('lean',(A==='windup'?-.25*u:A==='attack'?.3:A==='stunned'?.35+.1*sin(t*7):0)+on*.24,14)-r.jolt*r.dir*-.3+air*sin(t*14)*.4,
-      hx:r.jolt*r.dir*6,hy:-42+m.to('dip',A==='stunned'?9:A==='recover'?5*(1-u):0,14)-on*3*abs(sin(ph))+1.4*sin(t*3.6)*(1-on)});
+      lean,hx,hy});
+    if(r.fall&&r.dead){
+      const f=r.fall,q=window.RainFall.loose(f.t,.044,max(.322,f.touch),14);
+      put(c,parts.rocket,mix(32,-r.dir*62,q.x),mix(-61,-7,q.y)-q.lift,-.7+q.u*(.7-PI*2*r.dir)+.2*q.hop,.94);
+    }
     c.restore();
     if(A==='stunned'&&!e.drop)stars(c,e,t,-110);
   };
@@ -1937,24 +2085,57 @@ const ax=fx-1,ay=fy-L.foot;
     const ph=footPhase(e,m,span);
     const wind=A==='windup',bash=A==='attack'&&!rush,knock=clamp(1-(t-(e.trayHit??-9))/.22);
     c.save();const lying=topple(c,e,m,r,86,seat?38:57);
-    const lean=(1-turn.chest)*m.to('lean',(wind?(rush?-.05-.1*u:-.24*ease(u*1.4)):run?.34:bash?.28:A==='recover'?.22*(1-u):A==='stunned'?.26+.04*sin(t*4.4):.13),12)+on*.03*sin(ph)-r.jolt*r.dir*-.10-knock*.09;
-    const dip=m.to('dip',wind?9*ease(u*1.7):run?9:A==='stunned'?17:A==='recover'?11*(1-u):4,11)+1.5*sin(t*1.9)-on*3.4*abs(sin(ph));
-    const hx=m.to('hx',wind?-10:bash?16:0,15)+r.jolt*r.dir*4-knock*7,hy=-62+dip+7*turn.hip;
+    // Take the weight of the tray on the rear shoulder. The hips move
+    // first, the rim reaches the runner at .24, the wrist rocks back.
+    const load=wind&&!rush?ease((u-.78)/.22):0;
+    const drive=bash?ease((u+.08)/.32):0,release=bash?ease((u-.57)/.43):0;
+    const rebound=bash?pulse(u,.241,.341,.584):0;
+    const shove=-.126+.49*drive-.096*rebound-.144*release;
+    const pitch=(1-turn.chest)*m.to('lean',wind?(rush?-.05-.1*u:-.24*ease(u*1.4)+.15*load):
+      run?.34:bash?shove:A==='recover'?.22*(1-u):A==='stunned'?.26+.04*sin(t*4.4):.13,14)+on*.03*sin(ph)+r.jolt*r.dir*.1-knock*.09;
+    const dip=m.to('dip',wind?9*ease(u*1.7):run?9:bash?9-5*drive+7*rebound+6*release:A==='stunned'?17:A==='recover'?11*(1-u):4,11)+1.5*sin(t*1.9)-on*3.4*abs(sin(ph));
+    const [hx,hy,lean]=crumple(r,m.to('hx',wind?-10+7*load:bash?-6+24*drive-16*release:0,15)+r.jolt*r.dir*4-knock*7,-62+dip+7*turn.hip,pitch,seat?38:53);
     const wide=run||wind?28:22;
     const f0=stride(ph,true,mix(-wide,-3,on),span/4,run?15:9,on),f1=stride(ph,false,mix(wide-4,1,on),span/4,run?15:9,on);
-    if(wind&&rush&&!calm){const k=max(0,sin(t*16));f1[0]-=10*k;f1[1]-=9*k*0+7*k} // pawing the deck
+    if(wind&&rush&&!calm){const k=max(0,sin(t*16));f1[0]-=10*k;f1[1]-=7*k}
     if(turn.step){
       f0[0]=mix(f0[0],-22,turn.step);f1[0]=mix(f1[0],22,turn.step);
       f0[1]*=1-turn.step;f1[1]=mix(f1[1],-11,turn.step);
     }
     // The tray hand leads everything he does.
-    const reach=m.to('reach',wind?(rush?24:-6):run?47:bash?mix(20,70,ease((u-.05)/.2))*(1-.55*ease((u-.5)/.5)):A==='recover'?34:A==='stunned'?20:40,wind?11:26)-knock*11;
-    const high=m.to('high',wind&&!rush?-66:run?-46:bash?-48:A==='stunned'?-6:A==='recover'?-20:-27,14);
+    const reach=m.to('reach',wind?(rush?24:-6+19*load):run?47:bash?5+66*drive-5*rebound-37*release:A==='recover'?34:A==='stunned'?20:40,wind?15:26)-knock*11;
+    const high=m.to('high',wind&&!rush?-62+4*load:run?-46:bash?-61+13*drive+10*rebound+27*release:A==='stunned'?-6:A==='recover'?-20:-27,14);
     const hand=[hx+mix(reach,-7,turn.arc),hy+high-9*turn.arc],off=[hand[0]-15,hand[1]+20];
-    const trayTurn=mix(m.to('turn',wind&&!rush?.55:bash?.92:.62,16),1,turn.arc);
-    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],hands:[[...off,0,1],[...hand,0,1]],
+    const trayTurn=mix(m.to('turn',wind&&!rush?.49+.09*load:bash?.53+.44*drive-.35*release-.1*rebound:.62,16),1,turn.arc);
+    const tilt=lean*.4+m.to('tilt',wind&&!rush?-.31:bash?-.29+.54*drive-.16*rebound-.25*release:A==='stunned'?.4:0,16);
+    const sx=seat?seat[0]+14+34*turn.chest:-21,sy=seat?seat[1]+37-3*turn.hip:-61+2*sin(t*2);
+    const sway=m.to('sway',e.vx*e.face*-.0006,6)+.02*sin(ph)*on;
+    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],reaction:r,hands:[[...off,0,1],[...hand,0,1]],
       legs:{u:33,l:28,w:37,foot:11,...parts.hamalLeg},arms:{u:35,l:33,w:34,sx:B.arm?.[0]??-15,sy:B.arm?.[1]??-52,gap:B.arm?.[2]??17,...parts.hamalArm},
-      behind(){},
+      behind(){
+        // A hit from behind can finish the carrier before the actual
+        // dismount. Keep the passenger on the saddle through the jolt,
+        // then let him slip down the far side and duck out of sight.
+        // The real, playable dismount clears e.rider and skips this.
+        const f=r.fall;
+        if(!e.rider||!f||f.t>.75)return;
+        const bed=lean*.65-.10+sway;
+        if(!f.seat||f.t<.052)f.seat={
+          x:hx+sx*cos(lean)-sy*sin(lean)-14*cos(bed)+37*sin(bed),
+          y:hy+sx*sin(lean)+sy*cos(lean)-14*sin(bed)-37*cos(bed),
+          a:lean*.15+sway,rocket:!(e.releaseAt&&t-e.releaseAt<.34)
+        };
+        const q=f.seat,u=clamp((f.t-.052)/.467);
+        const weight=ease(u/.58),kick=sin(u*PI),step=ease((f.t-.53)/.22);
+        const scale=.84-.13*u-.12*step,press=pulse(f.t,.461,.545,.677);
+        c.save();c.globalAlpha*=1-ease((f.t-.442)/.29);
+        c.translate(mix(q.x,-88,u)-step*46,mix(q.y,0,u*u)-kick*22);
+        c.rotate(mix(q.a,-.07,weight)-.23*kick);c.scale(scale,scale);
+        drawCirak(c,{t:t+e.seed,seat:true,unseat:{weight,kick,step},
+          lean:.06+.05*sin(t*2.3)+.23*kick+.47*press-.23*step,
+          hy:-45+8*kick+14*press,rocket:q.rocket});
+        c.restore();
+      },
       torso(){
         if(seat){
           // Shift the load across the shoulders while the visor leads.
@@ -1962,11 +2143,9 @@ const ax=fx-1,ay=fy-L.foot;
           frontMask(c,B,20,-80,turn.head);
           c.restore()
         }
-        const sx=seat?seat[0]+14+34*turn.chest:-21,sy=seat?seat[1]+37-3*turn.hip:-61+2*sin(t*2);
         c.save();c.translate(sx,sy);c.rotate(-.10-lean*.35);
-        const sway=m.to('sway',e.vx*e.face*-.0006,6)+.02*sin(ph)*on;
         c.rotate(sway);if(!seat)put(c,parts.saddle);
-        if(e.rider&&!lying){
+        if(e.rider&&!lying&&!r.fall){
           // The boy rides higher as the big man drops his shoulder.
           const throwing=e.tossAt?clamp((t-e.tossAt)/.46):0,out=clamp((t-(e.releaseAt??-9))/.34);
           c.translate(-14,-37);c.rotate(.10-lean*.5);c.scale(.84,.84);
@@ -1985,12 +2164,29 @@ const ax=fx-1,ay=fy-L.foot;
         if(e.rider===false&&A!=='dead')for(let i=0;i<3;i++){const q=(t*1.4+i/3)%1;glow(c,24+q*16,-70-q*12,3+6*q,'#e8dcd0',.35*(1-q))} // snorting, alone
       },
       held(){
-        c.save();c.translate(hand[0]+7,hand[1]+4);c.rotate(lean*.4+(A==='stunned'?.4:0));
+        c.save();
+        if(r.fall){
+          // The brass tray rolls on its rim, then clatters flat. Its hand
+          // is already free to reach the ground independently.
+          const f=r.fall,q=window.RainFall.loose(f.t,.132,f.touch-.039,9);
+          c.translate(mix(hand[0]+7,-r.dir*75,q.x),mix(hand[1]+4,-8,q.y)-q.lift);
+          c.scale(1,1-.82*ease((q.u-.57)/.43));
+          c.rotate(mix(tilt,-r.dir*PI*1.5,q.u)+r.dir*q.hop*.34);
+        }else{
+          c.translate(hand[0]+7,hand[1]+4);c.rotate(tilt);
+        }
         c.scale(trayTurn,1);
         // Rolled edge gives the disc thickness at every turn.
-        c.save();c.translate(-5*(1-turn.arc)/trayTurn,0);c.globalAlpha*=1;put(c,parts.tray,0,0,0,1.02);c.restore();
-        put(c,parts.tray,0,0,t*.0+knock*.3);
-        glow(c,0,0,19+13*(wind?u:run?1:0),'#ff6a2a',.35+.5*(wind?u:run?1:knock));
+        c.save();c.translate(-5*(1-turn.arc)/trayTurn,0);put(c,parts.tray,0,0,0,1.02);c.restore();
+        put(c,parts.tray,0,0,knock*.3);
+        if(bash||wind||run){
+          const hot=wind?ease((u-.42)/.58):run?.77:pulse(u,.012,.225,.526);
+          const angle=mix(-1.21,.37,bash?ease(u/.5):0);
+          c.save();c.globalAlpha*=hot;
+          c.beginPath();c.arc(0,0,42,angle-.39,angle+.53);c.lineWidth=1.85;c.strokeStyle='#ffe198';c.stroke();
+          glow(c,42*cos(angle),42*sin(angle),17,'#fbaa34',.72);c.restore();
+        }
+        glow(c,0,0,19+13*(wind?u:run?1:0),'#ff6a2a',(.35+.5*(wind?u:run?1:knock))*(r.fall?.dim??1));
         c.restore();
       }});
     c.restore();
@@ -2076,16 +2272,19 @@ const ax=fx-1,ay=fy-L.foot;
     const flap=sin(m.beat)*beat*1.05,vx=(e.vx||0)*e.face;
     const pitch=m.to('pitch',crash?0:dive?clamp(atan2(e.vy,max(60,vx)),-.9,.8)+.08:air?clamp(vx/900,-.2,.42)+(wind?-.42:.18):A==='stunned'?.36:ground?.12:.05,dive?26:9)-r.jolt*r.dir*-.35;
     if(crash){m.roll=(m.roll||0)+m.dt*9.5*(r.dir||-1)}else m.roll=0;
-    const down=r.dead?ease(u/.4):0;
+    const fall=r.fall,down=fall?fall.roll:r.dead?ease(u/.4):0;
     c.save();
-    c.translate(0,air?-58:0);c.rotate((m.roll||0)+(air?pitch*(1-bank):0));c.translate(0,air?58:0);
+    c.translate(0,air?-58:0);c.rotate(((m.roll||0)+(air?pitch*(1-bank):0))*(1-down));c.translate(0,air?58:0);
     const lying=!air&&M!=='perch'?topple(c,e,m,r,60,20):0;
-    const hx=0,hy=air?-46:-56+m.to('dip',A==='stunned'?14:M==='perch'?16:3,12);
-    const lean=(air?.42:pitch)*(1-bank);
+    const [hx,hy,lean]=crumple(r,0,air?-46:-56+m.to('dip',A==='stunned'?14:M==='perch'?16:3,12),(air?.42:pitch)*(1-bank),23);
     const at=(x,y)=>[hx+x*cos(lean)-y*sin(lean),hy+x*sin(lean)+y*cos(lean)];
     const [bx,by]=at(-17,-42);
-    const open=m.to('open',dive?.42:M==='perch'?.06:ground?(A==='windup'?.85:A==='attack'?1:.14):crash?.6+.3*sin(t*23):wind?1:.94,dive?20:12);
-    const arm=m.to('arm',dive?-2.92:wind?-2.02-.10*sin(t*30)*u:M==='perch'?-2.35:ground?(A==='windup'?-2.5:A==='attack'?-.5:-2.3):-2.92,dive||ground?20:14)-flap*.62;
+    let open=m.to('open',dive?.42:M==='perch'?.06:ground?(A==='windup'?.85:A==='attack'?1:.14):crash?.6+.3*sin(t*23):wind?1:.94,dive?20:12);
+    let arm=m.to('arm',dive?-2.92:wind?-2.02-.10*sin(t*30)*u:M==='perch'?-2.35:ground?(A==='windup'?-2.5:A==='attack'?-.5:-2.3):-2.92,dive||ground?20:14)-flap*.62;
+    if(fall){
+      open=mix(open,.067,fall.buckle);
+      arm=mix(arm,-3.12,ease((fall.u-.13)/.8))+.31*fall.hang-.18*fall.trail;
+    }
     const fan=m.to('fan',A==='windup'?ease(u*1.8):0,A==='windup'?24:11);
     const sweep=dive?-.5:-.34+.2*cos(m.beat)*beat;
     // During a bank, the outer wing clears the rear shoulder and opens
@@ -2101,10 +2300,15 @@ const ax=fx-1,ay=fy-L.foot;
       c.save();c.translate(mix(bx+9,-rootX,show),mix(by+1,rootY,show));
       if(past)c.scale(-1,1);
       c.rotate(spine*(1-edge));c.scale(1-.81*edge*edge,1);c.rotate(-spine);
+      if(fall)c.globalAlpha*=1-ease((fall.u-.58)/.42);
       wing(c,0,0,open*(.96+.04*show),lift,sweep,!past,t,crash?1:0,fan);
       c.restore();
     }
-    const near=()=>{c.save();c.translate(rootX,rootY);wing(c,0,0,open,turnArm,sweep,false,t,crash?1:0,fan);c.restore()},back=B.painted&&(fan>.03||bank>.12);
+    const near=()=>{
+      c.save();c.translate(rootX,rootY);
+      if(fall)c.scale(1-.13*fall.hand,1-.22*fall.hand);
+      wing(c,0,0,open,turnArm,sweep,false,t,crash?1:0,fan);c.restore();
+    },back=B.painted&&(fan>.03||bank>.12||!!fall);
     if(back)near();
     const on=ground||M==='perch'?clamp(abs(e.vx)/70):0,ph=footPhase(e,m,90);
     const kick=.5+.5*sin(t*5+e.seed);
@@ -2115,10 +2319,10 @@ const ax=fx-1,ay=fy-L.foot;
       if(air){f0[1]=mix(f0[1],-14,turn.hip);f1[1]=mix(f1[1],-14,turn.hip)}
       else f1[1]-=4*turn.step;
     }
-    if(lying>.6){f0[0]=-8+8*sin(t*10);f1[0]=12;f1[1]=-7}
+    if(!fall&&lying>.6){f0[0]=-8+8*sin(t*10);f1[0]=12;f1[1]=-7}
     const grab=air?[hx+27+(dive?18:0),hy-22+(dive?-20:6)]:ground&&A==='attack'?[hx+38,hy-34]:[hx+19,hy-20];
     grab[0]=mix(grab[0],-17,turn.arc);
-    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],square:bank,hands:[[mix(grab[0]-5,17,turn.arc),grab[1]+5*(1-turn.arc),0,1],[...grab,0,1]],
+    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],square:bank,reaction:r,hands:[[mix(grab[0]-5,17,turn.arc),grab[1]+5*(1-turn.arc),0,1],[...grab,0,1]],
       legs:{u:27,l:24,w:20,foot:air?2:8,...parts.hezLeg},arms:{u:B.arm?25:23,l:B.arm?25:23,w:17,sx:B.arm?.[0]??-9,sy:B.arm?.[1]??-41,gap:B.arm?.[2]??8,...parts.hezArm},
       torso(){
         // Long scarf reads the airspeed.
@@ -2139,7 +2343,7 @@ const ax=fx-1,ay=fy-L.foot;
       for(const d of [-1,1])beacon(c,d*5.8,-80,'#ff9327',wind?u:0,.67);
     }else if(B.eye)beacon(c,...B.eye,'#ff7a1c',A==='windup'?u:dive?.8:0,A==='dead'?1-u*2:1);
     else glow(c,16,-66,7+9*(wind?u:0),'#ff7a1c',A==='dead'?1-u*2:.55+.45*(wind?u:0));c.restore();
-    if(dive&&!calm){
+    if(dive&&!calm&&!fall){
       c.globalAlpha*=.6;for(let i=0;i<4;i++)line(c,-52-i*17,-88+i*21,-128-i*15,-98+i*24,i%2?'#ffd9a0':'#ff5a48',1.8-i*.2);
     }
     c.restore();
@@ -2213,13 +2417,16 @@ const ax=fx-1,ay=fy-L.foot;
     const wind=A==='windup',spit=A==='attack'&&e.move==='shot';
     const ph=e.stridePx/58*TAU;
     const deck=back&&abs(e.y-deckY(e.surface,e.x))<3;
-    const shake=back?sin(t*24)*.09:0;
+    const shake=back?sin(t*24)*.09:0,fall=r.fall;
     c.save();
     const th=e.thread??(e.mount==='line'?e.anchor:null);
-    c.translate(0,back?(parts.weaverBody.painted?-33:-19)+(deck?abs(sin(t*9))*-2:0):-H*.5);
-    const rig=turn+shake+(strung&&!drop?.10*sin(t*2.7+e.seed):0);
+    const height=back?(parts.weaverBody.painted?-33:-19)+(deck?abs(sin(t*9))*-2:0):-H*.5;
+    const body=fall?mix(height,-18.5,fall.roll)-5*fall.bounce:height;
+    c.translate(fall?r.dir*(6*fall.shock+5*fall.roll):0,body);
+    const mount=turn+shake+(strung&&!drop?.10*sin(t*2.7+e.seed):0);
+    const rig=fall?mount+atan2(sin(PI-mount),cos(PI-mount))*fall.roll+r.dir*(.46*fall.snap-.22*fall.trail):mount;
     c.rotate(rig);
-    const dead=r.dead?ease(u/.4):0,curl=m.to('curl',dead?1:back?.55:drop?.12:hang?.35:strung?.45:wind&&e.move==='drop'?.62*ease(u):0,14);
+    const dead=fall?fall.drop:r.dead?ease(u/.4):0,curl=m.to('curl',fall?.83:dead?1:back?.55:drop?.12:hang?.35:strung?.45:wind&&e.move==='drop'?.62*ease(u):0,14);
     const squat=(wind?5*ease(u):0)+r.jolt*5+1.3*sin(t*3+e.seed);
     // The body hangs from its own feet: feet lie on y = +32 in this frame.
     const by=4+squat;
@@ -2234,7 +2441,12 @@ const ax=fx-1,ay=fy-L.foot;
         fx=mix(fx,rx+cos(a-k*.9*(1-dead))*l*(k<0?-1:1)*(abs(k)>.5?1:.7)*(k<0?-1:1)*sign0(k),curl);
         fy=mix(fy,ry+sin(a*.6+.5)*l*.86,curl);
       }
-      if(drop&&i>1){fx=mix(fx,rx+36,.8);fy=mix(fy,(far?20:-9),.8)}
+      if(drop&&i>1&&!fall){fx=mix(fx,rx+36,.8);fy=mix(fy,(far?20:-9),.8)}
+      if(fall){
+        const fold=ease((fall.u-.08-i*.079)/.68);
+        fx=mix(fx,k*(far?21:26)+4*fall.trail,fold);
+        fy=mix(fy,14+6*i+12*fall.bounce,fold);
+      }
       const [kx,ky]=knee(rx,ry,fx,fy,31,42,k<0?1:-1);
       const a=atan2(ky-ry,kx-rx),b=atan2(fy-ky,fx-kx);
       put(c,far&&parts.femurFar||parts.femur,rx,ry,a,.94,far?.8:.95);put(c,far&&parts.tibiaFar||parts.tibia,kx,ky,b-(parts.femurFar?0:.12),.93,(k<0?-1:1)*(far?.8:.95));
@@ -2248,7 +2460,7 @@ const ax=fx-1,ay=fy-L.foot;
     // The feet stay on their beam, but the boiler swivels independently.
     // Its three amber lenses lead the torch as it crosses under the belly.
     const pitch=m.to('optic',back||dead?PI:drop||hang?2.21:1.34-.27*heat,17);
-    const aim=mix(pitch,2.302,scan);
+    const aim=fall?mix(pitch,PI+.31*r.dir,fall.head)-.34*fall.trail*r.dir:mix(pitch,2.302,scan);
     const dx=r.jolt*r.dir*5,dy=by;
     c.rotate(-rig-r.jolt*.2*r.dir);
     c.save();c.rotate(aim);put(c,parts.weaverBody);c.restore();
@@ -2474,29 +2686,55 @@ const ax=fx-1,ay=fy-L.foot;
     }
     const a=c.globalAlpha;c.globalAlpha=a*clamp(alpha);c.drawImage(im,x-rad,y-rad,2*rad,2*rad);c.globalAlpha=a;
   }
+  // A jammed wheel stops the stove. The blast takes its striped roof off
+  // the uprights; the two wheels roll free in opposite directions.
+  function brokenCart(c,e,t){
+    const cart=parts.cart,roof=cart.painted?-95:-80,dir=(e.hitDir||e.face)*e.face;
+    const give=ease(t/.27),tap=pulse(t,.245,.313,.426);
+    const roofTime=clamp((t-.027)/.566);
+    const roofHop=pulse(t,.593,.644,.728);
+    c.save();
+    c.globalAlpha*=1-ease((t-.653)/.391);
+    // The reinforced boiler is the first piece back on the ground.
+    c.save();c.translate(dir*12*give,-10+10*give-18*sin(PI*give)-6*tap);
+    c.rotate(dir*(.19*sin(PI*give)-.056*give+.1*tap));
+    c.beginPath();c.rect(-80,roof+give*29,160,125);c.clip();put(c,cart);c.restore();
+    for(const side of [-1,1]){
+      const u=clamp(t/(side===dir?.45:.334));
+      const settle=side*(54*u+17*ease((t-.392)/.29));
+      const hop=pulse(t,side===dir?.45:.334,side===dir?.513:.398,side===dir?.61:.492);
+      put(c,parts.wheel,(side>0?40:-18)+settle,-18.2-5.3*(1-u)-76*u*(1-u)-6*hop,(e.roll||0)+settle/18,.66);
+    }
+    // The canopy has no rigid connection to the kettle after ignition.
+    const middle=roof-(cart.painted?18:13);
+    c.save();c.translate(-dir*42*roofTime,mix(middle-10,-19.5,roofTime*roofTime)-125*roofTime*(1-roofTime)-7*roofHop);
+    c.rotate(-dir*(.442*sin(PI*roofTime)+.143*roofTime-.088*roofHop));c.translate(0,-middle);
+    c.beginPath();c.rect(-82,-165,164,165+roof);c.clip();put(c,cart);c.restore();
+    c.restore();
+  }
   // Coals, copper and chestnuts: one hard flash, then things that fall.
   function blast(c,e,t){
-    const q=(t-(e.boomAt??t)),u=clamp(q/.78);
+    const q=e.actionTime||(e.progress||0)*(e.duration||1.25),u=clamp(q/.78);
+    brokenCart(c,e,q);
     c.save();c.translate(0,-52);
-    c.globalAlpha=1;
+    const opacity=c.globalAlpha;
     const flash=1-ease(q/.13);
-    if(flash>0){glow(c,0,0,250*(.55+.45*ease(q/.05)),'#ffb347',flash)}
+    if(flash>0){glow(c,0,0,177*(.55+.45*ease(q/.05)),'#ffb347',flash)}
     const R=150*(1-(1-clamp(q/.30))**3);
-    for(let i=0;i<11;i++){
+    for(let i=0;i<6;i++){
       const a=i*2.399,l=R*(.30+.55*hash(i*5+e.seed)),k=clamp(u*1.5-hash(i)*.25),s=(24+24*hash(i*9))*(1+k*.5);
       const x=cos(a)*l,y=sin(a)*l*.72-46*u*u;
       // Soot rolls in under the dying flame of the same billow.
       puff(c,x,y,s*1.5,'#3a2540',ease(k*2.4)*(1-k)*1.5,i);puff(c,x,y,s*1.25,'#c23a1c',ease(1.25-k*1.7)*.95,i+1);puff(c,x,y,s*.9,'#ffb040',1-k*2.6,i+2);
     }
-    c.globalAlpha=clamp(1-q/.34);
+    c.globalAlpha=opacity*clamp(1-q/.34);
     if(c.globalAlpha>0){c.beginPath();c.ellipse(0,0,R,R*.78,0,0,TAU);c.lineWidth=9*(1-q/.34)+1;c.strokeStyle='#ffe3a0';c.stroke();c.lineWidth=2;c.strokeStyle='#ff6a2a';c.stroke()}
-    c.globalAlpha=1-ease((u-.72)/.28);
-    for(let i=0;i<18;i++){
+    c.globalAlpha=opacity*(1-ease((u-.64)/.36));
+    for(let i=3;i<11;i++){
       const a=-PI*hash(i*3+1),v=170+330*hash(i*7+2),x=cos(a)*v*q,y=min(50,sin(a)*v*1.25*q+620*q*q),spin=t*9*(hash(i)-.5)*2;
       c.save();c.translate(x,y);c.rotate(y<50?spin:i);
-      if(i<2)put(c,parts.wheel,0,0,0,.7);
-      else if(i<5)put(c,parts.crab,0,0,0,.9);
-      else if(i<7)put(c,parts.shutter,0,0,0,.45);
+      if(i<5)put(c,parts.crab,0,0,0,.74);
+      else if(i<6)put(c,parts.shutter,0,0,0,.36);
       else{c.fillStyle=INK;c.beginPath();c.ellipse(0,0,5.4,4.6,0,0,TAU);c.fill();c.fillStyle=i%2?'#a4522a':'#ff9a3a';c.beginPath();c.ellipse(0,0,4,3.3,0,0,TAU);c.fill();line(c,-1.6,-1,1.8,.4,'#ffe6b0',.9)}
       c.restore();
       if(!calm&&y<48)line(c,x,y,x-cos(a)*v*.03,y-(sin(a)*v*1.25+1240*q)*.03,'#ffb35a',1.6);
@@ -2570,7 +2808,9 @@ const ax=fx-1,ay=fy-L.foot;
   }
   figures.topac=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action,whirl=A==='attack';
-    const spin=e.spin||0,rate=clamp((e.rate||0)/27),dizzy=A==='stunned'||A==='recover';
+    const end=r.fall,until=end?clamp(end.t/.65):0;
+    const spin=(e.spin||0)+(end?((e.rate||9)*.325)*until*(2-until):0);
+    const rate=clamp((e.rate||0)/27)*(1-until),dizzy=A==='stunned'||A==='recover';
     const open=m.to('open',r.dead?.1:whirl?1:A==='windup'?mix(.18,1.05,ease(u)):A==='stunned'?.32:.2,whirl?20:9);
     const rise=m.to('rise',whirl?9:A==='windup'?13*ease(u):0,10);
     // A spinning top precesses: the slower, the wider the lean.
@@ -2579,9 +2819,19 @@ const ax=fx-1,ay=fy-L.foot;
     // Precession, sabres and hoops live in street space. A course correction
     // must not reverse the accumulated spin of the rotor.
     const lean=wob*sin(t*(dizzy?6.4:2.2)+e.seed)+m.to('lean',clamp((e.vx||0)/1500,-.24,.24),7)+r.jolt*r.dir*e.face*.2;
-    const fall=r.dead?ease(u/.42):0;
-    c.save();c.scale(f,1);if(parts.bell)c.translate(0,-15*fall);c.rotate(lean+fall*1.42*(r.dir||-1)*f);c.translate(0,-rise);
-    if(fall)c.translate(0,-6*pulse(u,.3,.44,.58));
+    const fall=end?end.roll:r.dead?ease(u/.42):0;
+    c.save();c.scale(f,1);
+    if(end){
+      // A top loses speed in its own bearings. The skirt keeps turning
+      // after the spindle strikes, then the last two blades tuck in.
+      const d=r.dir*f;
+      c.translate(d*(fall*28+4*end.snap),-68+46*end.drop-4*end.bounce);
+      c.rotate(lean*(1-fall)+d*(1.523*fall-.169*end.bounce+.076*end.trail));
+      c.translate(0,68-rise);
+    }else{
+      if(parts.bell)c.translate(0,-15*fall);c.rotate(lean+fall*1.42*(r.dir||-1)*f);c.translate(0,-rise);
+      if(fall)c.translate(0,-6*pulse(u,.3,.44,.58));
+    }
     const waist=-68;
     put(c,parts.spindle,0,-21,0,1);
     // Blades by depth: the far half is dark and drawn first.
@@ -2589,7 +2839,7 @@ const ax=fx-1,ay=fy-L.foot;
       for(let k=0;k<2;k++)for(let i=0;i<n;i++){
         const a=i*TAU/n+k*.22+spin*(k?-.72:1),z=cos(a),x=sin(a);
         if(z<0!==back)continue;
-        const R=k?.74:1,flare=mix(.20,1.02,open)*R;
+        const R=k?.74:1,flare=(mix(.20,1.02,open)+(end?.424*end.hang-.159*end.hand:0))*R;
         c.save();c.translate(x*(k?11:14),waist+(k?-3:3)+z*2.4);
         c.rotate(-x*flare);c.scale(mix(.35,1,abs(z))*(k?.82:1),(k?.52:.68)*mix(1,.92,open));
         c.drawImage(back?parts.sabreDark:parts.sabre.image,parts.sabre.x,parts.sabre.y,parts.sabre.w,parts.sabre.h);c.restore();
@@ -2605,6 +2855,7 @@ const ax=fx-1,ay=fy-L.foot;
     // The bust turns against the skirt, always finding the runner.
     const look=whirl?cos(spin*.5):1;c.scale(whirl?mix(.72,1,abs(look)):1,1);
     c.scale(f,1);c.translate(0,2);c.rotate(-lean*.5*f);
+    if(end)c.rotate(r.dir*(-.36*end.hang+.156*end.bounce-.063*end.trail));
     const T=parts.topacBust;
     turnClock(c,T,turn.head,turn.chest);
     c.translate(-(T.heart?.[0]||0)*turn.chest,0);
@@ -2661,12 +2912,19 @@ const ax=fx-1,ay=fy-L.foot;
     });
   };
   // Spine points from the head down to its hole.
-  function spine(c,x0,y0,x1,y1,bow,t,n){
+  function spine(c,x0,y0,x1,y1,bow,t,n,fall){
     for(let i=n;i>0;i--){
-      const u=i/n,x=mix(x0,x1,u)+bow*4*u*(1-u)+sin(t*3.2-u*5)*5*u*(1-u)*4*.5,y=mix(y0,y1,u);
-      const v=u-.03,X=mix(x0,x1,v)+bow*4*v*(1-v),Y=mix(y0,y1,v),a=atan2(y-Y,x-X)-PI/2;
+      const u=i/n,v=u-.03;
+      const x=mix(x0,x1,u)+bow*4*u*(1-u)+sin(t*3.2-u*5)*5*u*(1-u)*4*.5;
+      const X=mix(x0,x1,v)+bow*4*v*(1-v);
+      let y=mix(y0,y1,u),Y=mix(y0,y1,v);
+      if(fall){
+        const crush=q=>sin(PI*q)*(38*fall.hang+8*fall.roll+11*pulse(fall.since,q*.13,.07+q*.13,.16+q*.13));
+        y-=crush(u);Y-=crush(v);
+      }
+      const a=atan2(y-Y,x-X)-PI/2;
       if(i%2)put(c,parts.link,x,y,a,1.05);
-      else{put(c,parts.vert,x,y,a,mix(.86,1.12,u),1);if(parts.vert.painted)glow(c,x,y,15,'#ff7a22',.75)}
+      else{put(c,parts.vert,x,y,a,mix(.86,1.12,u),1);if(parts.vert.painted)glow(c,x,y,15,'#ff7a22',.75*(fall?.dim??1))}
     }
   }
   figures.chainmaw=(c,e,t)=>{
@@ -2681,21 +2939,27 @@ const ax=fx-1,ay=fy-L.foot;
       pivots.delete(e);
     }
     const lunge=e.move==='lunge',wind=A==='windup'&&lunge,bite=A==='attack'&&lunge,burst=A==='attack'&&!lunge;
-    const dead=r.dead?ease(u/.5):0,sag=dead||(A==='stunned'?.6:0);
+    const fall=r.fall,dead=fall?fall.drop:r.dead?ease(u/.5):0,sag=dead||(A==='stunned'?.6:0);
     const rawX=m.to('hx',wind?-52*ease(u):bite?mix(-52,142,ease(u/.23))*(1-.35*ease((u-.62)/.38)):sag?62*sag:pool?0:14*sin(t*1.7),bite?30:12)+r.jolt*r.dir*13;
     const top=m.to('hy',wind?-H-12*u:bite?-62:-H*(1-.62*sag)+7*sin(t*2.3),bite?26:12);
-    const hy=pool?-H+24:mix(74,top,out)+turn*13;
+    let hy=pool?-H+24:mix(74,top,out)+turn*13;
     const pitch=m.to('ha',burst||pool?(e.vy>120?.95:-1.25):wind?-.5:bite?.16:sag?.75*sag:.10+.12*sin(t*2),16)+r.jolt*r.dir*-.3;
-    const open=m.to('jaw',burst||pool?(u<.4||pool?.95:.1):wind?.3+.62*u+.05*sin(t*40):bite?(u<.3?1.05:.02):A==='stunned'?.5+.1*sin(t*6):dead?.35:.18+.1*sin(t*2.6),24);
+    let open=m.to('jaw',burst||pool?(u<.4||pool?.95:.1):wind?.3+.62*u+.05*sin(t*40):bite?(u<.3?1.05:.02):A==='stunned'?.5+.1*sin(t*6):dead?.35:.18+.1*sin(t*2.6),24);
     c.save();
     // The head rises between the two profiles. The throat sits on the
     // centre line while each link follows the nape into the new bearing.
-    const a=mix(pitch,-PI/2+open*.24,turn);
-    const hx=mix(rawX,0,turn);
+    let a=mix(pitch,-PI/2+open*.24,turn);
+    let hx=mix(rawX,0,turn);
+    if(fall){
+      hx=mix(hx,(pool?56:85)*r.dir,fall.buckle);
+      hy=mix(hy,pool?59:-32,fall.roll)-fall.bounce*7;
+      a=mix(a,pool?.78:-.06,fall.roll)+.22*r.dir*fall.snap+.13*fall.trail;
+      open=mix(open,.02,fall.head)+.22*fall.hang;
+    }
     // The hole keeps what has not come up yet.
     c.beginPath();c.rect(-320,-360,640,360+(pool?min(86,(e.pool.y??700)-e.y):2));c.clip();
-    const bow=wind?-46:bite?-34:-20*(1-sag)+30*sag;
-    spine(c,hx-16*cos(a)*(1-turn),hy+6+turn*10,0,pool?96:16,bow*(1-turn),t,pool?9:8);
+    const bow=wind?-46:bite?-34:fall?-20*(1-sag)+6*r.dir*sag:-20*(1-sag)+30*sag;
+    spine(c,hx-16*cos(a)*(1-turn),hy+6+turn*10,0,pool?96:16-25*dead,bow*(1-turn),t,pool?9:8,fall);
     c.save();c.translate(hx,hy);c.rotate(a);
     const hot=dead?1-dead:.55+.45*(wind?u:bite||burst||pool?1:0);
     if(parts.mawTop.painted){
@@ -2824,14 +3088,112 @@ const CELL=3.6;
     });
     parts.niche=mosaic(parts.niche,5.4);
   };
+  // Mortar gives way in courses, beginning at the feet. Leave the upper
+  // coat intact long enough to read the hit. The loose sword hits flat.
+  // Group the original mosaic into slabs, so a collapse costs fewer than
+  // a hundred draws instead of drawing every individual tile each frame.
+  function stoneArm(c,sx,sy,x,y,bend){
+    const dx=x-sx,dy=y-sy,d=max(1,hypot(dx,dy));
+    // The cuff overlaps the sleeve until the elbow opens in the cut.
+    const k=min(17,d*.42)*bend;
+    const X=sx+.47*dx-k*dy/d,Y=sy+.47*dy+k*dx/d;
+    put(c,parts.sleeve,sx,sy,atan2(Y-sy,X-sx),max(.36,hypot(X-sx,Y-sy)/34),1);
+    put(c,parts.sleeve,X,Y,atan2(y-Y,x-X),max(.38,hypot(x-X,y-Y)/35),.86);
+    c.beginPath();c.arc(X,Y,4.75,0,TAU);c.fillStyle='#142744';c.fill();
+    c.strokeStyle='#d6a566';c.lineWidth=1.6;c.stroke();
+    line(c,X-1.5,Y-1.5,X+1.5,Y+1.5,'#9deafa',1.36);
+  }
+  function stoneWake(c,e,m,t,p){
+    const path=m.path??=[],life=.117;
+    const last=path[path.length-1];
+    if(last&&(last.face!==e.face||t<last.t||t-last.t>.084))path.length=0;
+    const ox=e.x*e.face,oy=e.y;
+    if(!path.length||t-last.t>.004){
+      const q=path.length>2&&t-path[1].t>life?path.shift():{};
+      const a=p.angle+p.lean;
+      q.t=t;q.face=e.face;q.dx=116*cos(a);q.dy=116*sin(a);
+      q.x=ox+p.x*cos(p.lean)-p.y*sin(p.lean)+q.dx;
+      q.y=oy+p.hover+p.y*cos(p.lean)+p.x*sin(p.lean)+q.dy;
+      path.push(q);
+      while(path.length>2&&t-path[1].t>life)path.shift();
+    }
+    if(e.action!=='attack'||path.length<2)return;
+    const alpha=ease(e.progress/.105)*(1-ease((e.progress-.25)/.34));
+    if(alpha<=0)return;
+    c.save();c.rotate(-p.lean);c.translate(-ox,-oy-p.hover);c.globalAlpha*=alpha;
+    const edge=(depth,reverse)=>{
+      const N=path.length;
+      let X,Y;
+      for(let i=0;i<N;i++){
+        const q=path[reverse?N-1-i:i],u=1-clamp((t-q.t)/life);
+        const w=depth*u*(3.28-2.94*u),x=q.x-q.dx*w,y=q.y-q.dy*w;
+        if(!i)reverse?c.lineTo(x,y):c.moveTo(x,y);
+        else c.quadraticCurveTo(X,Y,(X+x)*.5,(Y+y)*.5);
+        X=x;Y=y;
+      }
+      c.lineTo(X,Y);
+    };
+    for(const [depth,tint] of [[.35,'#ffa75445'],[.19,'#ffce727c'],[.047,'#fff6c6da']]){
+      c.beginPath();edge(0,false);edge(depth,true);c.closePath();c.fillStyle=tint;c.fill();
+    }
+    c.beginPath();edge(.24,false);c.strokeStyle='#a6ffffa4';c.lineWidth=1;c.stroke();
+    c.restore();
+  }
+  function brokenMosaic(c,p,r,m,whole){
+    const f=r.fall,t=f.t,d=r.dir,cell=4*CELL;
+    const n=Math.ceil(p.w/cell),rows=Math.ceil(p.h/cell);
+    const pin=m.sword,hold=1-ease(t/.236),loose=1-whole;
+    const lean=d*(.083*f.shock+.173*f.buckle)+(pin?.lean||0)*hold;
+    const hover=(pin?.hover||0)*hold;
+    const sweep=sin(lean),rise=cos(lean);
+    for(let j=0;j<rows;j++)for(let i=0;i<n;i++){
+      const W=min(cell,p.w-i*cell),H=min(cell,p.h-j*cell);
+      const X=p.x+i*cell+.5*W,Y=p.y+j*cell+.5*H;
+      const k=hash(i*47+j*127),v=hash(j*29+i*61);
+      const age=max(0,t-(.069+.096*k+.18*(1-j/rows)));
+      const floor=-3-5*k,vy=-15-79*v;
+      const start=mix(X*sweep+Y*rise+hover,-8-v*29,loose);
+      const hit=(-vy+sqrt(vy*vy+2*1660*max(0,floor-start)))/1660;
+      const sec=min(hit,age),atRest=max(0,age-hit);
+      if(atRest>.295)continue;
+      const x=X*rise-Y*sweep+d*(16+110*v)*sec+loose*(k-.5)*86;
+      const y=min(floor,start+vy*sec+830*sec*sec)-6*sin(PI*clamp(atRest/.117))*(1-k);
+      c.save();c.translate(x,y);c.rotate(lean+(v-.5)*sec*9);
+      c.globalAlpha*=1-ease(atRest/.295);
+      c.drawImage(p.image,i*cell*S,j*cell*S,W*S,H*S,-W/2,-H/2,W+.18,H+.18);
+      c.restore();
+    }
+    const q=window.RainFall.loose(t,.109,.406,22);
+    const [ax,ay]=p.arm||[9,-108],a=pin?.angle??m.v.arm??.35;
+    const hx=pin?.x??ax+30*cos(a*.8+.2),hy=pin?.y??ay+30*sin(a*.8+.2);
+    const x=mix(hx*rise-hy*sweep,-d*24,q.x);
+    const y=mix(hx*sweep+hy*rise+hover,-9,q.y)-q.lift;
+    c.save();c.globalAlpha*=whole*(1-ease((t-.602)/.301));
+    if(t<.29){
+      const sx=(pin?.sx??ax)*rise-(pin?.sy??ay)*sweep;
+      const sy=(pin?.sy??ay)*rise+(pin?.sx??ax)*sweep+hover;
+      c.save();c.globalAlpha*=1-ease((t-.132)/.158);
+      stoneArm(c,sx,sy,x,y,(pin?.bend??.62)*(1-q.u));c.restore();
+    }
+    const start=a+lean,delta=(d>0?-PI:.01)-start;
+    put(c,parts.spatha,x,y,start+atan2(sin(delta),cos(delta))*q.u-q.hop*.21);
+    c.restore();
+    glow(c,6+d*18*f.roll,-14-73*(1-f.roll),39,'#25e6f2',.53*(1-ease((t-.08)/.451)));
+  }
   figures.tessera=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action,whole=clamp(e.whole??1);
     const wind=A==='windup',cast=e.move==='shot',hit=A==='attack'&&!cast;
     const on=clamp(abs(e.vx)/90);
-    const lean=m.to('lean',(wind?(cast?-.05:-.16*u):hit?.24:A==='stunned'?.24+.05*sin(t*5):0)+on*.07,14)-r.jolt*r.dir*-.2;
-    const hover=whole>=1&&!r.dead?-4-2.5*sin(t*2.3+e.seed):0;
+    const lift=wind&&!cast?ease((u-.75)/.25):0;
+    const slash=hit?ease((u+.041)/.201):0,through=hit?ease((u-.16)/.42):0,settle=hit?ease((u-.58)/.42):0;
+    const drive=hit?mix(.074,.29,slash)+.048*through-.23*settle:0;
+    const lean=m.to('lean',(wind?(cast?-.05:-.16*u+.24*lift):hit?drive:A==='stunned'?.24+.05*sin(t*5):0)+on*.05,22)+r.jolt*r.dir*.2;
+    // When the monolith pitches forward it balances on its leading
+    // corner. The gold bottom course must stay above the paving.
+    const hover=whole>=1&&!r.dead?min(-4-2.5*sin(t*2.3+e.seed),-35*abs(sin(lean))):0;
     const p=parts.saint;
     const pivot=pivots.get(e)||resting;
+    if(r.fall){brokenMosaic(c,p,r,m,whole);return}
     if(e.mode==='wall'||e.mode==='tiles'||whole<1||r.dead){
       if(pivot.shown&&pivot.shown!==e.face)c.scale(-1,1);
       pivots.delete(e);
@@ -2863,7 +3225,7 @@ const CELL=3.6;
     const finish=wind&&cast?1-ease((u-.94)/.06):1;
     const arc=pivot.arc*finish,twist=pivot.chest*finish,look=pivot.head*finish;
     c.save();c.translate(0,hover-5*twist);c.rotate(lean*(1-twist));
-    const spin=t*(wind&&cast?1+5*u:.35);
+    const spin=t*.35+(cast?(wind?PI*ease(u):A==='attack'?PI*ease(u)*1.5:0):0);
     const threat=m.to('halo',wind?ease(u*1.7):A==='attack'?1-u*.6:0,wind?22:9);
     if(!p.painted||threat>.03){c.save();c.translate(p.painted?5:2,p.painted?-152:-146);if(p.painted){
         glow(c,0,0,96*threat,'#ffb040',.75*threat);
@@ -2871,7 +3233,13 @@ const CELL=3.6;
       }
       c.rotate(spin);put(c,parts.halo,0,0,0,1+(wind&&cast?.16*u:0));c.restore()}
     glow(c,2,-146,54,'#ffb040',.22+(wind?.4*u:0));
-    const guard=m.to('arm',hit?mix(-2.2,.72,ease((u-.06)/.38)):wind&&!cast?-2.25*ease(u*1.5):wind||A==='attack'?-1.2:A==='stunned'?1.0:.35,hit?44:14);
+    // The first live edge is .16. Start the descending stroke during
+    // the last quarter of the warning, then slide the point down across
+    // a late arrival through .58.
+    const thrust=hit?mix(-1.58,.08,slash)+.31*through+.43*settle-lean:0;
+    const castGrip=wind?-1.84:mix(-1.84,-1.99,ease(u))-.096*sin(12*PI*u);
+    const guard=m.to('arm',hit?thrust:wind&&!cast?-2.25*ease(u*1.5)+.76*lift:
+      wind||A==='attack'?castGrip:A==='stunned'?1.0:.35,hit?46:wind?28:14);
     // Carry the sword through a low hanging guard. A blade that has
     // already been raised stays above the shoulder throughout the turn.
     if(!arc)delete m.overhead;
@@ -2880,7 +3248,19 @@ const CELL=3.6;
     const swing=mix(guard,vertical,arc);
     const [ax,ay]=p.arm||[9,-108];
     const sx=mix(ax,-17,twist),sy=ay+4*twist;
-    const hx=mix(ax+cos(guard*.8+.2)*30,0,arc),hy=mix(ay+sin(guard*.8+.2)*30,m.overhead?-151:-119,arc);
+    let hx=mix(ax+cos(guard*.8+.2)*30,0,arc),hy=mix(ay+sin(guard*.8+.2)*30,m.overhead?-151:-119,arc);
+    const live=slash*(1-settle)*(1-arc);
+    if(live){
+      const X=169+5*sin(through*PI),Y=-91+43*through-hover;
+      hx=mix(hx,X*cos(lean)+Y*sin(lean)-116*cos(swing),live);
+      hy=mix(hy,Y*cos(lean)-X*sin(lean)-116*sin(swing),live);
+    }
+    // A cut at the crossing of shoulders retains the visible side, the
+    // current wrist and the actual angle of a raised or lowering blade.
+    const pin=m.sword??={};
+    pin.x=hx;pin.y=hy;pin.sx=sx;pin.sy=sy;pin.angle=swing;
+    pin.lean=lean*(1-twist);pin.hover=hover-5*twist;
+    pin.bend=(.62-.32*live)*(1-arc);
     if(p.painted&&look>.78){
       // Preserve the original hem. Turn only the gold visor and its halo.
       c.save();c.beginPath();c.rect(-80,-140,160,150);c.clip();put(c,p);c.restore();
@@ -2896,17 +3276,26 @@ const CELL=3.6;
       c.save();c.beginPath();c.rect(-2,-180,32*reach+2,114);c.clip();
       put(c,parts.sleeve,shoulder,sy,atan2(hy-sy,hx-shoulder),.83,1);c.restore()
     }
-    put(c,parts.sleeve,sx,sy,atan2(hy-sy,hx-sx),mix(1,.83,arc),1);
+    if(!cast&&(wind&&u>.63||hit))stoneWake(c,e,m,t,pin);
+    stoneArm(c,sx,sy,hx,hy,pin.bend);
     put(c,parts.spatha,hx,hy,swing,1);
-    if(hit&&u>.06&&u<.6){
-// The trail hangs from the blade itself and thins out behind it.
-      const a0=1-abs(u-.3)/.3;
-      for(let i=0;i<7;i++){c.globalAlpha=a0*(.8-.11*i);c.beginPath();c.arc(hx,hy,112-i*1.5,swing-.13*(i+1),swing-.13*i+.01);c.lineWidth=10-i*1.3;c.strokeStyle='#ffcf7a';c.stroke();c.lineWidth=2.2;c.strokeStyle='#e8ffff';c.stroke()}
-      c.globalAlpha=1;
-    }
+    if(wind&&!cast)glow(c,hx+116*cos(swing),hy+116*sin(swing),12+9*lift,'#ffe598',ease(u));
     if(p.painted&&look>.78){for(const side of [-1,1])beacon(c,side*3,-146,'#25e6f2',wind?u:0)}
     else if(p.eye)beacon(c,...p.eye,'#25e6f2',wind?u:0);else glow(c,13,-143,6+9*(wind?u:0),'#25e6f2',.5+.5*(wind?u:0));
     c.restore();
+    // The five lit tesserae are the five physical launch points.
+    if(cast&&(wind||A==='attack')){
+      const sent=wind?0:e.sent||0;
+      for(let j=sent;j<5;j++){
+        const a=-PI/2+(j-2)*.62,k=wind?ease((u-.09*j)/.48):1;
+        if(!k)continue;
+        const x=cos(a)*46,y=-134+sin(a)*46;
+        c.save();c.translate(x,y+11*(1-k));c.scale(k,k);
+        glow(c,0,0,j===sent?22:12,'#25e6f2',j===sent?.78:.34);
+        c.rotate(t*1.56+j*.45);c.drawImage(parts.halo.image,18*S,18*S,40,40,-6,-6,12,12);
+        c.strokeStyle=j===sent?'#fff5c7':'#ba935f';c.lineWidth=1.35;c.strokeRect(-6,-6,12,12);c.restore();
+      }
+    }
     // Stones that never quite hold: they orbit the hem.
     for(let i=0;i<9;i++){const a=t*1.3+i*.7,x=cos(a)*(36+i%3*5);c.save();c.translate(x,-5-3*sin(a*1.7+i));c.rotate(a);c.drawImage(parts.halo.image,(20+i*6)*S,18*S,13,13,-2,-2,4,4);c.restore()}
     if(A==='stunned')stars(c,e,t,-188);
@@ -2985,7 +3374,14 @@ const CELL=3.6;
     kangal(){
       const body=painted('kangal-body',.238,262,150),head=painted('kangal-head',.222,150,275);
       if(body){parts.trunk=body;parts.tail=parts.tail.map(q=>tinted(tinted(q,'#4a4438'),'#3a3a44'))}
-      if(head)parts.hound=Object.assign(head,{eye:[20.6,-43.3],jaw:[36,-12]});
+      if(head){
+        parts.hound=Object.assign(head,{eye:[20.6,-43.3],jaw:[36,-12]});
+        parts.muzzle=painted('kangal-head',.222,150,275,{poly:[
+          [0,0],[380,0],[380,208],[356,198],[356,173],[348,181],[336,181],
+          [323,184],[317,194],[307,200],[290,211],[278,218],[280,390],[0,390]]});
+        parts.chin=painted('kangal-head',.222,279,213,{crop:[272,181,90,49],poly:[
+          [274,219],[290,208],[303,199],[321,192],[339,185],[352,189],[358,202],[359,230],[274,230]]});
+      }
       // Hackles of blackened steel, hot at the root.
       parts.hackles=sculpt(116,36,-60,-32,(c,K)=>{
         for(let i=0;i<9;i++){
@@ -3158,6 +3554,14 @@ const PAINTED=['kangal-head','kangal-body','kangal-leg','weaver-body','weaver-le
   const pivots=new WeakMap(),resting={head:0,chest:0,hip:0,arc:0,step:0};
   function bearing(e,t){
     const face=e.face<0?-1:1;
+    const interrupted=e.action==='dead'&&pivots.get(e);
+    if(interrupted){
+      const p=interrupted,q=p.stop??={head:p.head,chest:p.chest,hip:p.hip,arc:p.arc,step:p.step};
+      const hold=1-ease((e.actionTime||0)/.109);
+      p.head=q.head*hold;p.chest=q.chest*hold;p.hip=q.hip*hold;
+      p.arc=q.arc*hold;p.step=q.step*hold;
+      return p.shown;
+    }
     // A bombing run may turn right on launch. Its first drop follows
     // at 1.05 / 3.6 s. All other aimed attacks lock on their first frame.
     const bombing=e.kind==='hezarfen'&&e.move==='shot';
@@ -3219,9 +3623,17 @@ const PAINTED=['kangal-head','kangal-body','kangal-leg','weaver-body','weaver-le
     if(!loaded||!figures[e.kind])return;
     const A=e.action,u=e.progress||0;
     c.save();c.imageSmoothingQuality='medium';c.lineJoin=c.lineCap='round';
-    if(A==='dead')c.globalAlpha*=1-ease((u-.7)/.3);
+    const collapse=A==='dead'&&window.RainFall?.pose(e);
+    if(collapse){
+      if(e.kind==='chainmaw'||e.kind==='kestane'){
+        c.globalAlpha*=collapse.fade;
+        window.RainFall.align(c,e,collapse);
+      }
+      else window.RainFall.place(c,e,collapse);
+      clock=window.RainFall.still(collapse,clock,.267);
+    }else if(A==='dead')c.globalAlpha*=1-ease((u-.7)/.3);
     // Lying figures never sink through the boards.
-    if((A==='dead'||A==='down'||A==='stunned'||A==='rise')&&e.role!=='drone'&&!e.overboard&&abs(e.y-(e.surface?deckY(e.surface,e.x):e.y))<4){c.beginPath();c.rect(-320,-360,640,363);c.clip()}
+    if((A==='dead'&&!collapse||A==='down'||A==='stunned'||A==='rise')&&e.role!=='drone'&&!e.overboard&&abs(e.y-(e.surface?deckY(e.surface,e.x):e.y))<4){c.beginPath();c.rect(-320,-360,640,363);c.clip()}
     const facing=bearing(e,clock);
     c.scale(facing,1);
     // Flying in over the curtain: one tucked turn, feet down for the deck.

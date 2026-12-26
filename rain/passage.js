@@ -1,11 +1,8 @@
 /* Working machinery in the Rain District. Live decks share collision coordinates. */
 (() => {
   'use strict';
-  const transit=new Image(),eaves=new Image(),wharf=new Image(),keeper=new Image(),hardware=new Image(),root=document.currentScript.src;
-  const ready=Promise.all([[transit,'transit.webp'],[eaves,'eaves.webp'],[wharf,'wharf.webp'],[keeper,'keeper.webp'],[hardware,'lantern.webp']].map(([art,name])=>{
-    art.src=window.RainTextures?.[name]||new URL('art/'+name,root).href;
-    return art.decode();
-  }));
+  const [transit,eaves,wharf,keeper,hardware]=['transit','eaves','wharf','keeper','lantern'].map(RainCity.picture);
+  const ready=Promise.all([transit,eaves,wharf,keeper,hardware].map(RainCity.decode));
   const {min,max,sin,cos,PI}=Math;
   const glow=RainCity.glow;
   // Three trusses per sheet. Brushwork stays fixed to the viaduct rather
@@ -949,6 +946,20 @@
   // A loop of reflected shop windows and rain, masked to the eight panes.
   // Its displacement follows the vehicle along the viaduct in either direction.
   function travellers(){
+    if(window.RainFolk?.painted)return plate('tram-faces',1264,100,c=>{
+      const riders=['cayci','w3','dede','teyze','w1',3,'w2','saz'];
+      [524,707,859,1021,1183,1338,1485,1652].forEach((x,i)=>{
+        c.save();c.translate(x-465,32);
+        c.beginPath();c.rect(-31,-6,62,69);c.clip();
+        c.translate(0,122+(i%3)*2);
+        if(i===1||i===3||i===7)c.scale(-1,1);
+        window.RainFolk.actor(c,riders[i],{still:true,noLegs:true,lean:.035*sin(i*3),nod:.11*cos(i)},0);
+        c.restore();
+      });
+      c.globalCompositeOperation='source-atop';
+      c.fillStyle=enamel(c,100,'#331c32a0','#ffb14430','#200e2358');
+      c.fillRect(0,0,1264,100);
+    },1.5);
     // Keep the painted faces in the source windows. Pick out the eight
     // separate profiles in lamplight and break up the uniform dark coats.
     return plate('tram-travellers',1264,100,c=>{
@@ -1390,12 +1401,45 @@
       disk(g,12,18,2,'#fff3bb');disk(g,12,18,1,iron);
     });
   }
-  function catchLine(c,x,player,t){
+  const fishers=[[440,'olta'],[1350,'balikci'],[1431,'amca'],[2160,'w4'],
+    [3865,'dede'],[3970,'w1'],[4780,'w2'],[5481,'olta']];
+  // Both wrists hold the same bamboo shaft. The upper section gives under
+  // the weight of the catch while the boots stay planted behind the railing.
+  function reel(c,x,id,player,t){
+    const u=sat((player-x+230)/350),pull=u*u*(3-2*u),swell=sin(t*2.4+x);
+    const lean=.09-.14*pull+.017*swell;
+    const y=-78-6*pull+1.4*swell,far=[33,y-15],near=[20,y];
+    const tip=[153-5*pull+1.5*swell,-187-13*pull+1.7*sin(t*4.5+x)];
+    c.save();c.translate(x+42,-13);c.lineJoin=c.lineCap='round';
+    const pose={feet:[[11,0],[-9,0]],far,near,grip:true,lean,nod:.12-.24*pull+.026*swell,phase:x,
+      hold(g,side){
+        if(side!=='near')return;
+        const shaft=(tint,w,dy)=>{
+          g.beginPath();g.moveTo(10,y+12+dy);g.lineTo(78,y-67+dy);
+          g.quadraticCurveTo(117-9*pull,y-106-10*pull+dy,tip[0],tip[1]+dy);
+          g.strokeStyle=tint;g.lineWidth=w;g.stroke();
+        };
+        shaft('#0c1622',3.2,0);shaft('#cb9563',1.2,-.6);
+        beam(g,11,y+12,38,y-20,5,iron);beam(g,11,y+11,38,y-21,2,'#956446');
+        pivot(g,26,y+3.5,5);
+        beam(g,24,y+4,17,y+10,1.8,'#bf9b72');
+        disk(g,16,y+11,2.5,iron);
+        for(let k=0;k<3;k++){
+          const a=47+k*12,b=y-(a-20)*1.15;
+          beam(g,a-1,b-2,a+2,b+1,1.7,'#ebdfb0');
+        }
+      }};
+    const done=window.RainFolk.actor(c,id,pose,t);
+    c.restore();
+    if(done)catchLine(c,x,player,t,x+42+tip[0],tip[1]-13);
+    return done;
+  }
+  function catchLine(c,x,player,t,tipX=x+198,tipY=-212){
     const close=sat((player-x+230)/350);
     const arc=close*close*(3-2*close);
     const bob=3*sin(t*4.5+x),dy=-8-116*arc+bob*arc;
     const dx=x+199+13*sin(t*2.4+x)*arc;
-    beam(c,x+198,-212,dx,dy,.84,'#ffecdbae');
+    beam(c,tipX,tipY,dx,dy,.84,'#ffecdbae');
     if(arc>.04){
       c.save();c.translate(dx,dy);c.rotate(1.34+.21*sin(t*5+x));
       c.scale(.68,.68+.07*sin(t*8+x));c.drawImage(bonito(),-5,-19,64,38);c.restore();
@@ -1425,8 +1469,9 @@
         c.restore()
       }
     }else{
-      for(const x of [440,1350,1431,2160,3865,3970,4780,5481]){
-        if(left+x>1280||left+x< -215)continue;
+      for(const [x,id] of fishers){
+        if(left+x>1280||left+x< -224)continue;
+        if(window.RainFolk?.painted&&reel(c,x,id,player,t))continue;
         c.drawImage(angler(x%3===0),x,-225,212,218);catchLine(c,x,player,t);
       }
       // Tram contact wire and support brackets flank the Golden Horn.
@@ -1453,10 +1498,23 @@
 
   function stageMachinery(s){
     const index=staged=s.index;
+    // Only two crossings open onto the strait. Keep their mist and rails
+    // on both banks for a retreat, then release these full-width sheets.
+    for(const key of cache.keys()){
+      const bay=/^(?:strait-study|span-rail|span-lamp)-(true|false)$/.exec(key);
+      if(bay){
+        const from=bay[1]==='true'?3:0;
+        if(index!==from&&index!==from+1)cache.delete(key);
+      }else if(key==='strait-pylon'&&index!==3&&index!==4)cache.delete(key);
+      else if(key.startsWith('awning-')&&key!=='awning-'+index)cache.delete(key);
+    }
     const parts=[hitchLoop,hitchStamp,carriageWheel,()=>wetMark('amber'),()=>wetMark('ice')];
     if(index===0||index===3)parts.push(()=>spanRail(index===3),()=>bridgeLamp(index===3),()=>straitMist(index===3));
     if(index===3)parts.push(straitTower);
-    if(index===0)parts.push(()=>angler(false),()=>angler(true));
+    if(index===0){
+      parts.push(bonito);
+      if(!window.RainFolk?.painted)parts.push(()=>angler(false),()=>angler(true));
+    }
     const rides=new Set((s.rides||[]).map(r=>r.kind));
     if(rides.has('tram'))parts.unshift(tramSheen,travellers,viaduct,pierCap);
     if(rides.has('bridge'))parts.push(serviceLeaf,abutment);
@@ -1474,7 +1532,9 @@
     function paint(deadline){
       if(staged!==index)return;
       const start=performance.now();
-      do{parts[next++]()}
+      do{
+        try{parts[next++]()}catch(error){console.warn('Machinery preview deferred',error)}
+      }
       while(next<parts.length&&deadline&&deadline.timeRemaining()>3&&performance.now()-start<1);
       if(next<parts.length)wait();
     }
@@ -1490,5 +1550,5 @@
     else if(style==='tile')c.drawImage(eaves,12,304,2148,118,x,y,w,h);
     else c.drawImage(eaves,9,492,2157,197,x,y,w,h);
   }
-  window.RainPassage={ready,cornice,carriageWheel,crossing,draw,lantern,signal,arrow,pulley,manifest,openingCargo};
+  window.RainPassage={ready,invalidate:()=>{cache.clear();staged=-1},cornice,carriageWheel,crossing,draw,lantern,signal,arrow,pulley,manifest,openingCargo};
 })();

@@ -3,7 +3,6 @@
 (() => {
   'use strict';
   const {sin,cos,min,max,abs,floor,ceil,sign,PI}=Math;
-  const root=document.currentScript.src;
   const clamp=(x,a=0,b=1)=>min(b,max(a,x));
   const ease=x=>{x=clamp(x);return x*x*(3-2*x)};
   const wrap=(x,n)=>((x%n)+n)%n;
@@ -49,27 +48,57 @@
   };
   // Only what is really in rain/art, so a missing sheet never asks the disk.
   const have=new Set(('lay-minare lay-kubbe lay-sutun lay-dal lay-kule lay-vinc lay-loko lay-kandil lay-sanduka lay-gemi c-pillar z-tas z-tugla z-kursun z-mermer z-demir z-cini z-tower z-rampart z-cistern z-skylight z-foundry emp7b emp8b emp9b emp9c emp10b emp11b emp12b emp13b sky7 sky8 sky9 sky12 sky13 empire0-cut empire1-cut empire2-cut empire5-cut empire6-cut').split(' '));
+  const panorama=name=>/^(?:sky\d+|empire\d+-cut)$/.test(name);
+  function forget(name){
+    if(panorama(name))RainCity.forgetImage(pics,name);
+    else delete pics[name]; // Masonry is borrowed from RainGround.
+  }
   function pic(name){
     let im=pics[name];
-    if(!im&&have.has(name)){
-      im=pics[name]=new Image();im.decoding='async';
-      im.src=window.RainTextures?.[name+'.webp']||new URL('art/'+name+'.webp',root).href;
-      im.decode().then(()=>im.painted=true,()=>{have.delete(name);delete pics[name]});
+    if((!im||im.retryAt&&performance.now()>=im.retryAt)&&have.has(name)){
+      if(panorama(name)){
+        const layer=RainCity.paintedImage(pics,name);
+        return layer.painted?layer:null;
+      }
+      const masonry=window.RainGround?.elevation?.(name);
+      if(masonry){masonry.painted=true;return pics[name]=masonry}
+      im=pics[name]=RainCity.picture(name);
+      RainCity.decode(im).then(()=>im.painted=true,()=>{im.retryAt=performance.now()+12000});
     }
     return im&&im.painted?im:null;
   }
-  let stocked=-1;
+  let stocked=-1,generation=0;
+  function release(){
+    stocked=-1;generation++;
+    for(const name in pics)forget(name);
+  }
+  function retain(i){
+    const keep=new Set([...wanted(i-1),...wanted(i),...wanted(i+1)]);
+    for(const n in pics)if(!keep.has(n))forget(n);
+  }
+  function preload(i){
+    if(stocked!==-1&&stocked!==i){generation++;stocked=-1}
+    retain(i);
+    const tasks=[];
+    for(const n of wanted(i)){
+      if(!have.has(n)||pic(n))continue;
+      const plate=pics[n];
+      if(plate?.retryAt)tasks.push(false);
+      else if(plate)tasks.push(plate.task||RainCity.decode(plate));
+    }
+    return Promise.all(tasks).then(list=>list.every(Boolean),()=>false);
+  }
   function stock(i){
     if(i===stocked)return;stocked=i;
-    const keep=new Set([...wanted(i-1),...wanted(i),...wanted(i+1)]);
-    for(const n in pics)if(!keep.has(n))delete pics[n];
+    const visit=++generation;
+    retain(i);
     for(const n of wanted(i))pic(n);
-    setTimeout(()=>{if(stocked===i)for(const n of wanted(i+1))pic(n)},2500);
-    bakeAhead(i);
+    setTimeout(()=>{if(generation===visit)for(const n of wanted(i+1))pic(n)},2500);
+    bakeAhead(i,visit);
   }
   // Big pieces are painted one by one in the quiet between frames, so walking
   // into a hall or up to a monument never has to stop and paint it.
-  function bakeAhead(i){
+  function bakeAhead(i,visit){
     // A first draw also unpacks the picture itself; do that here as well.
     const unpack=n=>()=>{const im=pic(n);if(im){const a=document.createElement('canvas');a.width=a.height=32;a.getContext('2d').drawImage(im,-im.width/2,-im.height/2)}};
     const jobs=[...new Set(streets[i].rooms.map(r=>r[2]))].map(unpack);
@@ -80,10 +109,12 @@
     if(i===9||i===13)jobs.push(()=>pic('lay-kandil')&&hall('lay-kandil',i));
     if(i===10||i===11)jobs.push(()=>overhead(i));
     const idle=f=>window.requestIdleCallback?requestIdleCallback(f,{timeout:400}):setTimeout(f,60);
+    const until=performance.now()+6000;
     const step=()=>{
-      if(stocked!==i||!jobs.length)return;
-      if(!wanted(i).every(n=>!have.has(n)||pics[n]?.painted))return void setTimeout(step,150);
-      jobs.shift()();idle(step);
+      if(generation!==visit||!jobs.length)return;
+      if(performance.now()<until&&!wanted(i).every(n=>!have.has(n)||pics[n]?.painted||pics[n]?.retryAt))return void setTimeout(step,150);
+      try{jobs.shift()()}catch(error){console.warn('Palace preview deferred',error)}
+      idle(step);
     };
     setTimeout(step,80);
   }
@@ -400,26 +431,36 @@
       bg.drawImage(plate,x,y,w,h);
       if(rise>4){bg.drawImage(overhead(i),x,y-622,w,640)}
     }
-    const wet={8:563,10:512,12:510}[i];
+    // The opaque lower bank is already on the cut skyline. Sample its
+    // own pixels so a ripple never forces a second full plate to upload.
+    const bank=im||plate,wet={8:563,10:512,12:510}[i];
     const m=bg.getTransform(),floorY=(bg.canvas.height-m.f)/m.d;
     if(wet&&!kit.still){
       // The painted reflections bend with the swell; the banks stay put.
-      const t=performance.now()/1000,sy=plate.height/h,sx=plate.width;
+      const t=performance.now()/1000,sy=bank.height/h,sx=bank.width;
       for(let v=wet;v<h-8&&y+v<floorY;v+=9){
         const d=(v-wet)/(h-wet),o=sin(t*1.7+v*.21)*(1.2+5*d)+cos(t*.9+v*.07)*(1+3*d);
-        bg.globalAlpha=.34+.34*d;bg.drawImage(plate,0,v*sy,sx,9*sy,x+o,y+v,w,9.4);
+        bg.globalAlpha=.34+.34*d;bg.drawImage(bank,0,v*sy,sx,9*sy,x+o,y+v,w,9.4);
       }
       bg.globalAlpha=1;
     }
     if(y+h<floorY){
       bg.save();bg.translate(0,2*(y+h)-.8);bg.scale(1,-1);
-      bg.drawImage(plate,0,plate.height*.76,plate.width,plate.height*.24,x,y+h-h*.24,w,h*.24);bg.restore();
+      bg.drawImage(bank,0,bank.height*.76,bank.width,bank.height*.24,x,y+h-h*.24,w,h*.24);bg.restore();
     }
   }
   function behind(s,cam,t,q,rise){
     const i=s.index;stock(i);
     const a=streets[i];
-    if(!a.sky||!pic(a.sky))return false;
+    if(!a.sky||!pic(a.sky)){
+      // The alpha-cut upper city is drawn before the sky may have decoded.
+      // Paint its own complete dawn first, never last frame's skyline.
+      if(a.sky||Math.abs(rise)>180){
+        const plate=kit.plate(i);
+        bg.drawImage(plate,-360*q,-8,1640,736);
+      }
+      return false;
+    }
     sky(i,t,q,rise);farCity(s,i,t,q,rise);
     return true;
   }
@@ -829,10 +870,15 @@
         c.save();c.globalCompositeOperation='source-atop';c.fillStyle=g;c.fillRect(0,up+h*.6,w,h*.4);c.restore();
       }
       // Reflection, sliced by the swell.
-      const src=c.canvas,q=src.width/w;
+      // Keep the source immutable while cutting the water. Repeated
+      // self-copies would snapshot the entire tower for every ripple.
+      const src=document.createElement('canvas'),q=c.canvas.width/w;
+      const top=max(0,floor((up+h-7-low*1.15)*q)-2);
+      src.width=c.canvas.width;src.height=ceil((up+h)*q)-top+2;
+      src.getContext('2d',window.RainPaintOptions).drawImage(c.canvas,0,-top);
       for(let y=0;y<low;y+=5){
         const u=y/low,o=(sin(y*.31)*3+sin(y*.11)*4)*u*(h/900);
-        c.globalAlpha=wet*(1-u)**1.3;c.drawImage(src,0,(up+h-6-y*1.15)*q,src.width,6*q,o,up+h-3+y,w,5.4);
+        c.globalAlpha=wet*(1-u)**1.3;c.drawImage(src,0,(up+h-6-y*1.15)*q-top,src.width,6*q,o,up+h-3+y,w,5.4);
       }
       c.globalAlpha=1;
     },k);
@@ -926,14 +972,14 @@
       l('#ffe0a070',.7,'M-1 -17L-3 -13M-14 -12L-9 -9M13 -12L10 -9');
     },2);
   }
-  function leaves(cam,t,rise,ctx,near){
+  function leaves(cam,t,rise,ctx,near,gain=1){
     const n=near?7:34,gust=1+.8*ease(sin(t*.33)*1.4);
     for(let j=0;j<n;j++){
       const k=near?1.5+1.1*rnd(j):.3+.42*rnd(j),v=(near?120:46)*gust*(.6+.7*rnd(j*3));
       const x=wrap(rnd(j*5)*1500-t*v-cam*(near?1.25:.3+.3*k),1500)-110;
       const y=wrap(rnd(j*7)*860+t*(near?64:34)*(.6+rnd(j))+rise*(near?1:.4),860)-70;
       ctx.save();ctx.translate(x,y+16*sin(t*1.8+j));ctx.rotate(t*(.6+rnd(j))+j);ctx.scale(k*cos(t*1.9+j),k);
-      if(near)ctx.globalAlpha=.8;ctx.drawImage(leaf(j%4+(near?4:0)),-24,-25,48,48);ctx.restore();
+      if(near)ctx.globalAlpha=.8*gain;ctx.drawImage(leaf(j%4+(near?4:0)),-24,-25,48,48);ctx.restore();
     }
   }
   // Watch drones comb the middle distance. Their cones never touch the lane.
@@ -1135,7 +1181,11 @@
     const i=s.index;if(i<7||!kit||s.level.link&&cam>s.level.link.start-1400)return;
     const p=s.p,rise=(p.frameLift||0)-(p.baseLift??p.frameLift??0),still=kit.still;
     const [top,foot]=nearSet[i],f=1.42,L=1180;
-    const fade=s.boss&&s.lockX!=null?.35:1;
+    // The next street's foreground approaches only after the last arch.
+    // Keep both coordinate systems bare where they exchange the player.
+    const rim=ease((cam+630)/630)*(s.level.link?ease((s.level.link.start-1400-cam)/520):1);
+    if(rim<.001)return;
+    const fade=rim*(s.boss&&s.lockX!=null?.35:1);
     ctx.save();
     for(let j=floor((cam*f-700)/L);j*L-cam*f<1300;j++){
       const r=rnd(j*3+i),x=j*L+r*420-cam*f;
@@ -1157,16 +1207,30 @@
       const im=fogBank(i),w=1500;
       for(let j=0;j<2;j++){
         const x=-wrap(cam*(.9+.4*j)+(still?0:t*(16+12*j))+j*700,w);
-        ctx.globalAlpha=(i===7?.62:.4)*(1-.25*j);
+        ctx.globalAlpha=rim*(i===7?.62:.4)*(1-.25*j);
         for(let e=x;e<1280;e+=w)ctx.drawImage(im,e,560+44*j+max(-60,min(300,rise*.8)),w,230);
       }
     }
     ctx.globalAlpha=1;
-    if(i===8)leaves(cam,still?0:t,rise,ctx,true);
+    if(i===8)leaves(cam,still?0:t,rise,ctx,true,rim);
     ctx.restore();
   }
+  function approach(i,unfold){
+    const a=streets[i],jobs=[];
+    if(!a)return jobs;
+    // If a run has resumed just before a passage, the source can still
+    // be in flight during its first idle slice. Rejoin the same queue.
+    const after=(name,draw)=>jobs.push(()=>{
+      const im=pic(name);
+      if(im)draw(im);
+      else if(!pics[name]?.retryAt)return false;
+    });
+    if(a.sky)for(const n of [a.sky,'empire'+(i-7)+'-cut'])after(n,unfold);
+    if(i===11||i===12)after('lay-loko',()=>kit&&piece('lay-loko',i));
+    return jobs;
+  }
   function open(k){kit=k;bg=k.bg}
-  window.RainEmpire={open,piece,behind,shore,fringe,rooms,drift,light,front,hologram,streets,DEEP,
-    ready:i=>wanted(i).every(n=>!have.has(n)||pics[n]?.painted),
+  window.RainEmpire={open,release,preload,approach,piece,behind,shore,fringe,rooms,drift,light,front,hologram,streets,DEEP,
+    ready:i=>wanted(i).every(n=>!have.has(n)||pics[n]?.painted||pics[n]?.retryAt),
     prime:i=>{if(i>=7)for(const n of wanted(i))pic(n)}};
 })();

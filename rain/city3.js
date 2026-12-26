@@ -27,29 +27,85 @@
   const names=extras.map((pieces,k)=>['mortal-'+(k+14),'mortal-court-'+(k+14),...pieces]);
   // Only this street and its immediate neighbours retain decoded pictures.
   const images=new Map();
+  async function artwork(name){
+    // Decode large skies off the animation thread. Actors also use
+    // the small props and rely on the HTML image interface for those.
+    if(/^mortal-(court-)?\d+$/.test(name)&&window.RainCity?.panoramaSource)
+      return RainCity.panoramaSource(name);
+    const file=name+'.webp',embedded=window.RainTextures?.[file];
+    const im=window.RainCity?.picture?.(name)||new Image();
+    if(!im.src){im.decoding='async';im.src=embedded||new URL('art/'+file,root).href}
+    await (window.RainCity?.decode?.(im)||im.decode());
+    return im;
+  }
+  function forget(name){
+    images.get(name)?.im?.close?.();
+    images.delete(name);
+  }
   function request(name){
     let a=images.get(name);
-    if(a)return a.wait;
-    const im=new Image(),file=name+'.webp';
-    a={im,loaded:false};
-    images.set(name,a);
-    im.decoding='async';
-    im.src=window.RainTextures?.[file]||new URL('art/'+file,root).href;
-    a.wait=im.decode().then(()=>a.loaded=true,()=>false);
+    if(a&&(!a.retryAt||a.retryAt>performance.now()))return a.wait;
+    a={loaded:false};images.set(name,a);
+    a.wait=artwork(name).then(im=>{
+      if(images.get(name)!==a){im.close?.();return false}
+      a.im=im;return a.loaded=true;
+    },()=>{
+      a.retryAt=performance.now()+12000;
+      return false;
+    });
     return a.wait;
   }
   const pic=name=>{const a=images.get(name);return a?.loaded?a.im:null};
   const ready=i=>!!names[i-14]?.every(n=>pic(n));
-  let district=-1,loading;
+  let district=-1,loading,preview;
+  const retry=list=>list.some(name=>{
+    const a=images.get(name);
+    return !a||a.retryAt&&a.retryAt<=performance.now();
+  });
+  function release(){
+    district=-1;loading=preview=null;
+    for(const n of images.keys())forget(n);
+  }
+  // In practice the player may jump to a district directly. During a cold
+  // fetch show a painted view of the same shore and dissolve to the full
+  // plate when it arrives. Keep the playable street above both paintings.
+  const backup=['shore0','shore1','harbor','station','glass','shore4','shore5'];
+  const reserve=i=>window.RainCity?.images?.[backup[i-14]];
+  const backdrop=i=>pic('mortal-'+i)||reserve(i);
   function prime(i){
     const list=names[i-14];
     if(!list)return Promise.resolve(false);
-    if(i===district)return loading;
+    if(i===district&&!retry(list))return loading;
     district=i;
     const keep=new Set(names.slice(max(0,i-15),i-12).flat());
-    for(const n of images.keys())if(!keep.has(n))images.delete(n);
-    loading=Promise.all(list.map(request)).then(loaded=>loaded.every(Boolean));
-    return loading;
+    for(const n of images.keys())if(!keep.has(n))forget(n);
+    const work=Promise.all(list.map(request)).then(loaded=>loaded.every(Boolean));
+    if(!window.setTimeout)return loading=work;
+    // A restored save may open directly on this street. If a suspended
+    // decoder stays pending, let the fully painted reserve shore carry
+    // the scene. The original request still owns the later dissolve.
+    let delayed=false;
+    const gate=new Promise(resolve=>{
+      const id=window.setTimeout(()=>{delayed=true;resolve(false)},1500);
+      work.then(complete=>{
+        window.clearTimeout(id);
+        if(delayed&&loading===gate)loading=work;
+        resolve(complete);
+      });
+    });
+    return loading=gate;
+  }
+  function approach(i,unfold){
+    const set=names[i-14]||[];
+    return set.map(name=>{
+      request(name);
+      return ()=>{
+        const a=images.get(name);
+        if(!a||a.retryAt)return;
+        if(!a.loaded)return false;
+        if(!a.im.close)unfold(a.im);
+      };
+    });
   }
   function plate(c,im,q,rise){
     const h=768,w=max(1282,h*im.width/im.height);
@@ -60,19 +116,38 @@
   function draw(c,s,cam,t,rise=0){
     const i=s.index,p=palette(i);
     if(!p)return;
-    if(district!==i)prime(i);
+    if(district!==i||(!ready(i)&&retry(names[i-14])))prime(i);
     const span=distance(s);
     const q=sat(cam/span);
-    if(q>.55&&i<20&&!images.has(names[i-13][0]))names[i-13].forEach(request);
+    // The arcade runs past each end of the street. Reserve a sliver of
+    // the painted horizon for that slow approach and departure. The
+    // middle city keeps its own world position through the origin change.
+    const enter=i===14?0:.11*ease((cam+3640)/3640)*(1-ease(q/.24));
+    const leave=s.level.link?.start??s.level.width;
+    const exit=i<20?.11*ease((q-.76)/.24)*(1-ease((cam-span)/max(1,leave+2360-span))):0;
+    const travel=sat(q+enter-exit);
+    if(q>.55&&i<20&&retry(names[i-13]))names[i-13].forEach(request);
     const im=pic(names[i-14][0]);
     c.save();
-    if(!im){
-      c.fillStyle=p.night;c.fillRect(0,0,1280,720);
-      c.restore();return;
+    const standIn=!im||preview?.i===i?reserve(i):null;
+    if(!im)preview={i,fade:null};
+    if(standIn&&standIn.width){
+      if(im&&(preview.fade==null||t<preview.fade))preview.fade=t;
+      const gain=im?(still?1:ease((t-preview.fade)/.38)):0;
+      if(gain<1)plate(c,standIn,travel,rise);
+      else preview=null;
+      c.globalAlpha=gain;
+    }else if(!im){
+      const dawn=c.createLinearGradient(0,0,0,720);
+      dawn.addColorStop(0,p.night);dawn.addColorStop(.63,p.fog);dawn.addColorStop(1,p.night);
+      rect(c,0,0,1280,720,dawn);
     }
     if(still)t=2.65;
-    const view=plate(c,im,q,rise);
-    scenery(c,s,cam,t,rise,q,view);
+    if(im){
+      const view=plate(c,im,travel,rise);c.globalAlpha=1;
+      scenery(c,s,cam,t,rise,q,view);
+    }
+    c.globalAlpha=1;
     // The last wash belongs on the distant scenery alone. Action, floor
     // ornaments, silhouettes and warning strokes are rendered afterwards.
     const g=c.createLinearGradient(0,0,0,720),ink=p.night;
@@ -86,8 +161,15 @@
     c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
   }
   function rect(c,x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+  // Leaves and cut-out ornaments repeat under different transforms. Keep
+  // the local outlines, never a world position or phase of the lighthouse.
+  const ornaments=new Map();
   function path(c,d,color,edge,w=1){
-    const q=new Path2D(d);
+    let q=ornaments.get(d);
+    if(!q){
+      q=new Path2D(d);
+      if(ornaments.size<96&&!d.includes('.'))ornaments.set(d,q);
+    }
     if(color){c.fillStyle=color;c.fill(q)}
     if(edge){c.strokeStyle=edge;c.lineWidth=w;c.stroke(q)}
   }
@@ -438,7 +520,7 @@
     const full=abs(q-.51)<.09-640/max(8130,distance(s)*.81);
     if(!full){
       skyline(c,s,view,t,cam);
-      street(c,s,cam,t,rise,q,view);
+      street(c,s,cam,t,rise,cam/distance(s),view);
     }
     interior(c,s,q,rise,t);
   }
@@ -667,7 +749,11 @@
     for(const [pos,k] of [[.000,1],[.182,.7],[.292,1.12],[.683,.92],[.86,1.05],[1.129,1]]){
       const x=640+(pos-q)*d*.345;
       if(x< -185||x>1465)continue;
-      const w=165*k,z=t*.58+pos*28,yy=441+h*.47+381*sin(z);
+      // The glass lift accelerates between landings and pauses at either
+      // end. Counterweights use the opposite run of the same cable.
+      const w=165*k,z=t*.48+pos*28;
+      const travel=ease((.5+.5*sin(z)-.048)/.904);
+      const yy=60+h*.47+762*travel,counter=691+h*.47-589*travel;
       c.save();c.translate(x,0);c.scale(k,1);
       const g=c.createLinearGradient(-87,0,87,0);
       g.addColorStop(0,'#0b1a3190');g.addColorStop(.34,'#23427068');
@@ -679,19 +765,42 @@
         rect(c,f*83+2,0,1.6,720,'#c5e1eb');
         rect(c,f*23-1,0,2,720,'#1e293e');
       }
+      for(const f of [-1,1]){
+        const off=f*71;
+        rect(c,off-4,counter-19,8,48,'#0c192c');
+        rect(c,off-2,counter-18,3,45,'#56667b');
+        for(let n=0;n<4;n++)rect(c,off-4,counter-16+12*n,8,2,'#b69359');
+        line(c,off,-8,off,counter-16,'#263044',1.4);
+      }
       for(let j=-1;j<7;j++){
         const y=j*157+wrap(h,157);
         rect(c,-86,y,173,6,'#15243b');rect(c,-86,y+6,173,1.3,'#6484a6');
         for(const f of [-1,1])rect(c,f*75-2,y-12,6,27,'#0a1831');
+        const active=ease(1-abs(y-yy)/97);
+        rect(c,-64,y-2,15,3,'#293951');
+        if(active>.02){
+          rect(c,-64,y-2,15,3,'#d49a5e');
+          glow(c,-57,y-1,24,amber,.51*active,.26);
+        }
       }
       c.restore();
       piece(c,'mortal-glass',x,yy,w);
       glow(c,x,yy-w*1.12,41,amber,.39,.28);
     }
-    for(let j=0;j<8;j++){
-      const x=wrap(t*(128+j*16)+rand(j+76)*1680-d*q*.267,1740)-220;
-      const y=97+rand(j+12)*322+h*.4+16*cos(t*.87+j);
-      line(c,x,y,x+45+rand(j+22)*99,y-9,'#e2f3ff49',.9);
+    // Reflected traffic high on the glass. Running lights at the head of
+    // each trace make its direction legible even near a bright cloud.
+    for(let j=0;j<5;j++){
+      const dir=j%2?-1:1,v=t*(118+j*17);
+      const x=wrap(v*dir+rand(j+76)*1680-d*q*.267,1740)-220;
+      const y=108+rand(j+12)*296+h*.4+12*cos(t*.79+j);
+      if(x<-115||x>1395)continue;
+      c.save();c.translate(x,y);c.scale(dir,1);c.rotate(-.041+.023*cos(t*.79+j));
+      const tail=54+rand(j+22)*43,g=c.createLinearGradient(-tail,0,0,0);
+      g.addColorStop(0,'#8ec6fb00');g.addColorStop(1,'#80dcea8c');
+      path(c,'M-3 -1L-'+tail+' 0L-3 1Z',g);
+      path(c,'M-8 -2L3 -2L9 1L6 3H-6Z','#16233d','#1f3245',.75);
+      rect(c,-2,-1,6,1.35,'#d4edff');rect(c,-8,0,2,1.8,'#e57b63');
+      glow(c,6,0,8,'#8eddfd',.49,.51);c.restore();
     }
   }
   function grove(c,q,d,t,rise){
@@ -776,33 +885,56 @@
     }
   }
   let branch;
-  function canopy(c,x,y,t){
-    if(!branch){
-      branch=document.createElement('canvas');
-      branch.width=804;branch.height=432;
-      const a=branch.getContext('2d');
-      a.scale(2,2);
-      path(a,'M25 0Q145 53 265 34L381 51L255 48Q93 68 9 0Z','#101e1c');
-      for(let j=0;j<12;j++){
-        const xx=46+j*26,end=88+89*rand(j+2);
-        const stem=h=>xx+17*sin(h*.042+j)+4*cos(h*.03);
-        for(let h=0;h<=end;h+=11){
-          const k=rand(13*h+j*37),dir=h%2?1:-1;
-          line(a,stem(h),h,stem(h+11),h+11,'#101b1b',2.7);
-          a.save();a.translate(stem(h),h);a.rotate(dir*(.37+k));a.scale(.9,1+k*.42);
-          path(a,'M0 0Q12 4 7 11L9 13 4 14 0 23Q-4 13 -10 11L-6 9Q-11 3 0 0',k>.8?'#365632':k>.44?'#163728':'#0b231f','#07191c',.9);
-          line(a,0,1,-1,13,k>.8?'#7b873d':'#2c4524',.86);a.restore();
-        }
+  // One painted sheet holds a fixed limb and six small sections of ivy.
+  // Stems join at the same point. Air reaches the lower leaves a beat later.
+  function ivySheet(){
+    const a=document.createElement('canvas');a.width=888;a.height=272;
+    const c=a.getContext('2d',window.RainPaintOptions);c.scale(2,2);
+    path(c,'M21 -3Q130 48 259 35L401 46L263 47Q112 64 8 0Z','#101e1c','#081617',2);
+    path(c,'M58 10Q160 49 237 37L170 43L113 34Z','#334529');
+    path(c,'M278 37L319 28L298 39L370 43L344 45Z','#233126');
+    const leaf='M0 0Q8 2 8 7L12 8L8 13L9 14L3 16L0 23L-4 14L-11 11L-7 7Q-9 2 0 0Z';
+    for(let j=0;j<6;j++){
+      c.save();c.translate(j*74+37,59);
+      path(c,'M0 -2Q-2 10 2 22T0 44',null,'#14211e',2.7);
+      for(let k=0;k<4;k++){
+        const n=j*4+k,d=k%2?1:-1,f=rand(n*13+8);
+        c.save();c.translate(k<2?-1:2,4+k*10);c.rotate(d*(.66+.62*rand(n*21)));
+        c.scale(.8+f*.42,.84+f*.36);
+        path(c,leaf,f>.81?'#486233':f>.45?'#1b392a':'#0d2520','#08191c',1);
+        path(c,'M0 0Q8 2 8 7L12 8L8 13L3 16L0 23Z','#0a1b2398');
+        path(c,'M0 0L-.5 17M0 7L-5 4M0 12L-6 10M0 10L5 7',null,f>.81?'#94a55b':'#627343',.66);
+        if(f>.66)ellipse(c,-3,7,1.1,1.4,'#b5de9eaf');
+        c.restore();
       }
+      c.restore();
     }
-    c.save();c.translate(x,y-12);c.rotate(.026*sin(t*.8));
-    c.drawImage(branch,-52,-46,402,216);c.restore();
+    return a;
+  }
+  function canopy(c,x,y,t){
+    branch??=ivySheet();
+    c.save();c.translate(x-52,y-59);
+    c.drawImage(branch,0,0,804,106,0,0,402,53);
+    const gust=.45+.55*cos(t*.61);
+    for(let j=0;j<12;j++){
+      const u=48+j*27,n=j%3?3:2,k=.76+.35*rand(j*8+7);
+      c.save();c.translate(u,11+31*ease((u-34)/158));
+      c.scale(k,k);c.rotate(.12*sin(j*7.9));
+      for(let b=0;b<n;b++){
+        const phase=t*1.55-j*.42-b*.69;
+        c.rotate((.059+.039*b)*gust*sin(phase)+.026*cos(phase*1.76));
+        c.drawImage(branch,148*((j*5+b)%6),108,148,164,-37,-5,74,82);
+        c.translate(0,43);
+      }
+      c.restore();
+    }
+    c.restore();
   }
   // Very near details enter at the edges. They never occlude the body or
   // a windup, even on the high path or while backing through an entrance.
   function front(c,s,cam,t){
     const i=s.index,p=s.p;
-    if(!p||!palette(i)||s.lockX!=null||s.boss||s.arriving&&cam<0||cam>=distance(s))return;
+    if(!p||!palette(i)||s.lockX!=null||s.boss||cam<=-440||cam>=distance(s))return;
     const h=p.frameLift??0,rise=h-(p.baseLift??h);
     if(still)t=2.65;
     const cover=1-shelter(s,cam);
@@ -810,7 +942,7 @@
     c.save();
     const d=distance(s),q=cam/d;
     const clear=i===14?ease((abs(q-.23)-.077)/.035)*ease((abs(q-.75)-.085)/.035):1;
-    const safe=ease((p.y+h-194)/118)*cover*ease((d-cam)/620)*clear*(s.arriving?ease(cam/440):1);
+    const safe=ease((p.y+h-194)/118)*cover*ease((d-cam)/620)*clear*ease((cam+440)/440);
     const stride=1920,x0=wrap(264+i*571-cam*1.21,stride)-367;
     if(x0<1375&&safe>.02){
       const y=-34-26*cos(i*3)+min(36,max(-55,rise*.47));
@@ -1011,7 +1143,9 @@
         c.restore();bulb(c,x,h,28,hue,.42+.33*near);
       }
     }else if(k===1){
-      const y=256+79*cos(t*.49+i*3.1)-near*17;
+      const y=256+70*cos(t*.49+i*3.1)-near*17;
+      const pendulum=.064*sin(t*1.56+i*2.4)+.026*cos(t*.82+i);
+      c.save();c.translate(0,137);c.rotate(pendulum);c.translate(0,-137);
       for(const x of [-18,18]){
         line(c,x,137,x,y,'#071322',5);
         line(c,x+1,137,x+1,y,'#d6ae7c',1);
@@ -1020,10 +1154,16 @@
       path(c,'M-23 -12L-17 17L0 36L17 17L23 -12Z','#302738','#9a6a40',3);
       ellipse(c,0,0,16,16,'#111a2a');ellipse(c,0,0,11,11,'#714639');
       ellipse(c,0,0,7,7,'#d79357');ellipse(c,0,0,4,4,'#2a2938');
-      c.rotate(.13*sin(t*1.3+i));
+      c.save();c.rotate(1.44*cos(t*.49+i*3.1));
+      for(let j=0;j<4;j++){
+        c.rotate(PI*.5);line(c,0,7,0,13,'#deb069',1.7);
+      }
+      c.restore();
+      c.translate(0,26);c.rotate(-pendulum+.09*sin(t*1.3+i));c.translate(0,-26);
       path(c,'M-4 26V37Q-28 48 -13 68Q18 92 23 44Q16 71 0 61Q-10 53 4 43L6 26Z','#132337','#9e7e5c',2.8);
       c.restore();
       glow(c,0,y,40,hue,.17+.44*near);
+      c.restore();
       if(n===2||n===3){
         for(let j=0;j<4;j++){
           const x=-138+j*94;
@@ -1080,8 +1220,11 @@
       }
     }else{
       const x=n%2?-75:79,width=n%2?48:63,h=277+i%3*30;
-      line(c,x,171,x,h,'#0a1925',5);line(c,x-1,172,x-1,h,'#cf9050',1);
-      c.save();c.translate(x,h);c.rotate(.05*sin(t+i*2.4));
+      const swing=.079*sin(t*1.44+i*2.4)+.031*cos(t*.71+i);
+      c.save();c.translate(x,171);c.rotate(swing);
+      line(c,0,0,0,h-171,'#0a1925',5);line(c,-1,1,-1,h-171,'#cf9050',1);
+      ellipse(c,0,1,5,5,'#171820','#b68053',2);
+      c.translate(0,h-171);c.rotate(-swing*.3);
       ellipse(c,0,0,width,width,'#172738');ellipse(c,0,0,width-3,width-3,'#b88354');
       ellipse(c,0,0,width-7,width-7,'#15283b');
       for(let j=0;j<8;j++){
@@ -1093,6 +1236,9 @@
         const r=width-(j%2?17:10);
         path(c,'M-6 0L0 '+(-r)+'L6 0Z',j%2?'#886147':'#f0bb72');
         path(c,'M0 0L0 '+(-r)+'L6 0Z',j%2?'#46363a':'#775048');
+      }
+      for(let j=0;j<24;j++){
+        c.rotate(PI/12);line(c,0,9-width,0,(j%3?12:14)-width,'#d4a36d',.85);
       }
       c.rotate(i*1.4+sin(t*.4)*1.2-near*.4);
       path(c,'M-5 0L0 -35L5 0L0 35Z','#8e252a','#c8854a',1);
@@ -1113,5 +1259,5 @@
     rect(c,left+2300,0,1400,650,palette(i).night+'4c');
     c.restore();
   }
-  window.RainMortalCity={draw,front,ready,prime,palette,shelter,pic,arcadeBay,fixture,passage,room:i=>pic('mortal-court-'+i)};
+  window.RainMortalCity={draw,front,ready,prime,approach,release,invalidate:()=>{lights.clear();branch=null},palette,shelter,pic,plate:backdrop,arcadeBay,fixture,passage,room:i=>pic('mortal-court-'+i)};
 })();

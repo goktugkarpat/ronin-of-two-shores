@@ -40,3 +40,37 @@ for(let i=0;i<RainLevels.length;i++){
  }
 }
 console.log({calls,shoes,life,passengers});
+
+// Tiny prop, large atlas. Re-sampling the whole sheet under the rotating
+// wrist used to stall consecutive frames near both the pier and the trains.
+const vm=require('node:vm');
+async function cart(resize){
+ const window={},props=[];
+ const folk=fs.readFileSync(path.join(root,'rain/folk.js'),'utf8');
+ class Sprite {width=1280;height=640;async decode(){}}
+ let crops=0;
+ async function crop(image,x,y,w,h,options){
+   crops++;
+   if(resize==='reject')throw Error('Bitmap resizing unavailable');
+   assert.match(image.src,/folk-street\.webp$/);
+   assert(x>900&&y>300&&x+w<=image.width&&y+h<=image.height);
+   return {width:options.resizeWidth,height:options.resizeHeight};
+ }
+ vm.runInNewContext(folk,{window,Image:Sprite,createImageBitmap:resize==='absent'?undefined:crop});
+ const folkArt=window.RainFolk;
+ assert(await folkArt.ready);
+ const layer={drawImage:(...args)=>props.push(args)};
+ for(let i=0;i<90;i++)assert(folkArt.furniture(layer,7,10+i,-14,13.5,12.8));
+ folkArt.furniture(layer,0,0,0,128,122);
+ const original=props.pop()[0];
+ assert(original instanceof Sprite);
+ const bread=props[0][0];
+ assert.equal(crops,resize==='absent'?0:1);
+ if(resize==='ok')assert(bread.width>=40&&bread.width<=96&&bread.height>=40&&bread.height<=96);
+ else assert.equal(bread,original);
+ for(const [i,args] of props.entries()){
+  assert.equal(args[0],bread);
+  assert.deepEqual(args.slice(-4),[10+i,-14,13.5,12.8]);
+ }
+}
+Promise.all(['ok','absent','reject'].map(cart)).catch(e=>{console.error(e);process.exitCode=1});

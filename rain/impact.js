@@ -16,7 +16,9 @@
   const sun={flashes:['#ffcf5f','#fffeed','#ffba4f','#ffffbe','#ff7b4f'],ink:'#a53526',glow:'#f377298a',warm:true};
   const silk={flashes:['#ffc7f0','#fffaf2','#f68bb6','#fff0ed','#c788ed'],ink:'#893973',glow:'#e57bcc65'};
   const alloy={heavy:arcSteel,engineer:arcSteel,hunter:arcSteel,drone:arcSteel,ferryman:boiler,
-    peacock:silk,leech:jade,drowned:jade,railhunter:arcSteel,brute:boiler,mantis:jade,immortal:sun,basilisk:jade,emperor:sun};
+    peacock:silk,leech:jade,drowned:jade,railhunter:arcSteel,brute:boiler,mantis:jade,immortal:sun,basilisk:jade,emperor:sun,
+    beetle:sun,spool:silk,riveter:arcSteel,scrapper:boiler,projector:silk,facade:arcSteel,soundhound:boiler,burrower:jade,
+    halfprint:arcSteel,siege:boiler,nermin:silk,rauf:boiler,leyla:sun,kenji:arcSteel};
   const scaleChip=new Path2D('M-11 -4L-2 -8L10 -3L7 4L2 8L-4 5Z');
   const scaleLine=new Path2D('M-9 -4L-2 -7L8 -3L-2 -4Z M-6 -1L1 3L7 -1L2 6Z');
   // One directional shape at the point of contact. The core tears away
@@ -41,18 +43,22 @@
       list, count:0, cursor:0,
       take() {
         const i=this.count<cap?this.count++:this.cursor++%cap;
-        const q=list[i];q.age=0;return q;
+        const q=list[i];q.age=0;if(this===marks)q.foe=null;return q;
       },
       tick(dt) {
         for(let i=this.count-1;i>=0;i--) {
           const q=list[i];q.age+=dt;
           if(q.age>=q.life) {
+            if(this===marks)q.foe=null;
             list[i]=list[--this.count];
             list[this.count]=q;
           }
         }
       },
-      reset(){this.count=this.cursor=0}
+      reset(){
+        if(this===marks)for(let i=0;i<this.count;i++)list[i].foe=null;
+        this.count=this.cursor=0;
+      }
     };
   }
   const cuts=pool(9), spray=pool(208), scrap=pool(16), streams=pool(24);
@@ -110,28 +116,70 @@
     return surface;
   }
   const hot=light('#ff4821'), coldGlow=light('#41d6ff'), brass=light('#ff982d');
-  // Solve each trajectory once. A drop crossing a gap can reach a lower ledge
-  // instead of resting at the height of its victim's feet.
+  // Impact marks share the exact profile under the characters' soles.
+  const grade=(b,x)=>(b.slope||b.dome)?(window.RainParkour?.grade?.(b,x)??0):0;
+  const level=(b,x)=>(b.slope||b.dome)?(window.RainParkour?.deckY?.(b,x)??b.y):b.y;
+  function atLip(ctx,b,x,offset=0){
+    ctx.translate(x,level(b,x)+offset);
+    if(b.slope||b.dome)ctx.transform(1,grade(b,x),0,1,0,0);
+  }
+  // Solve once, when the droplet is emitted. Work in the moving platform's
+  // own frame of reference. The common flat and pitched cases are analytic.
+  function crossing(b,x,y,vx,vy,limit){
+    if(!b.dome){
+      let rise=b.y-y;
+      if(b.slope){
+        const g=b.slope/b.w;
+        vy-=vx*g;rise+=g*(x-b.x);
+      }else if(rise<-60)return Infinity;
+      const disc=vy*vy+2*gravity*rise;
+      if(disc<=0)return Infinity;
+      const t=(sqrt(disc)-vy)/gravity;
+      return t>=0?t:Infinity;
+    }
+    // Only sample the portion of the arc above the dome, then refine
+    // the first downward crossing. A rising drop may start below a lip.
+    let start=0,end=limit;
+    if(vx){
+      const a=(b.x-x)/vx,d=(b.x+b.w-x)/vx;
+      start=max(0,min(a,d));end=min(limit,max(a,d));
+    }else if(x<b.x||x>b.x+b.w)return Infinity;
+    if(end<=start)return Infinity;
+    const gap=t=>y+t*(vy+.5*gravity*t)-level(b,x+vx*t);
+    let from=start,delta=gap(start);
+    for(let i=1;i<=8;i++){
+      const to=start+(end-start)*i/8,next=gap(to);
+      if(delta<=0&&next>=0){
+        let hi=to;
+        for(let j=0;j<11;j++){
+          const mid=.5*(from+hi);
+          if(gap(mid)<0)from=mid;else hi=mid;
+        }
+        return hi;
+      }
+      from=to;delta=next;
+    }
+    return Infinity;
+  }
   function contact(q,platforms) {
-    q.floor=Infinity;q.ride=null;
+    q.floor=Infinity;q.ride=q.platform=null;
     if(!platforms)return;
-    // A chip can catch on the lip of a roof by its dangling leads. If a
-    // lead snags, let the trajectory end at the lip without a visible snap.
+    // Leads can snag on a lip, while spray has to cross the deck itself.
     const reach=q.part ? 19*q.size : 0;
     for(let i=0;i<platforms.length;i++) {
-      const b=platforms[i], dy=b.y-q.y;
-      if(dy<-60||b.goneUntil)continue;
-      const disc=q.vy*q.vy+2*gravity*dy;
-      if(disc<=0)continue;
-      const t=(sqrt(disc)-q.vy)/gravity;
-      if(t<0 || t>=q.floor || t>=q.life)continue;
-      const x=q.x+q.vx*t;
-      const platformX=b.x+(b.ride?b.vx*t:0);
-      if(x<platformX-reach||x>platformX+b.w+reach)continue;
-      q.floor=t;q.platform=b;
-      q.fx=min(platformX+b.w,max(platformX,x));q.fy=b.y;
-      q.edge=q.vx>0?platformX+b.w-q.fx:q.fx-platformX;
-      q.ride=b.ride?b:null;q.local=q.fx-platformX;
+      const b=platforms[i];
+      if(b.goneUntil)continue;
+      const dx=b.ride?b.vx||0:0,dy=b.ride?b.vy||0:0;
+      const limit=min(q.floor,q.life),vx=q.vx-dx;
+      if(b.x-reach>q.x+max(0,vx*limit)||b.x+b.w+reach<q.x+min(0,vx*limit))continue;
+      const t=crossing(b,q.x,q.y,vx,q.vy-dy,limit);
+      if(t>=limit)continue;
+      const local=q.x-b.x+vx*t;
+      if(local<-reach||local>b.w+reach)continue;
+      q.floor=t;q.platform=b;q.local=min(b.w,max(0,local));
+      q.fx=b.x+dx*t+q.local;q.fy=level(b,b.x+q.local)+dy*t;
+      q.edge=vx>0?b.w-q.local:q.local;
+      q.ride=b.ride?b:null;
     }
     if(q.floor<Infinity){
       if(q.part&&q.floor>0)q.vx=(q.fx-q.x)/q.floor;
@@ -150,7 +198,7 @@
       b.x=x+dir*(6+i);b.y=y-5+i*6;
       b.vx=dir*((i===0?323:135)+rand()*147);b.vy=-153-rand()*163-(i===0?51:0);
       if(drop&&i===0){b.vx*=.6;b.vy=218}
-      b.size=i===0 ? 1.21 : .7+rand()*.26;
+      b.size=i===0 ? .97 : .52+rand()*.2;
       b.spin=(11+8*rand())*dir;
       b.life=1.12;b.phase=rand()*6.28;
       contact(b,platforms);
@@ -328,6 +376,9 @@
       const count=type==='coin'&&spray.count>42?1:3;
       puff(d.x,d.y,1,count,bronze,70,170,10,null,.3,.8);
       puff(d.x,d.y,-1,count,bronze,70,170,10,null,.3,.8);
+    }else if(type==='splashdown'){
+      for(const dir of [-1,1])puff(d.x,d.y,dir,reduced?3:10,splash,188,308,25,null,.37,1.7);
+      ring(d.x,d.y,1.12,2.5,'#cdfff6',.44);
     }else if(type==='cargo'){
       if(!d.count)return;
       puff(d.x,d.y,1,reduced?2:7,splash,210,300,26,platforms,.5,1.35);
@@ -440,9 +491,9 @@
     c.deck=Infinity;c.surface=null;c.scrape=Infinity;
     const platforms=s?.surfaces||s?.level?.platforms;
     if(platforms)for(const b of platforms){
-      if(!b.goneUntil&&x>=b.x&&x<=b.x+b.w&&y<=b.y&&b.y<c.deck){
-        c.deck=b.y;c.surface=b;
-      }
+      if(b.goneUntil||x<b.x||x>b.x+b.w)continue;
+      const floor=level(b,x);
+      if(y<=floor&&floor<c.deck){c.deck=floor;c.surface=b}
     }
     if(machine&&!parry){
       c.edge=metal.flashes[0];c.ink=metal.ink;c.shine=metal.flashes[1];
@@ -492,13 +543,14 @@
     // ground response if the projected streak actually meets a solid deck.
     if(heavy&&group<2&&!reduced&&c.deck-y<149){
       const [vx,vy]=model[0];
-      const flight=(sqrt(vy*vy+2*gravity*(c.deck-y))-vy)/gravity;
-      const b=c.surface,offset=x-b.x+(face*vx-(b.ride?b.vx:0))*flight;
-      if(offset>=0&&offset<=b.w){
+      const b=c.surface,dx=face*vx-(b.ride?b.vx||0:0);
+      const flight=crossing(b,x,y,dx,vy-(b.ride?b.vy||0:0),1);
+      const offset=x-b.x+dx*flight;
+      if(flight<1&&offset>=0&&offset<=b.w){
         c.offset=offset;c.scrape=flight;c.life=max(c.life,flight+.178);
       }
     }
-    if(machine)debris(x,y,face,platforms,reduced||group?1:heavy||d.lethal?4:bow?2:3,air||heavy,d.kind,!!group);
+    if(machine)debris(x,y,face,platforms,reduced||group?1:heavy||d.lethal?2:1,air||heavy,d.kind,!!group);
     else if(!parry&&!glance&&!reduced)launchStreams(model,x,y,face,platforms,power,angle,lean||streams.count>12?2:load<1?3:9);
     const n=Math.ceil((reduced?(parry?4:8):clash?10:parry?5:player?18:lean?9:heavy?26:bow?(machine?10:glance?8:7):passing?19:rising&&!machine?16:machine?28:24)*load);
     const dx=cos(angle)*face,dy=sin(angle);
@@ -593,7 +645,7 @@
     if(t<.48){
       ctx.globalAlpha=opacity*(1-t/.48)**2*(window.Nocturne?.active?.4:1);
       if(c.clash)ctx.rotate(-.46);
-      ctx.scale(.65+light*.89,.67+1.18*light);
+      ctx.scale(.53+light*.72,.56+.88*light);
       ctx.fillStyle=c.shine;ctx.fill(c.accent);
     }
     ctx.restore();
@@ -670,8 +722,9 @@
     if(u<0||u>=1||c.surface.goneUntil)return;
     const b=c.surface,x=b.x+c.offset,t=1-(1-u)*(1-u),fade=opacity*(1-u);
     ctx.save();
-    ctx.beginPath();ctx.rect(b.x,b.y-54,b.w,58);ctx.clip();
-    ctx.translate(x,b.y);ctx.scale(c.face,1);
+    atLip(ctx,b,x);
+    ctx.beginPath();ctx.rect(b.x-x,-54,b.w,58);ctx.clip();
+    ctx.scale(c.face,1);
     // A short skid reflected in the wet metal, not a second impact flash.
     const end=(c.plunge?21:37)*t;
     ctx.globalAlpha=fade*.8;ctx.fillStyle=c.ink;
@@ -702,8 +755,8 @@
     if(t>=q.floor){
       const age=t-q.floor, wet=(q.life-t)/(q.life-q.floor);
       const span=min(q.edge,(q.width*5+6)*(.4+.6*min(1,age*10)));
-      if(q.ride?.goneUntil)return;
-      ctx.save();ctx.translate(q.ride?q.ride.x+q.local:q.fx,q.ride?q.ride.y:q.fy);
+      if(q.platform.goneUntil)return;
+      ctx.save();atLip(ctx,q.platform,q.platform.x+q.local);
       ctx.scale(q.vx>0?1:-1,1);
       if(age<.165){
         const f=age/.165, rise=sin(f*Math.PI);
@@ -780,20 +833,22 @@
     alpha*=min(1,t*42);
     let x=b.x+b.vx*t,y=b.y+t*(b.vy+.5*gravity*t);
     let spin=b.phase+t*b.spin, bank=.54+.46*abs(cos(t*b.spin*.68+b.phase));
-    const deck=b.ride?b.ride.y:b.fy;
+    let deck=b.fy;
     if(t>b.floor){
-      if(b.ride?.goneUntil)return;
+      if(b.platform.goneUntil)return;
       // On wet stone the second rebound sheds most of its energy.
       const wet=window.Nocturne?.active&&!reduced;
       const dt=t-b.floor, duration=wet?min(.208,max(.112,(b.vy+b.floor*gravity)*.0004)):.132;
       const u=dt/duration, bounce=min(1,u), second=wet?min(1,max(0,(u-1)*2)):0;
       const slide=min(b.edge,abs(b.vx)*.035*(bounce+.27*second));
       x=(b.ride?b.ride.x+b.local:b.fx)+(b.vx>0?slide:-slide);
+      deck=level(b.platform,x);
       y=deck-2-(wet?gravity*duration*duration*.5*(bounce*(1-bounce)+.25*second*(1-second)):sin(bounce*Math.PI)*6);
 
       const landed=b.phase+b.floor*b.spin;
       spin=Math.atan2(sin(landed),cos(landed))*(1-bounce);
       if(wet)spin+=sin(u*Math.PI*2)*.32*(1-second)*bounce;
+      spin+=Math.atan(grade(b.platform,x))*bounce;
       bank*=1-.68*bounce;
     }
     ctx.save();
@@ -860,12 +915,15 @@
     // Spent filings leave only a short, horizontal glint.
     for(let i=0;i<spray.count;i++){
       const q=list[i],t=q.age;
-      if(t<q.floor||q.ride?.goneUntil)continue;
+      if(t<q.floor||q.platform?.goneUntil)continue;
       const wet=(q.life-t)/(q.life-q.floor);
       const length=min(q.edge,q.width*(3+3*(1-wet)));
       ctx.globalAlpha=alpha*wet*(q.metal ? .95 : .72);
       ctx.fillStyle=q.color;
-      ctx.fillRect(q.ride?q.ride.x+q.local:q.fx,(q.ride?q.ride.y:q.fy)-q.width*.5,q.vx>0?length:-length,q.width);
+      const b=q.platform,x=b.x+q.local;
+      if(b.slope||b.dome){
+        ctx.save();atLip(ctx,b,x);ctx.fillRect(0,-q.width*.5,q.vx>0?length:-length,q.width);ctx.restore();
+      }else ctx.fillRect(x,b.y-q.width*.5,q.vx>0?length:-length,q.width);
     }
     for(let i=0;i<marks.count;i++)if(marks.list[i].kind<3)mark(ctx,marks.list[i],alpha);
     for(let i=0;i<cuts.count;i++)if(cuts.list[i].age>=cuts.list[i].scrape)scrape(ctx,cuts.list[i],alpha);
@@ -924,7 +982,7 @@
       if(edge){
         const a=cos(edge.angle),h=sin(edge.angle),reach=9+86*edge.projection;
         const x=p.x+p.face*(edge.x+reach*a+8*h);
-        if(abs(p.y+edge.y+reach*h-8*a-b.y)<30&&x>=b.x&&x<=b.x+b.w){
+        if(abs(p.y+edge.y+reach*h-8*a-level(b,x))<30&&x>=b.x&&x<=b.x+b.w){
           wake(b,x,p.face,true);lastSwing=p.swingId;
         }
       }
@@ -935,8 +993,9 @@
       if(!(dt>=0))continue;
       const floor=cut?q.surface:q.platform;
       if(!floor||floor.goneUntil)continue;
-      ctx.save();ctx.beginPath();ctx.rect(floor.x,floor.y-2,floor.w,floor.thin?9:15);ctx.clip();
-      ctx.translate(floor.x+(cut?q.offset:q.local),floor.y+2);
+      const local=cut?q.offset:q.local;
+      ctx.save();atLip(ctx,floor,floor.x+local,2);
+      ctx.beginPath();ctx.rect(-local,-4,floor.w,floor.thin?9:15);ctx.clip();
       ctx.scale(cut?q.face:q.vx<0?-1:1,1);
       if(items===streams){
         ctx.globalAlpha*=.76*(1-dt/1.28);
@@ -956,7 +1015,7 @@
     for(let i=0;i<wakes.count;i++){
       const q=wakes.list[i],t=q.age/q.life;
       if(q.b.goneUntil)continue;
-      ctx.save();ctx.translate(q.b.x+q.local,q.b.y);ctx.scale(q.face,1);
+      ctx.save();atLip(ctx,q.b,q.b.x+q.local);ctx.scale(q.face,1);
       ctx.globalAlpha*=.75*(1-t);ctx.strokeStyle='#9adbf1';ctx.lineWidth=1.2;
       ctx.beginPath();ctx.ellipse(0,0,5+31*t,1+3*t,0,0,Math.PI*2);ctx.stroke();
       ctx.beginPath();
@@ -970,5 +1029,29 @@
     }
   }
   function clear(){window.RainFeel?.clear();sinceParry=9;marks.reset();cuts.reset();spray.reset();scrap.reset();streams.reset();wakes.reset();lastDash=null;lastSwing=-1}
-  window.RainImpact={trigger,advance,draw,clear,ground,region:e=>regions.get(e)};
+  // Particles can straddle a street boundary for a few hundred ms.
+  // Rebase each support once, never mutate the level or its saved sprites.
+  function cross(dx,dy,next){
+    const supports=new Map();
+    const tile=b=>{
+      if(!b)return b;
+      if(!supports.has(b))supports.set(b,{...b,x:b.x+dx,y:b.y+dy});
+      return supports.get(b);
+    };
+    for(const group of [marks,cuts,spray,scrap,streams,wakes])for(let i=0;i<group.count;i++){
+      const q=group.list[i];
+      if(group===wakes){q.b=tile(q.b);continue}
+      q.x+=dx;q.y+=dy;
+      if(group===marks){
+        if(q.kind===2&&q.foe){q.x=q.foe.x+q.ox+dx;q.y=q.foe.y+q.oy+dy;q.foe=null}
+      }else if(group===cuts){
+        q.deck+=dy;q.surface=tile(q.surface);
+      }else if(q.platform){
+        q.platform=tile(q.platform);q.ride=tile(q.ride);q.fx+=dx;q.fy+=dy;
+      }
+    }
+    if(lastDash!=null)lastDash+=dx;
+    window.RainFeel?.cross?.(dx,dy,next,tile);
+  }
+  window.RainImpact={trigger,advance,draw,clear,cross,ground,region:e=>regions.get(e)};
 })();

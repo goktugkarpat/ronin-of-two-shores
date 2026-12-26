@@ -43,3 +43,21 @@ for(const offset of [0,7,14])for(let mask=0;mask<128;mask++){
   assert.ok(ticket.includes('aria-label="'+ids.length+' of 7 street tricks"'));
 }
 console.log('Verified 21 maps, 13 arenas and 384 ticket combinations.');
+// The single-file edition must also resolve the seven southern shore
+// portraits from its embedded art table, without a sibling rain/ folder.
+const drawings=RainLevels.map((_,i)=>i<14?'map'+i+'.jpg':'mortal-'+i+'.webp');
+for (const [i,file] of drawings.entries()) assert.equal(RainAtlas.info(i).photo,'rain/art/'+file);
+const saved=global.RainTextures;
+try{
+  global.RainTextures=Object.fromEntries(drawings.map(name=>[name,'inline/'+name]));
+  delete require.cache[require.resolve('../rain/atlas.js')];require('../rain/atlas.js');
+  for(const [i,file] of drawings.entries()){
+    assert.equal(RainAtlas.info(i).photo,'inline/'+file);
+    const s=RainSim.create(i,{},()=>{});
+    RainAtlas.draw(ui,s,{album:[],run:{ids:[]}},i,input);
+    assert.ok(ui.innerHTML.includes('href="inline/'+file+'"'));
+  }
+}finally{
+  global.RainTextures=saved;
+  delete require.cache[require.resolve('../rain/atlas.js')];require('../rain/atlas.js');
+}

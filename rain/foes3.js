@@ -724,7 +724,10 @@
         e.y=mix(k.y,k.floor-(fly?29:0),ease(u/.82))-height*sin(PI*u);
         e.vx=(k.to-k.x)/e.duration;
         const f=(p.x-e.x)*face,dy=p.y-e.y;
-        if(u>.14&&u<.91&&f>-22&&f<(hound?84:79)&&dy>-(fly?65:80)&&dy<105)touch(s,e);
+        // Only the hanging claw reaches the far end of the dive. Let
+        // boots clear it before the beetle's higher shell passes under.
+        const top=fly?65-max(0,f-50):80;
+        if(u>.14&&u<.91&&f>-22&&f<(hound?84:79)&&dy>-top&&dy<105)touch(s,e);
         if(u===1&&e.action==='attack'){
           if(!e.connected)e.openBack=s.time+.94;
           if(!fly)e.landAt=s.time;
@@ -1193,6 +1196,13 @@
   const pivots=new WeakMap();
   function facing(e,t){
     let s=pivots.get(e);
+    if(s&&e.action==='dead'){
+      // A cut can cross the feet in the middle of a turn. Keep the side
+      // the player actually struck while the chest rolls out of frontal.
+      if(s.stop==null)s.stop=s.turn;
+      s.turn=s.stop*(1-ease((e.actionTime||0)/.116));s.at=t;
+      return s;
+    }
     if(!s||t-s.at>.25||t<s.at){
       s={to:e.face,shown:e.face,at:t,start:t-1,span:.183,turn:0};pivots.set(e,s);
     }
@@ -1215,18 +1225,47 @@
     const land=ease(age/.059)*(1-ease((age-.059)/.218));
     const sprint=ease((abs(e.vx)-192)/340);
     const recover=a==='recover'?sin(PI*u):0;
-    return {face:f.shown,height:e.bodyHeight??e.stats.height,travel:e.travel3||0,walk:e.walk3||0,
+    const slash=e.move==='slash';
+    let step,walk=e.walk3||0;
+    if(slash&&a==='attack'&&e.plan?.step){
+      const at=abs(e.x-e.plan.x),bound=e.face>0?e.right:e.left;
+      const span=min(e.plan.step,abs((bound??e.x)-e.plan.x));
+      step={at,span,u:sat(u/.57),strength:sat(span/31)};
+      walk=0;
+    }
+    const bash=slash&&marksman(e)?(a==='windup'?ease(u/.6):a==='attack'?1:a==='recover'?1-ease(u/.71):0):0;
+    let bite=0;
+    if(a==='attack'&&e.move==='lunge'){
+      if(e.hit&&f.snapAt==null)f.snapAt=time;
+      const snap=time-(f.snapAt??Infinity);
+      bite=max(ease((u-.68)/.22),ease((snap+.013)/.045)*(1-ease((snap-.061)/.176)));
+    }else f.snapAt=null;
+    return {face:f.shown,height:e.bodyHeight??e.stats.height,travel:e.travel3||0,walk,step,bash,bite,
       turn:f.turn,shield:e.shield!==false,print:e.print||0,glass:e.glass!==false,
       action:a,move:e.move,brace,air,land,sprint,recover};
   }
   // Weight shifts on the supporting boot. In the air the body pitches about
   // its centre of mass instead. Weapon tracks share this transform.
-  function balance(c,e,angle,h){
-    const toe=unit(angle)*h*.185;
-    c.translate(toe,0);c.rotate(angle);c.translate(-toe,0);
-  }
   function recoil(c,e,u,h,t,opts){
-    const dir=unit(e.hitDir||0,-e.face),a=e.action;
+    const dir=unit(e.hitDir||0,-e.face),a=e.action,f=pivots.get(e);
+    const shift=(angle,x=0,y=0,lift=0)=>{
+      c.translate(x,y+lift);c.rotate(angle);c.translate(-x,-y);
+      if(f&&!opts.fall){f.roll=angle;f.px=x;f.py=y;f.lift=lift}
+    };
+    const balance=angle=>shift(angle,unit(angle)*h*.185);
+    if(opts.fall){
+      window.RainFall.place(c,e,opts.fall);
+      // The incoming pose may be pitched over a toe or hanging from a
+      // wall. Release that support into the collapse without one frame
+      // of upright guard between the stagger and the finishing stroke.
+      if(f?.roll||f?.lift){
+        const stay=1-ease(opts.fall.t/(abs(f.roll)>.52?.178:.107));
+        if(stay)shift(f.roll*stay,f.px,f.py,f.lift*stay);
+      }
+      if(e.buried)c.translate(0,(h-e.stats.height)*(1-opts.fall.buckle));
+      return;
+    }
+    if(f)f.roll=f.lift=0;
     const dead=a==='dead',lying=a==='down'||a==='rise';
     if(dead||lying||e.fling||a==='wall'){
       const rest=dead?ease((u-.04)/.42):a==='rise'?1-ease(u):a==='down'?.71+.29*ease(u/.4):0;
@@ -1236,19 +1275,17 @@
       if(!e.fling){
         c.beginPath();c.rect(-308,-334,616,337);c.clip();
       }
-      c.translate(0,-mid+(mid-e.stats.r*.8)*rest);
-      c.rotate(angle);c.translate(0,mid);
+      shift(angle,0,-mid,(mid-e.stats.r*.8)*rest);
     }else if(a==='hurt'||a==='stunned'){
       const hit=t-e.hitAt,lean=sat(1-hit/.27),bend=a==='stunned'?sin(PI*u)**.65:0;
       const shock=dir*(.22*lean-.048*lean*sin(46*hit))+e.face*.14*bend;
-      if(e.hover||e.drop3){
-        c.translate(0,-h*.5);c.rotate(shock*1.4);c.translate(0,h*.5);
-      }else balance(c,e,shock,h);
+      if(e.hover||e.drop3)shift(shock*1.4,0,-h*.5);
+      else balance(shock);
     }else if(e.entry&&e.air){
-      const k=sat(e.air.u||0);c.translate(0,-h*.52);
-      c.rotate(e.air.kind==='flip'?e.face*TAU*ease(k):e.face*.11*sin(k*PI));c.translate(0,h*.52);
+      const k=sat(e.air.u||0);
+      shift(e.air.kind==='flip'?e.face*TAU*(ease(k)-(k>.5?1:0)):e.face*.11*sin(k*PI),0,-h*.52);
     }else if(a==='attack'&&e.move==='shot'){
-      c.rotate(-e.face*kickback(e,t));
+      shift(-e.face*kickback(e,t));
     }else if(e.leaping||e.hover){
       const dive=e.move==='hook',pulse=sin(PI*u);
       let tilt=0;
@@ -1258,46 +1295,34 @@
         tilt=dive?pulse*(.19-.17*cos(2*PI*u)):-sin(2*PI*u)*(e.move==='lunge'?.21:.136);
       }else if(a==='windup')tilt=-.12*pulse;
       else if(e.hover)tilt=.054*clamp(e.vx*e.face/210,-1,1);
-      c.translate(0,-h*.53);c.rotate(e.face*tilt);c.translate(0,h*.53);
+      shift(e.face*tilt,0,-h*.53);
     }else if(a==='windup'&&!['shot','magnet','light','screen','root','glass'].includes(e.move)){
       const lean=e.move==='rush'?.078:e.move==='lunge'?.091:e.move==='slash'?.062:.026;
-      balance(c,e,-e.face*lean*sin(u*PI),h);
+      balance(-e.face*lean*sin(u*PI));
     }else if(a==='attack'&&(e.move==='rush'||e.move==='slash')){
       const lean=e.move==='rush'?ease(u/.23)*(1-ease((u-.81)/.19))*.099:
         ease(u/.29)*(1-ease((u-.32)/.68))*.081;
-      balance(c,e,e.face*lean,h);
+      balance(e.face*lean);
     }else if(opts.land&&a!=='windup'&&a!=='attack'){
-      balance(c,e,e.face*.061*opts.land,h);
+      balance(e.face*.061*opts.land);
     }
   }
-  // The physical edge and its wake share a wrist. Both equations follow
-  // the hands in plates 5b and 7b, in the plate's own orientation.
-  function swordPoint(e,a,lag,t,r){
-    const h=e.bodyHeight??e.stats.height;
-    let x,y;
-    if(e.kind==='halfprint'){
-      const sweep=max(0,(a-.25)/.75),bob=1+1.2*sin(t*2.4)+4*a;
-      const angle=1.24-1.72*sweep+.03*sin(t*3)+.23*(a-lag);
-      const d=8+26*(e.print||0)*r;
-      x=-22-9.2*sweep-.94*sin(PI*lag)-cos(angle)*d;
-      y=-47+bob-15*a-8*sin(PI*a)-sin(angle)*d;
-    }else{
-      const theta=.065*sin(3.5*t)-a*.16,cut=.63-1.38*a;
-      const hx=-10-9*a,hy=-5-10*sin(a*PI)+3*a;
-      const d=7+37*r;
-      x=-5*a+cos(theta)*hx-sin(theta)*hy-cos(theta+cut)*d;
-      y=-45+sin(3.5*t)*1.2+sin(theta)*hx+cos(theta)*hy-sin(theta+cut)*d;
-    }
-    const scale=h/(e.kind==='halfprint'?102:100);
-    return [-x*scale*e.face,y*scale];
-  }
+  // Trace along the painted point, including the distance the leading
+  // foot has travelled since each sample. A planted tip leaves no fan.
   function swordWake(c,e,t,tint){
     const u=e.progress;
-    if(u>.63||u<.06)return;
-    const strength=ease(u/.2)*(1-ease((u-.34)/.29)),tip=[],base=[];
+    const grip=window.RainMortalSkins?.bladeGrip;
+    if(u>.63||u<.06||!grip)return;
+    const print=e.kind==='halfprint',scale=(e.bodyHeight??e.stats.height)/(print?102:100);
+    const strength=ease(u/.21)*(1-ease((u-.33)/.3)),tip=[],base=[];
+    const moved=abs(e.x-(e.plan?.x??e.x)),step=e.plan?.step||0;
     for(let n=0;n<=9;n++){
       const f=n/9,d=.123*(1-f),a=pose(e,d),lag=pose(e,d+.165);
-      tip.push(swordPoint(e,a,lag,t-d,1));base.push(swordPoint(e,a,lag,t-d,.39));
+      const g=grip(print,t-d,a,lag,e.print||0);
+      const back=max(0,moved-step*ease((u-d/e.duration)/.57));
+      const x=-g.x*scale-back,y=g.y*scale,w=cos(g.angle)*scale,h=-sin(g.angle)*scale;
+      const under=mix(7,g.len,.38);
+      tip.push([e.face*(x+g.len*w),y+g.len*h]);base.push([e.face*(x+under*w),y+under*h]);
     }
     c.save();c.globalAlpha*=strength;
     c.beginPath();c.moveTo(...tip[0]);
@@ -1358,15 +1383,50 @@
   function draw(c,e,time,clock=time){
     if(!window.RainMortalArt)return;
     const u=e.progress||0,f=facing(e,clock),h=e.bodyHeight??e.stats.height,k=e.kind;
-    const t=artTime(e,clock),a=pose(e),lag=pose(e,.165);
+    let t=artTime(e,clock),a=pose(e),lag=pose(e,.165);
     c.save();c.lineJoin=c.lineCap='round';
     const opts=options(e,f,clock);
+    if(e.move==='shot'&&e.plan&&['attack','windup','recover'].includes(e.action))opts.aim=barrel(e,clock).aim;
+    const fall=e.action==='dead'&&window.RainFall?.pose(e);
+    if(fall){
+      // A cut through a sprint, a thrust or a raised crossbow starts in
+      // that pose. The shoulder yields first, then the wrists and weapon.
+      const hold=1-ease(fall.t/.133),tail=1-ease(fall.t/.205);
+      opts.fall=fall;opts.dir=-fall.dir*opts.face;
+      a=(f.lastPose||0)*hold;lag=(f.lastLag||0)*tail;
+      opts.aim=f.lastAim;
+      opts.air=(f.lastAir||0)*hold;opts.walk=(f.lastWalk??opts.walk)*hold;opts.land=(f.lastLand||0)*hold;
+      opts.brace=(f.lastBrace||0)*hold;
+      opts.bash=(f.lastBash||0)*hold;opts.bite=(f.lastBite||0)*hold;
+      opts.wince=(f.lastWince||0)*hold;opts.fold=(f.lastFold||0)*hold;
+      if(f.lastStep&&hold){
+        const s=f.lastStep;
+        opts.step={at:s.at*hold,span:s.span*hold,u:s.u,strength:s.strength*hold};
+      }
+      // Once down, the walking motor and idle breath have stopped.
+      t=artTime(e,window.RainFall.still(fall,clock,.176));
+    }else{
+      if(e.action==='hurt'||e.action==='stunned'||e.action==='launch'||e.action==='wall'){
+        if(!f.hurt)f.hurt={at:clock,pose:f.lastPose||0,lag:f.lastLag||0,aim:f.lastAim,brace:f.lastBrace||0};
+        const q=f.hurt,elapsed=clock-q.at;
+        const shoulder=1-ease(elapsed/.097),wrist=1-ease(elapsed/.147);
+        a=q.pose*shoulder;lag=q.lag*wrist;opts.brace=q.brace*shoulder;
+        if(q.aim!=null&&wrist)opts.aim=q.aim*wrist;
+        const dt=clock-(e.hitAt??-10);
+        const flinch=ease(dt/.051)*(1-ease((dt-.051)/.181));
+        const curl=e.action==='stunned'?sin(PI*u):0;
+        opts.wince=-f.shown*unit(e.hitDir||0,-e.face)*(flinch+.53*curl);
+        opts.fold=flinch*(e.hitZone==='legs'?1.52:e.hitZone==='head'?.46:1)+.64*curl;
+      }else f.hurt=null;
+      f.lastPose=a;f.lastLag=lag;f.lastAim=opts.aim;f.lastAir=opts.air;f.lastBrace=opts.brace;
+      f.lastWalk=opts.walk;f.lastLand=opts.land;f.lastBash=opts.bash;f.lastBite=opts.bite;
+      f.lastStep=opts.step;f.lastWince=opts.wince;f.lastFold=opts.fold;
+    }
     recoil(c,e,u,h,clock,opts);
     if(e.action==='attack'&&e.move==='slash'&&(k==='echo'||k==='halfprint'))swordWake(c,e,t,k==='echo'?orchid:ice);
     if(e.buried&&e.hp>0){
       c.beginPath();c.rect(-187,-245,374,247);c.clip();c.translate(0,h-e.stats.height);
     }
-    if(e.move==='shot'&&e.plan&&['attack','windup','recover'].includes(e.action))opts.aim=barrel(e,clock).aim;
     window.RainMortalArt.draw(c,cards[k].id,t,a,lag,opts);
     if(e.hp>0&&!e.fling)fittings(c,e,clock,a,lag,h,opts);
     c.restore();
@@ -1593,7 +1653,7 @@
     }else if(e.move==='slash'&&!w&&u>.14&&u<.55&&e.kind==='ticket'){
       const v=sat((u-.14)/.41);
       c.save();c.globalAlpha*=sin(v*PI);
-      const x=dir*(e.stats.height*.55),y=-86;
+      const x=dir*(e.stats.height*.69),y=-86;
       for(let i=0;i<4;i++){
         const f=i*.25,a=(f-.37)*2;
         const dx=dir*33*v*cos(a),dy=35*sin(a)*v;
@@ -1862,7 +1922,7 @@
     window.RainMortalSkins.tool(c,5,0,0,486,436);
     c.restore();
   }
-  function electromagnet(c,m,t,a){
+  function electromagnet(c,m,t,a,current=1){
     c.save();c.translate(m.x,m.y);c.rotate(m.angle);
     c.lineCap='butt';
     c.beginPath();c.moveTo(-8.5,7);c.lineTo(-8.5,-1.2);
@@ -1881,8 +1941,8 @@
       poly(c,wet(c,x-4,0,x+4,0,...blued),ink,.87,x-4.2,.7,x+4.2,.7,x+4.2,7.3,x+2.9,9,x-3,9,x-4.2,7.3);
       pen(c,x-4,2.8,x+4,2.8,ink,1.59);
       pen(c,x-4,2.4,x+4,2.4,gold,.74);
-      pen(c,x-2.7,8,x+2.7,8,ice,1.52);
-      halo(c,x,8.1,7.1+5*a,ice,.45+.46*a);
+      pen(c,x-2.7,8,x+2.7,8,current>.39?ice:'#37444e',1.52);
+      halo(c,x,8.1,7.1+5*a,ice,current*(.45+.46*a));
     }
     if(a>.3){
       const k=sin(61*t);
@@ -1896,12 +1956,25 @@
   }
   function cart(c,t,a,lag){
     const rt=window.RainMortalArt.motion(c),o=rt.options;
-    const turn=-rt.travel/10.65,vibration=sin(t*8.1)*.23+sin(turn*4)*rt.walk*.47;
+    const f=o.fall,d=o.dir;
+    const turn=-rt.travel/10.65+(f?d*1.65*f.roll:0),vibration=sin(t*8.1)*.23+sin(turn*4)*rt.walk*.47;
     const bump=1.61*(o.land||0)+1.53*(a-lag)+vibration;
-    const x=13.5+1.61*(a-lag)-1.15*a,y=-54.2+bump;
-    const pitch=.015*sin(t*3)-.036*(a-lag);
+    let x=13.5+1.61*(a-lag)-1.15*a,y=-54.2+bump;
+    let pitch=.015*sin(t*3)-.036*(a-lag);
     const m=magnetHead(t,a);
-    const ex=x-16-4*lag,ey=y-35+lag*3;
+    let ex=x-16-4*lag,ey=y-35+lag*3;
+    if(f){
+      // One short kick against the suspension. The drive rod shears off
+      // an axle. The heavy magnet lags behind the descending jib.
+      x+=d*(4.4*f.shock+12*f.roll);
+      y=mix(y,-35.8,f.drop)-3*f.bounce;
+      pitch+=d*(.18*f.shock-.19*f.hang+.31*f.drop-.16*f.bounce);
+      ex=mix(ex,-22+5*d,f.buckle)+d*9*f.snap;
+      ey=mix(ey,-51,f.roll)+f.hang*4-f.bounce*4;
+      m.x=mix(m.x,-53+4*d,f.roll)-d*8*f.snap;
+      m.y=mix(m.y,-10.8,ease((f.u-.36)/.78))-5*f.trail;
+      m.angle=mix(m.angle,.02,f.hand)+.41*f.hang+.31*f.trail;
+    }
     const lugX=m.x+10*sin(m.angle),lugY=m.y-10*cos(m.angle);
     const endX=lugX+2.5*sin(t*3.1)+3.3*(lag-a),endY=lugY-10-4.6*lag;
     c.save();c.lineJoin=c.lineCap='round';
@@ -1912,10 +1985,17 @@
     }
     poly(c,wet(c,0,-25,0,-8,...blued),ink,1.24,-25,-13,-18,-22,26,-27,42,-23,45,-13,29,-8,-16,-8);
     poly(c,wet(c,0,-24,0,-16,...bronze),ink,1.28,-23,-19,3,-24,44,-24,46,-17,-23,-15);
-    for(const q of [-15.5,7.5,30.5])bogie(c,q,turn);
+    const wheel=f?window.RainFall.loose(f.t,.173,.362,13):null;
+    for(const q of [-15.5,7.5,30.5]){
+      if(wheel&&q===7.5+23*d){
+        const roll=44*wheel.u+12*ease((f.t-.535)/.31);
+        c.save();c.translate(d*roll,-wheel.lift);bogie(c,q,turn+d*roll/10.65);c.restore();
+      }else bogie(c,q,turn);
+    }
     const crankX=5.6*cos(turn),crankY=-10.9+5.6*sin(turn);
-    link(c,crankX-15.5,crankY,crankX+30.5,crankY,'#794032',2.46);
-    for(const q of [-15.5,7.5,30.5])bearing(c,q+crankX,crankY,2.07,turn);
+    const slip=wheel?4*wheel.x:0;
+    link(c,crankX-15.5,crankY+(d<0?slip:0),crankX+30.5,crankY+(d>0?slip:0),'#794032',2.46);
+    for(const q of [-15.5,7.5,30.5])bearing(c,q+crankX,crankY+(wheel&&q===7.5+23*d?slip:0),2.07,turn);
     // From the turntable to the elbow, ram and over-the-top cable.
     jib(c,x+3,y-4,ex,ey,6);
     c.beginPath();c.moveTo(x+4,y-9);c.quadraticCurveTo(ex+12,ey-7,ex,ey-3);c.lineTo(endX,endY-3);
@@ -1930,15 +2010,16 @@
       const u=(j+.7)/4;
       oval(c,mix(endX,lugX,u),mix(endY+2,lugY,u),j%2?1.36:.72,1.89,null,brass,.82);
     }
-    electromagnet(c,m,t,a);
+    electromagnet(c,m,t,a,f?.dim??1);
     // Painted lens, cab, hard hat and scrap basket share a suspended plate.
     c.save();c.translate(x,y);c.rotate(pitch);
     window.RainMortalSkins.tool(c,5,0,0,84,75.36);
-    const lit=.47+.32*a+.1*sin(6*t);
+    const lit=(.47+.32*a+.1*sin(6*t))*(f?.dim??1);
     halo(c,-34.9,4.87,11.3,ice,lit);
-    oval(c,-34.22,4.58,1.29,2.5,'#efffff',null,0,.11);
+    if(f)oval(c,-34.9,4.87,3.5,6.6,'rgba(6,21,34,'+(.78*(1-f.dim))+')',null,0,.11);
+    if(lit>.1)oval(c,-34.22,4.58,1.29,2.5,'#efffff',null,0,.11);
     for(let j=0;j<3;j++)pen(c,-19.3+j*1.87,17.6,-19.4+j*1.87,21.23,firelight,.63);
-    if(!muted)for(let j=0;j<4;j++){
+    if(!muted&&(!f||f.t<.72))for(let j=0;j<4;j++){
       const u=(t*1.55+j*.25)%1;
       const xx=-29.55+sin(t*3-j)*1.87*u,yy=-20.8-u*16;
       oval(c,xx,yy,1.23+2.5*u,2.6+3.2*u,'#96a8b01c');

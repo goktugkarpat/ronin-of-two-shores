@@ -18,8 +18,11 @@ function airtime(h,twice=true){
   const top=twice?300:160,rise=twice?.75:.393;
   return h>top?-1:rise+sqrt(2*(top-h)/G);
 }
-const lo=b=>(b.startX??b.x),hi=b=>lo(b)+b.w+(b.travel||0);
-const top=b=>b.travel&&b.rise?b.startY:(b.startY??b.y);
+// The harbour ship drifts in from offstage. Plan against its moorings
+// even after the scene has moved it, but steer by the real, live decks.
+const berths=new WeakMap();
+const lo=b=>(berths.get(b)?.[0]??b.startX??b.x),hi=b=>lo(b)+b.w+(b.travel||0);
+const top=b=>berths.get(b)?.[1]??(b.travel&&b.rise?b.startY:(b.startY??b.y));
 function link(a,b){
   // Horizontal gap in the direction of travel, zero when they overlap.
   const gap=max(0,lo(b)-hi(a),lo(a)-hi(b)),h=top(a)-top(b);
@@ -31,6 +34,8 @@ function link(a,b){
   return {gap,h,over,cost:(gap+abs(h)*.55)/RUN+.35};
 }
 function graph(s){
+  const ship=s.sceneC?.ghost;
+  ship?.decks.forEach((deck,i)=>berths.set(deck,ship.home[i]));
   const nodes=s.surfaces.filter(b=>b.w>=36&&b.x+b.w>-3200),edges=new Map();
   for(const a of nodes){
     const out=[];
