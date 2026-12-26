@@ -328,7 +328,7 @@
     const tactics=()=>panel('tactics',heading('Field guide','Read the street')+
       table([['Gold ↓ over a foe','Falling edge'],['Gold ↑ over a foe','Strike in the air'],['Gold → over a foe','Dash, then strike'],['Marked ground','Get clear'],
         ['A light that brightens','In reach of the hook'],['Hook a light foe','He comes to you'],['Hook a heavy one','You go to him'],['Cut a drone in the air','Jump and dash return'],
-        ['Red curtain','Falls with the last foe'],['Street lantern','You return here'],['Choose a gift',up+' or '+down+' between streets']]),[['Back',()=>controls(from)]],()=>controls(from),'guide');
+        ['Red curtain','Falls with the last foe'],['Hanging lantern','Aim up and shoot'],['Gold / red / blue','Guard / birds / stun'],['Choose a gift',up+' or '+down+' between streets']]),[['Back',()=>controls(from)]],()=>controls(from),'guide');
     panel('controls',heading('Field guide',pad?'Xbox controller':'Keyboard & mouse')+table(rows),
       [['Move list',()=>moveList(from)],['Read the street',tactics],['Key bindings',()=>keyLayout(()=>controls(from))],['Back',from]],from,'guide');
     renderMenu=()=>controls(from);
@@ -349,7 +349,7 @@
     };
     const flag=(label,note,key,on='On',off='Off')=>dial(label,note,[false,true],()=>!!profile[key],v=>{profile[key]=v},[on,off]);
     dial('Difficulty',levels[profile.assist][1],[0,1,2],()=>profile.assist,v=>{profile.assist=v;aid(state)},levels.map(l=>l[0]));
-    dial('Prompts','Quiet shows the hook once. Full names the moves outside a fight.',['','always','off'],()=>profile.hints||'',v=>{profile.hints=v},['Quiet','Full','Never']);
+    dial('Prompts','Quiet introduces tethers and lanterns. Full also shows nearby moves.',['','always','off'],()=>profile.hints||'',v=>{profile.hints=v},['Quiet','Full','Never']);
     dial('Text size','Larger prompts, notices and menu text.',[1,1.15,1.3],()=>profile.textSize,v=>{profile.textSize=v},['Normal','Large','Largest']);
     dial('Red flash','The red rim of the picture when you are hurt.',['','soft','off'],()=>profile.redFlash||'',v=>{profile.redFlash=v},['Full','Soft','Off']);
     flag('Camera shake','A short push of the picture on the heaviest blows.','steady');
@@ -483,11 +483,40 @@
     panel('quit',heading(district(state.index),rehearsal?'Leave practice?':'Leave this street?')+(rehearsal?'<p>Your campaign will resume exactly as you left it. Practice rewards stay here.</p>':'<p>You will restart at the street entrance with your remaining tokens and all purchased upgrades.</p>'),
       [['Cancel',pause],['Quit to title',title]],pause);
   }
+  // A punched ferry ticket for the current street. Practice reads its
+  // temporary journal, never the campaign behind it.
+  function streetTicket(){
+    const s=state,i=s.index,l=s.level,run=profile.run,info=RainAtlas.info(i);
+    const ticket=l.pickups[l.nicheToken],ids=run.ids,mem=l.pickups.find(x=>x.kind==='relic');
+    const done=s.arenas.filter(a=>a.state==='done').length,n=s.arenas.length;
+    const mono=(a,b)=>'<span>'+a+'<b>'+b+'</b></span>';
+    const stamp=(d,word,on)=>'<div class="'+(on?'punched':'')+'">'+emblem(d)+'<span>'+word+'</span>'+(on?'<b>✓</b>':'')+'</div>';
+    const saved=ids.includes(l.id+'-rescue'),a=s.arena,q=a?.lantern;
+    const progress=min(1,max(0,s.p.x/l.width));
+    const guard=q||s.lastArena?.lantern;
+    const tip=guard?.shield>s.time&&!s.boss?['Sun guard', 'The next hit is covered for '+Math.ceil(guard.shield-s.time)+'s. Keep moving.']:
+      q&&!q.spent?[RainLanterns.names[q.kind],RainLanterns.prize[q.kind]+'. Jump and cut the lantern, or aim up and shoot.']:
+      s.boss?[RainHud.bossName(s.boss.kind)[0],l.subtitle]:
+      s.flair?[saved?'Street trick complete':RainSignal.stages[i][2],saved?'One extra Ferry Token earned.':RainSignal.stages[i][3]+'.']:
+      ['Street trick',info.hint];
+    const location=s.boss?'Boss':a?'Wave '+(a.wave+1)+' / '+a.plan.length:
+      s.cleared&&s.p.x>=l.width?'Crossing':(rehearsal?'Practice':'Journey');
+    const ticketRail=s.arenas.map(r=>'<i class="'+(r.state==='done'?'open':r===a?'current':'')+'" style="left:'+((r.x0+r.x1)*50/l.width)+'%"></i>').join('');
+    return '<aside class="logbook"><div class="ticketSky"><img src="'+info.photo+'" alt=""><b>'+location+'</b><strong>'+info.name+'</strong>'+
+      '<div class="ticketRail"><u style="width:'+(progress*100)+'%"></u>'+ticketRail+'<em style="left:'+(progress*100)+'%"></em></div></div>'+
+      '<div class="ticketStats">'+mono('Patrols',done+' / '+n)+mono('Best chain',RainHud.chain.best)+mono('Run parries',run.parries||0)+'</div>'+
+      '<div class="ticketStamps">'+stamp('M4 12L8 25H24L28 12L16 18Z M10 14L16 5L22 14 M16 6V17','Passenger',saved)+
+      stamp('M3 15L10 9L11 13L16 11L21 13L22 9L29 15L25 25L16 28L7 25Z M10 18L13 19M19 19L22 18M14 23H18','Cat',profile.book.includes('stray-'+i))+
+      (ticket?stamp('M6 26V14A10 10 0 0 1 26 14V26H21V14A5 5 0 0 0 11 14V26Z M4 27H28','Passage',ids.includes(l.id+'-passage')||ids.includes(ticket.id)):'')+
+      (mem?stamp('M5 9Q5 22 16 22Q27 22 27 9L21 13L16 4L11 13Z M16 22V29M16 28L9 25','Memory',profile.album.includes(mem.id)):'')+
+      '</div><div class="logTip">'+emblem('M3 23L20 6L28 4L26 11L9 28 M9 17L16 24 M7 25L4 28')+
+      '<span><b>'+tip[0]+'</b>'+tip[1]+'</span></div></aside>';
+  }
   function pause(){
     if(!state)return title();
     Sound.pause(true);
-    panel('pause',heading(district(state.index)+'  /  '+number(state.index),state.level.name)+'<p>'+state.level.subtitle+'</p>',
-      [['Resume',play],['District map',openChart,input.device==='pad'?'':input.keyName('atlas')],['Night workshop',()=>workshop(pause),walletLabel()],['Story so far',()=>readStory(storyIndex())],['Passenger book',()=>albumScreen(pause)],['Controls',()=>controls(pause)],['Settings',()=>settings(pause)],['Restart street',()=>enter(false)],['Quit to title',quitStreet]],play);
+    panel('pause',heading(district(state.index)+'  /  '+number(state.index),state.level.name)+'<p>'+state.level.subtitle+'</p>'+streetTicket(),
+      [['Resume',play],['District map',openChart,input.device==='pad'?'':input.keyName('atlas')],['Night workshop',()=>workshop(pause),walletLabel()],['Story so far',()=>readStory(storyIndex())],['Passenger book',()=>albumScreen(pause)],['Controls',()=>controls(pause)],['Settings',()=>settings(pause)],['Restart street',()=>enter(false)],['Quit to title',quitStreet]],play,'rest');
   }
   function play(){
     ui.replaceChildren();menu=[];back=null;mode='play';input.clear();Sound.pause(false);prev=performance.now();
@@ -618,6 +647,12 @@
     }
     if(type==='lastFerry'){
       scene.toast('A LIFE RETURNED',RainBook.name(state.index)+' sent the boat back for you.',1.5); Sound.play('heal',d);return
+    }
+    if(type==='wakeCut'){Sound.play('sheathe',{...d,linked:false,remaining:.09});return}
+    if(type==='lanternOpen'){
+      Sound.play(d.variant===2?'heal':d.variant===1?'trick':'bell',d);
+      if(!profile.noRumble)input.rumble(.31,58);
+      return
     }
     if(type==='selectGift'){Sound.play('journey',d);return}
     if(type==='passage'){

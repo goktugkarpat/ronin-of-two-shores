@@ -192,6 +192,7 @@
     p.roll=how==='sling'?0:1;p.rollFace=h.dir;p.rollExit=0;
     p.invulnerable=max(p.invulnerable,.13);
     sim.action(p,p.vy<0?'jump':'fall');
+    window.RainWake?.arm(s,h,how);
     s.emit('tetherdrop',{x:p.x,y:p.y,face:h.dir,vx:p.vx,vy:p.vy,how,kind:h.skin||'neon'});
   }
   // A blade that lands in midair pays for the next leap.

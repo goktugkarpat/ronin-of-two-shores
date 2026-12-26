@@ -24,7 +24,12 @@ for(const style of ['normal','arena'])for(const build of builds)for(const hz of 
  assert.equal(coinDrops.size,data('coin').length,stamp+' repeat drop');
  for(const h of data('hit')) {
   // A captain's own scenery can be turned on him; nowhere else.
-  if(h.source==='cargo')assert.ok(l.bossKind,stamp+' loose cargo');else hits.add(h.source);
+  if(h.source==='cargo')assert.ok(l.bossKind,stamp+' loose cargo');
+  else if(h.source==='lantern'||h.source==='wake'){
+    assert.ok(!h.boss,stamp+' street damage on boss');
+    assert.ok(data(h.source==='lantern'?'lanternOpen':'wakeCut').length,stamp+' untriggered hit');
+  }
+  else hits.add(h.source);
   assert.ok(h.combo>=1&&h.combo<=3);
  }
  if(l.bossKind){

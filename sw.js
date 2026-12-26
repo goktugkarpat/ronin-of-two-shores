@@ -1,7 +1,7 @@
 /* Ronin of Two Shores. Bump VERSION whenever a shipped file changes.
    Never share caches between games or between live and preview scopes. */
 'use strict';
-const VERSION = '4.0.0-tether';
+const VERSION = '4.1.0-stormlights';
 const ASSETS = [
   "index.html",
   "manifest.webmanifest",
@@ -228,6 +228,7 @@ const ASSETS = [
   "rain/instruments.js",
   "rain/journey.js",
   "rain/landmarks.js",
+  "rain/lanterns.js",
   "rain/levels-a.js",
   "rain/levels-b.js",
   "rain/levels-c.js",
@@ -257,7 +258,8 @@ const ASSETS = [
   "rain/themes.js",
   "rain/three.js",
   "rain/title.js",
-  "rain/unity.js"
+  "rain/unity.js",
+  "rain/wake.js"
 ];
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = 'ronin-of-two-shores:' + encodeURIComponent(SCOPE.pathname) + ':';

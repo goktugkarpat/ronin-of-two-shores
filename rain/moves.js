@@ -10,6 +10,8 @@
   const list=[
     {name:'Light tether',keys:['grapple'],text:'Throw the line at a light in reach. It flings you onward with all your speed.',tether:true,span:2.6,
       play:t=>({move:t>.35&&t<2?1:0,grapple:tap(t,.62)})},
+    {name:'Wake cut',keys:['grapple','attack'],text:'Strike as you fly off a light. The red arc cuts through a bolt or two guards.',tether:true,wake:true,gap:736,span:2.3,
+      play:t=>({move:t>.34&&t<1.19?1:0,grapple:tap(t,.48),attack:tap(t,.77)})},
     {name:'Tether a foe',keys:['grapple','attack'],text:'A light one flies to your blade. To a heavy one, you fly.',gap:330,
       play:t=>({grapple:tap(t,.5),attack:tap(t,.86)})},
     {name:'Three cuts',keys:['attack','attack','attack'],text:'Land all three. The third throws them back.',gap:92,
@@ -65,7 +67,7 @@
       s.enemies.push({...mould,stats:{...mould.stats},id:'demo-'+i,elite:false,awake:true,patrol:false,
         x:x+side*(m.gap||100)+(side>0?i*130:0),y:deck.y,surface:deck,originX:x+(m.gap||100),face:-side,hp:14,maxHp:14,cooldown:m.live?.5:99,seed:i*2.9});
     }
-    s.level={...s.level,hints:[],hooks:m.tether?[{x:x+330,y:deck.y-250,skin:'drone',anchor:true}]:[],pickups:[]};if(m.tether)s.enemies.length=0;s.arena=null;s.arenas=[];s.cargo=[];s.knots=[];
+    s.level={...s.level,hints:[],hooks:m.tether?[{x:x+330,y:deck.y-250,skin:'drone',anchor:true}]:[],pickups:[]};if(m.tether&&!m.wake)s.enemies.length=0;s.arena=null;s.arenas=[];s.cargo=[];s.knots=[];
     RainBloom.create(s);
     if(m.bloom){Object.assign(s.bloom,{full:true,chain:[0,1,2],charged:0})}
     demo=s;memo={};at=0;

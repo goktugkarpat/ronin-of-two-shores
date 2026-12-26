@@ -707,6 +707,7 @@
     }
     window.RainUnity?.glaze(ctx,s,worldX,shift,z);window.RainUnity?.fit?.(ctx,s,worldX,shift,z,t);
     window.RainFeel?.back(ctx);
+    window.RainLanterns?.back(ctx,s,worldX,reduce);
     for(const e of s.enemies)if(abs(e.x-worldX-640)<640/z+340&&(!e.hidden||e.trace)){
       ctx.save();ctx.translate(e.x+(window.RainFeel?.tremble(e)||0),e.y);if(e.fadeOut||e.fadeAt!=null)ctx.globalAlpha*=e.fadeOut?1-e.fadeOut*.94:e.fadeIn||0;enemy(e,s.time,reflections);ctx.restore();
     }
@@ -717,6 +718,8 @@
     motion(p,s.time);
     const lead=figure(p,Ronin.draw,s.time,reflections);
     ctx.restore();window.RainFeel?.cord(ctx,s);wetStep(p,lead,s.time);if(s.level.bossKind)for(const q of window.RainBoss?.layers||[])q.front?.(ctx,s,worldX,t);projectiles(s);window.RainFinale?.front(ctx,s,worldX,t,reduce);window.RainAlive?.front?.(ctx,s,worldX,t);RainBloom.draw(ctx,s,reduce);window.RainMachines?.front?.(ctx,s,worldX,t);window.RainActs?.front(ctx,s,worldX,t);window.RainRigging?.front(ctx,s,worldX);window.RainScenesB?.draw(ctx,s,worldX,t,'front');window.RainScenesC?.draw?.(ctx,s,worldX,t,'front');window.RainJourney?.world?.(ctx,s);window.RainTech?.draw(ctx,s);RainImpact.draw(ctx);
+    window.RainWake?.draw(ctx,s,worldX,reduce);
+    window.RainLanterns?.front(ctx,s,worldX,reduce);
     RainArena.draw(ctx,s,worldX,t,'front');window.RainFeel?.front(ctx);
     if(bloom)lampLight(s,worldX,t,p);grade=grades[s.index]||null;
     ctx.restore();window.RainEmpire?.front(ctx,s,worldX,t);RainCity.front?.(ctx,s,worldX,t);if(showHUD){RainHud.draw(ctx,s,cam,save,fps);window.RainJourney?.hud(ctx,s);RainBloom.hud(ctx,s,fps);window.RainSignal?.hud(ctx,s)}airThin=s.index===6?.4:1;if(s.index<7||s.index===12)weather(t,cam,false,roof(s,cam),reflections?1:.6,shift);else{sky.clearRect(0,0,1280,720);if(washed)sky.canvas.style.backgroundImage=washed='';}

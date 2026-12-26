@@ -780,6 +780,7 @@
   function hurt(s,dir) {
     const p=s.p;
     if(p.hp<=0 || p.invulnerable>0 || p.hook || p.action==='dash') return;
+    if(window.RainLanterns?.guard(s,dir))return;
     p.hp--; p.flash=.14;p.hitAt=s.time;p.hitDir=dir;
     p.invulnerable=1.2;
     p.vx=dir*285; p.vy=-238; p.ground=false; p.surface=null;p.liftScale=1;
@@ -920,6 +921,8 @@
     // Preserve the exact clicked world point while the rider moves.
     // Never snap a manual shot to a centre or pass through a patrol.
     const inside=(o,r)=>(o.x-x)**2+(o.y-y)**2<r*r;
+    const light=window.RainLanterns?.live(s);
+    if(light&&inside(light,36))return {x,y};
     if((s.post&&!s.post.open&&inside(s.post,35))||s.knots.some(k=>k.load.openAt==null&&inside(k,30)))return {x,y};
     return null;
   }
@@ -928,7 +931,7 @@
     p.clicked=p.inputBow?p.queuedClick:clickedFixture(s,input);
     let aim=p.clicked?atan2(p.clicked.y-p.y+114,p.clicked.x-p.x):input.aim;
     const auto=!Number.isFinite(aim);
-    const fixture=auto&&fixtureAhead(s,true);
+    const fixture=auto&&((high&&window.RainLanterns?.aim(s))||fixtureAhead(s,true));
     const e=auto&&(!fixture||s.enemiesFirst&&!high)?target(s):null;
     const goal=e?null:fixture;
     const postal=!!goal&&goal===s.post;
@@ -1035,7 +1038,10 @@
     if(bell)p.face=bell;
     else if(dir) p.face=dir;
     else {
-      const e=target(s);
+      // Keep the facing of a jumping cut aimed at a lamp. A foe behind
+      // the player must not steal the automatic turn on the contact frame.
+      const lamp=s.arena&&!p.ground&&window.RainLanterns?.aim(s);
+      const e=lamp&&abs(lamp.x-p.x)<cut.reach+22&&abs(lamp.y-p.y+86)<99?null:target(s);
       if(e && abs(e.x-p.x)<159) p.face=unit(e.x-p.x,p.face);
     }
     p.contactDistance=180;p.contactHeight=82;p.sheathing=false;p.tracked=null;
@@ -1066,6 +1072,8 @@
   function strike(s) {
     const p=s.p, c=cutOf(p), through=p.passSwing===p.swingId;
     cutRite(s,p,c);
+    if(s.wake)window.RainWake?.cut(s);
+    if(s.arena)window.RainLanterns?.strike(s,c);
     const type=c.type||beats[p.combo-1],second=p.secondCut;
     const blow={type,power:c.power??force[p.combo-1],last:!!c.last||p.combo===3&&!c.type,charged:!!c.charged,finisher:!!c.finisher,
       launch:!!c.launch,slam:!!c.slam,loft:c.loft,perfect:p.perfectReply&&type==='reply',
@@ -2341,7 +2349,8 @@
           const entry=max(0,min(x0,x1),min(y0,y1)),leave=min(span,max(x0,x1),max(y0,y1));
           if(entry<=leave&&span-leave<=near){near=span-leave;enemy=e}
         }
-        for(const k of s.knots){
+        if(s.arena&&window.RainLanterns?.arrow(s,q,span,near)){q.life=0;enemy=null}
+        if(q.life>0)for(const k of s.knots){
           if(k.load.openAt!=null||(q.fixture&&q.fixture!==k))continue;
           const dx=k.x-q.x,dy=k.y-q.y;
           const back=clamp(-(dx*q.vx+dy*q.vy)/(1050*1050),0,span);
@@ -2489,6 +2498,8 @@
       if(e.removed)s.enemies.splice(i,1);
     }
     window.RainArena?.step(s,dt);
+    if(s.arena)window.RainLanterns?.step(s);
+    if(s.wake||s.wakes?.length)window.RainWake?.step(s,dt);
     shotsStep(s,dt);
     if(p.hp>0)interact(s);
     const fixture=(s.knots.length||s.post)?fixtureAhead(s):null;
@@ -2558,4 +2569,4 @@
   window.RainSim={levels,trick,create,cross,update,camera,wound,opening,enlist,weakPoint,hurt,action,launch,fallBack,stunPatrol,foe,
     kit:{castRite,flair,parryWave,heal,combos,actors,roles,minds,action,advance,points,hurt,counter,shot,trick,take,opening,disrupt,discharge,stunPatrol,crowded,approach,tick,clamp,unit}};
 })();
-if(typeof module!=='undefined'&&module.exports)for(const part of ['encounters','parkour','newfoes','patrol','boss1','boss2','acts-d','scenes-b','scenes-c'])require('./'+part+'.js');
+if(typeof module!=='undefined'&&module.exports)for(const part of ['encounters','lanterns','wake','parkour','newfoes','patrol','boss1','boss2','acts-d','scenes-b','scenes-c'])require('./'+part+'.js');

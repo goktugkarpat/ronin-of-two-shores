@@ -221,7 +221,7 @@ button:has(.dial).current:after{display:none}
 .screen.moves{padding:3.4cqw 5cqw;background:linear-gradient(90deg,#030b17f5,#040f1ed9 27%,#040f1e66 40%,transparent 52%),linear-gradient(0deg,#030b17d9,transparent 26%)}
 .moves h2{font-size:3.3cqw;margin-bottom:.8cqw}.moves .eyebrow{margin-bottom:.5cqw}
 .moves nav{gap:.06cqw}
-.moves nav button{min-width:22cqw;padding-block:.36cqw;font-size:calc(1.36cqw*(.6 + .4*var(--type)))}
+.moves nav button{min-width:22cqw;padding-block:.265cqw;font-size:calc(1.36cqw*(.6 + .4*var(--type)))}
 .moves .move{position:absolute;left:38cqw;right:5cqw;bottom:5.4cqw;text-align:center}
 .moves .move h3{margin:0 0 .5cqw;font:700 3cqw/1.1 Georgia,serif;letter-spacing:-.02em;text-shadow:0 .1cqw .5cqw #020814}
 .moves .move p{text-wrap:balance;margin:.7cqw auto 0;max-width:44cqw;color:#e9e4d6;text-shadow:0 0 .5cqw #020814,0 0 .2cqw #020814}
@@ -235,3 +235,37 @@ button:has(.dial).current:after{display:none}
 /* The finale ends as the sky opens behind the hill. */
 .dawn #cover::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 46% 34% at 80% 57%,#ffc27ae0,#f7846a8a 36%,transparent 76%),linear-gradient(0deg,#ff9a5a1f,#ff9a5a3d 34%,#a8527a7a 52%,#4a4a8a3d 78%,transparent);mix-blend-mode:screen;animation:dawn 9s ease-out both}
 @keyframes dawn{from{opacity:0;transform:translateY(6%)}to{opacity:1;transform:none}}
+
+/* A street ticket at rest, clear of the action while running. */
+.screen.rest{padding:3.3cqw 6.5cqw 5.3cqw;background:linear-gradient(100deg,#030914f5 2%,#051326d9 33%,#06122178 68%,#02071670)}
+.rest h2{font-size:3.9cqw;max-width:44cqw;text-wrap:balance;margin-bottom:1cqw}
+.rest>p{max-width:40cqw;line-height:1.38;font-size:calc(1.37cqw*var(--type))}
+.rest nav{gap:.18cqw;margin-top:1.6cqw}
+.rest nav button{min-width:29cqw;padding-block:.52cqw;font-size:calc(1.38cqw*(.68 + .32*var(--type)))}
+.rest .footer{left:6.5cqw}
+.logbook{position:absolute;right:6cqw;top:50%;transform:translateY(-50%);width:40cqw;background:linear-gradient(135deg,#131f32fa,#060e1bf7 76%);padding:.64cqw;border:1px solid #dcac6c99;box-shadow:0 1cqw 5cqw #0009;isolation:isolate}
+.ticketSky{position:relative;overflow:hidden;height:14.5cqw;background:#0d2535}
+.ticketSky img{width:100%;height:100%;object-fit:cover;object-position:50% 48%}
+.ticketSky::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#091526 0%,#08121ac4 15%,#13273b00 79%)}
+.ticketSky strong,.ticketSky b,.ticketRail{position:absolute;z-index:1;left:1.5cqw;right:1.5cqw}
+.ticketSky strong{bottom:2.65cqw;font:700 2.75cqw/1 Georgia,serif;letter-spacing:-.025em;text-shadow:0 .1cqw .4cqw black}
+.ticketSky b,.ticketStats span,.logTip b{color:var(--sun);font:700 calc(1.02cqw*(.5 + .5*var(--type)))/1.35 Consolas,monospace;text-transform:uppercase;letter-spacing:.14em}
+.ticketSky b{width:fit-content;top:1.1cqw;padding:.33cqw .77cqw;background:#701629f2;border-left:.21cqw solid var(--sun);color:#fff1d0}
+.ticketRail{height:.14cqw;bottom:1.21cqw;background:#68869b}
+.ticketRail u{background:var(--sun);display:block;height:100%}
+.ticketRail i,.ticketRail em{position:absolute;top:50%;width:.63cqw;height:.63cqw;transform:translate(-50%,-50%) rotate(45deg);border:.1cqw solid #b8d0dc;background:#0c1b2a}
+.ticketRail i.open{background:var(--ice);border-color:#fff9dd}
+.ticketRail i.current{background:#fc5141}
+.ticketRail em{width:.95cqw;height:.95cqw;background:var(--sun);box-shadow:0 0 .87cqw #ffb970;border:.15cqw solid #ffeed6;border-radius:50%}
+.ticketStats,.ticketStamps,.logTip{margin:0 1.23cqw;display:flex;align-items:center;justify-content:space-between}
+.ticketStats{padding:1.32cqw .5cqw;border-bottom:1px dashed #94aab452}
+.ticketStats span{color:#b7cad3;text-align:center}
+.ticketStats b{display:block;font:700 2cqw/1 Georgia,serif;margin-top:.4cqw;color:#fff2d6;letter-spacing:0}
+.ticketStamps{padding:1.15cqw 0;justify-content:space-around}
+.ticketStamps div{position:relative;display:flex;gap:.39cqw;align-items:center;flex-direction:column;font-size:calc(1.07cqw*var(--type));color:#afc2d6}
+.ticketStamps svg{width:2.4cqw;height:2.4cqw;stroke-width:1.7}
+.ticketStamps .punched{color:var(--ice)}
+.ticketStamps b{position:absolute;top:.2cqw;left:calc(50% + 1.2cqw);font-size:.98cqw;color:var(--sun)}
+.logTip{justify-content:start;gap:1cqw;border-top:1px solid #ebba7559;padding:1.1cqw 0 .83cqw;font:normal calc(1.35cqw*var(--type))/1.35 Georgia,serif;color:var(--text)}
+.logTip b{display:block;margin-bottom:.2cqw}
+.logTip svg{width:2.7cqw;flex:none;color:#ff8b62}

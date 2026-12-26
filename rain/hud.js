@@ -145,6 +145,7 @@
   }
   function event(type,d={}){
     practised(type,d);
+    if(type==='lanternOpen')learn('lamp'+d.variant);
     if(type==='hit'){
       chain.hits++;chain.last=chain.hits;chain.hitAt=clock;chain.best=max(chain.best,chain.hits);
       score(1.5+(d.lethal?1.5:0)+min(8,d.amount||1)*.25,cutName(d));
@@ -336,6 +337,66 @@
     const hint=s.level.hints.find(h=>abs(p.x-h.x)<222&&abs(p.y-h.y)<135);
     if(hint)prompt(hint.action,hint.text);
   }
+  // Each silk stitch represents a wave. The lower line only appears when a
+  // new kind of lamp is in range, or when the player asked for full prompts.
+  function watch(s,cam,z,shift,px,headY){
+    const a=s.arena,last=s.lastArena,t=s.time;
+    if(card||s.boss||s.countdown?.until>t||s.signal?.visible||s.p.hp<=0)return;
+    if(!a){
+      if(!last||last.wonAt<0||notice||t-last.wonAt>1.36)return;
+      const u=t-last.wonAt;
+      c.save();c.globalAlpha=clamp(u*9)*clamp((1.36-u)*3.5);
+      c.drawImage(strip,462,26,356,35);write('WAY CLEAR',640,49,14*big,ice,'center',750,sans,2.4);
+      c.restore();return
+    }
+    const q=a.lantern,n=a.plan.length,step=20,half=(n-1)*step/2;
+    const k=clamp((t-a.at)*5)*(abs(px-640)<185?clamp((headY+4)/118,.2,1):1);
+    let left=0,nearest=null,dist=Infinity;
+    for(const e of s.enemies){
+      if(e.fight!==a.n||e.hp<=0||e.removed)continue;
+      left++;
+      if(e.hidden||e.entry)continue;
+      const d=abs(e.x-s.p.x);if(d<dist){nearest=e;dist=d}
+    }
+    if(!k)return;
+    c.save();c.globalAlpha=k;
+    c.drawImage(veil,411,-7,458,112);
+    const l='WAVE '+(a.wave+1)+' / '+n,r=left?left+' LEFT':'CLEAR';
+    write(l,640-half-21,48,13*big,paper,'right',750,sans,1.6);
+    write(r,640+half+21,48,13*big,left?gold:ice,'left',750,sans,1.6);
+    for(let j=0;j<n;j++){
+      const x=640-half+j*step,hot=a.wave===j;
+      if(j)c.fillStyle='#b08960',c.fillRect(x-15,42,10,1);
+      rhomb(x,42.5,hot?7:4.6,j<a.wave?ice:hot?'#ec4735':ink,hot?paper:j<a.wave?'#2d5668':dim,1.4);
+      if(hot)rhomb(x,42.5,2,'#fff9ce')
+    }
+    if(q?.ready){
+      const col=[ice,'#ff9e83',gold][q.kind],spell=RainLanterns.names[q.kind];
+      const show=!q.spent&&save?.hints!=='off'&&RainLanterns.aim(s)&&
+        (save?.hints==='always'||!save?.learned?.['lamp'+q.kind]&&t-q.born<4.8);
+      let desc='';
+      if(show)desc=RainInput.label('knot')+'  ·  '+RainLanterns.prize[q.kind];
+      else if(q.shield>t)desc='Sun guard   '+ceil(q.shield-t)+'s';
+      else if(q.spent&&t-q.burst<1.32)desc=q.saved?'Guarded':spell;
+      else if(q.saved&&t-q.saved<.9)desc='Guarded';
+      if(desc){
+        const w=wide(desc,14*big,650,sans)+104;
+        c.drawImage(strip,640-w/2,58,w,27*big);
+        write(desc,640,58+18*big,14*big,col,'center',650,sans)
+      }
+    }
+    // One remaining guard can be well above the player on a second deck.
+    if(left<=2&&nearest){
+      const ex=640+(nearest.x-cam-640)*z,ey=(nearest.y-nearest.stats.height*.6+shift)*z;
+      if(ex<-12||ex>1292||ey<-15||ey>735){
+        const x=clamp(ex,29,1251),y=clamp(ey,105,670),angle=Math.atan2(ey-y,ex-x);
+        c.translate(x,y);c.rotate(angle);c.globalAlpha=calm?.85:.84+.14*sin(6*t);
+        c.beginPath();c.moveTo(11,0);c.lineTo(-7,-10);c.lineTo(-3,0);c.lineTo(-7,10);c.closePath();
+        c.strokeStyle=ink;c.lineWidth=5;c.stroke();c.fillStyle='#ff805e';c.fill();c.lineWidth=1.4;c.strokeStyle='#ffe8b9';c.stroke()
+      }
+    }
+    c.restore()
+  }
   function draw(ctx,s,cam,profile,fps){
     c=ctx;big=profile.textSize||1;
     const p=s.p,z=p.frameScale||1,shift=p.frameLift||0,px=640+(p.x-cam-640)*z,headY=(p.y+shift-164)*z;
@@ -351,6 +412,7 @@
     combo();fighting=!!s.arena;lurking(s,cam,z);timer(s);title();
     if(!(s.cleared&&s.level.link&&p.x>=s.level.link.start))notes(s,px,headY);
     if(fps)write(fps+' FPS',34,706,13,ice,'left',700,mono);
+    watch(s,cam,z,shift,px,headY);
     advice(s,cam,z,shift,px);
     c.globalAlpha=1;
   }

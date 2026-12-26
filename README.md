@@ -18,6 +18,12 @@ Nothing carries you and nothing locks you in. A good runner never has to stop.
 - **Crumbling paths** fall behind you, so keep running.
 - **Fights are places, not gates.** Two or three spots on each street close for the length of a fight, with a scan curtain, a shutter or a wall of steam. Everywhere else, fight or run past.
 
+## Stormlights and the wake cut
+
+During a patrol, break the hanging lantern with an aerial sword cut or aim up and shoot. Blue thunder interrupts up to three fighters, scarlet firebirds chase two targets, and a gold sun restores stamina and guards one hit for up to eight seconds during a street fight. Each lantern works once. A downward plunge passes under it.
+
+Release a grapple into a swing and attack while the golden threads still trail behind you. The wake cut flies forward, scattering incoming bolts and cleaving up to two enemies. Pause to check your district ticket for patrols, discoveries and the local trick.
+
 ## The streets
 
 Each street has one optional trick worth an extra Ferry Token. The map shows it and marks it once done.
