@@ -37,7 +37,7 @@
   // Decode the seven plates during the title warm-up. These never hold up
   // starting Rain District, but the chapter picker can instantly select any street.
   ready.then(()=>{for(let k=0;k<7;k++)empireImage(k)},()=>{});
-  const skies=['strait','quarter','station','station','glass','harbor','harbor','harbor','quarter','glass','glass','station','station','harbor'];
+  const skies=['strait','quarter','station','station','glass','harbor','harbor','harbor','quarter','glass','glass','station','station','harbor','quarter','quarter','harbor','station','glass','quarter','harbor'];
   const bg=document.getElementById('city').getContext('2d',{alpha:false});
   const surface=document.getElementById('solids');
   const random=i=>{const a=Math.sin(i*169.73+2.1)*5787.01;return a-Math.floor(a)};
@@ -1126,7 +1126,19 @@
       c.fillStyle=brass;c.fillRect(-2,25,4,6);
     },3);
   }
-  function market(t,cam,runner){
+  // The cable scrolls at 58% of the hooks' speed. Compare the two in
+  // screen space so the whole ornament fades before it crosses a handle.
+  function marketClearance(x,y,hooks,cam){
+    let visibility=1;
+    for(const h of hooks){
+      const dx=Math.abs(x-(640+(h.x-cam-640)*view.z));
+      if(dx>=118)continue;
+      const dy=Math.abs(y-(h.y+view.shift)*view.z);
+      visibility=Math.min(visibility,ease(Math.max((dx-66)/52,(dy-104)/56)));
+    }
+    return visibility;
+  }
+  function market(t,cam,runner,hooks,near){
     // Entering from the previous street uses negative camera positions.
     // Keep the left-hand suspended span and its flicker phase continuous.
     const first=Math.floor(cam*.58/920),x0=first*920-cam*.58;
@@ -1150,16 +1162,19 @@
         if(x< -80||x>1360)continue;
         const mosaic=!(k%2);
         const y=-64+644*k/8*(1-k/8);
-        const wave=ease(1-Math.abs(runner-x-49)/244);
-        bg.save();bg.translate(x,y);bg.rotate(.089*Math.sin(t*1.54+k*.71)+.083*wave*Math.sin(t*3+k*.4));
         const drop=mosaic?55:37;
+        const visibility=marketClearance(x,y+drop+near,hooks,cam);
+        if(!visibility)continue;
+        const wave=ease(1-Math.abs(runner-x-49)/244);
+        bg.save();bg.globalAlpha*=visibility;
+        bg.translate(x,y);bg.rotate(.089*Math.sin(t*1.54+k*.71)+.083*wave*Math.sin(t*3+k*.4));
         lampCord(mosaic,drop,160,2.5,'#0b1520');
         bg.translate(0,drop);
         if(wetLight){
           // Lanterns below the roofline pool a little light on the rain.
           const flicker=.91+.06*Math.cos(t*3+k)+.03*Math.sin(t*5+first+j);
           bg.save();bg.globalCompositeOperation='lighter';
-          bg.globalAlpha=(mosaic?.38:.24)*flicker;
+          bg.globalAlpha*=(mosaic?.38:.24)*flicker;
           bg.drawImage(beamArt(mosaic?'gold':'opal'),-62,16,124,188);
           bg.restore();
         }
@@ -1300,7 +1315,7 @@
     bg.save();bg.translate(x,y);
     const breath=.008*Math.sin(2*t+kind);
     bg.translate(0,-67*breath);bg.scale(1,1+breath);
-    bg.drawImage(patron(kind),-44,-22,94,119);
+    if(!window.RainPier?.coat(bg,[3,5,4][kind],t,1,.025*Math.cos(t)))bg.drawImage(patron(kind),-44,-22,94,119);
     // The elbow pivots at the cuff. The glass stays upright until its
     // lip reaches the mouth; a short pause separates each sip.
     const sip=kind?ease((Math.sin(t*1.17)-.18)/.79):0;
@@ -1563,7 +1578,7 @@
   }
   function readPaper(x,y,t){
     bg.save();bg.translate(x,y);
-    bg.drawImage(reader(),-43,-26,94,122);
+    if(!window.RainPier?.coat(bg,1,t,1,.072+.095*Math.sin(t*1.25)))bg.drawImage(reader(),-43,-26,94,122);
     bg.translate(18,35);bg.rotate(-.05+.084*Math.sin(t*1.25));
     bg.drawImage(gazette(),-8,-28,53,43);
     const beat=wrap(t,8.3);
@@ -1802,7 +1817,9 @@
       bg.save();bg.beginPath();bg.rect(left+1,62,right-left-2,36);bg.clip();
       bg.translate((left+right)/2,98);bg.scale((p===2?-1:1)*400*h/(184*w),.5);
       bg.rotate(Math.sin(t*1.6+j*5)*.06);
-      bg.globalAlpha*=.76;bg.drawImage(patron(p===2?2:1),-44,p===1?-53:-60,94,119);
+      bg.globalAlpha*=.76;
+      bg.translate(0,p===1?-31:-38);
+      if(!window.RainPier?.coat(bg,p===2?4:5,t+j))bg.drawImage(patron(p===2?2:1),-44,-22,94,119);
       bg.restore();
     }
     if(wetLight){
@@ -2436,7 +2453,8 @@
       const swing=kind<2?-.16*Math.cos(angle-.08)-.02:-.32*Math.cos(angle-.14);
       bg.save();bg.translate(5,-19);bg.rotate(.43*Math.cos(angle-.13)-.04);
       bg.drawImage(farSleeve(),-5,-2,19,32);bg.restore();
-      bg.drawImage(commuter(kind,!near),-34,-42,68,79);
+      if(window.RainPier?.loaded)RainPier.torso(bg,[5,2,3,4][kind],-5,-19,44,.02,.032*Math.cos(angle));
+      else bg.drawImage(commuter(kind,!near),-34,-42,68,79);
       // Arm and step oppose one another. The case lags the shoulder
       // and stays upright as it swings about the hand.
       bg.translate(-5,-19);bg.rotate(swing);
@@ -3893,7 +3911,9 @@
   }
   function salute(x,y,age){
     bg.save();bg.translate(x,y);
-    bg.drawImage(signalman(),-18,-21,36,52);
+    bg.save();bg.translate(0,-8);
+    if(!window.RainPier?.coat(bg,2,age,.61,0,false))bg.drawImage(signalman(),-18,-13,36,52);
+    bg.restore();
     bg.translate(-3,1);
     bg.rotate(-1.9+ease((age-.81)/.46)*(1.24+.29*Math.cos(age*7.6)));
     bg.scale(-.62,.62);
@@ -4003,7 +4023,7 @@
       bg.save();bg.translate(52+56*i,657);
       bg.scale(k,k);bg.globalAlpha=fill*(.56+.44*lift);
       glow(bg,0,-62,69,'#ffb55764');
-      bg.drawImage(lastPassenger(i),-36,-125,72,128);
+      if(!window.RainPier?.standing(bg,[5,4,3][i],t+i))bg.drawImage(lastPassenger(i),-36,-125,72,128);
       bg.translate(-6,-76+Math.sin(t*2+i));
       bg.rotate(.66-.97*lift+.036*Math.sin(t*3+i));
       bg.drawImage(ticketSkiff(i),-19,-24,80,80);bg.restore();
@@ -4451,7 +4471,7 @@
       bg.stroke();bg.restore();
     }
     bg.save();bg.translate(0,near);
-    if(zone===1)market(stillAir?4.1:t,cam,(s.p?.x??0)-cam);
+    if(zone===1)market(stillAir?4.1:t,cam,(s.p?.x??0)-cam,s.level.hooks||[],near);
     if(zone===2)switchyard(cam,t,dx,gridPower(s));
     if(zone===3)tollhouse(cam,t,tollAnchor(s,cam));
     if(zone===2||zone===3)trackWatch(s,cam,stillAir?2.1:t);
@@ -4758,6 +4778,11 @@
   function windowWalker(yaw=0,step=0,variant=0){
     const c=bg,{sin,cos,abs}=Math,ink='#1c1423',orange='#e39350';
     const front=sin(yaw),dir=cos(yaw),head=cos(yaw+.32*front*front);
+    if(window.RainPier?.loaded){
+      c.save();c.translate(0,-32+.8*cos(step*2));c.scale((dir<0?-1:1)*(1-.17*abs(front)),1);
+      RainPier.coat(c,variant?2:3,step*.43,.51,.049*front);
+      c.restore();return;
+    }
     const spread=7.3+4.3*abs(front);
     const coat=variant?'#243141':'#582930';
     function shape(color,...v){
@@ -7083,6 +7108,7 @@
   }
   let pendingTitle=-1;
   function prime(index=0){
+    if(index>=14)return window.RainMortalCity?.prime(index);
     if(index>=7)empireImage(index-7);
     if(!Number.isInteger(index)||!painters[index])index=0;
     pendingTitle=index;
@@ -7097,6 +7123,11 @@
   function prepareDistrict(index,fromTitle=false){
     const from=skies[district];
     district=index;epoch++;
+    if(index>=14){
+      // Bake the coming passage during idle time, long before the last fight.
+      if(index<20)queuePaint(index,[()=>arcadeBay(index)]);
+      return window.RainMortalCity?.prime(index);
+    }
     if(index>=6)window.RainEmpire?.prime(index);if(index>=7){empireImage(index-7);if(index<13)empireImage(index-6)}
     for(const key in cutouts){
       // Retire obsolete full-size light masks. Keep the five cropped
@@ -7260,6 +7291,7 @@
   function arcadeBay(route){
     return cutout('han'+route,400,650,(c,p,l)=>{
       const box=(x,y,w,h,ink)=>{c.fillStyle=ink;c.fillRect(x,y,w,h)};
+      if(route>=14)return window.RainMortalCity.arcadeBay(c,route,p,l);
       const trim=['#95513a','#327580','#92412c','#536984','#326268','#544569','#324466','#396278','#987838','#7b4c79','#327580','#81492b','#963749'][route];
       // A section belongs to its district. Keep the opening clear for
       // the parallax street, and all heavy pigment work in this cached plate.
@@ -7453,6 +7485,7 @@
   // Every opening is a window onto a local interior, not a new solid platform.
   // Keep the geometry continuous across the sim's handoff, including light cues.
   function galleryPlate(route){
+    if(route>=14)return window.RainMortalCity.room(route+1)||window.RainMortalCity.room(route)||images.harbor;
     switch(route){
       case 1: return images.station;
       case 2: return images.station;
@@ -7470,7 +7503,8 @@
   const walkTones=['#ffbc64','#96fff1','#ffbe67','#ff5754','#61edbd','#70dbf9','#ffac6b','#ffc275','#ffa2d1','#5ffacc','#81c9ff','#ff7124','#ffc34a'];
   function choiceInk(route,state){
     const choice=state?.journey?.choice;
-    return choice==='ember'?'#ff6743':choice==='tide'?'#55f1e4':walkTones[route];
+    if(choice==='ember'||choice==='tide')return choice==='ember'?'#ff6743':'#55f1e4';
+    return route>=14?window.RainMortalCity.palette(route+1).neon:walkTones[route];
   }
   // The three travellers from the last crossing raise their paper boats
   // in turn. Later chapters remember how many people were rescued.
@@ -7481,7 +7515,7 @@
       const age=ease((near-.1*j)*1.55),k=[.72,.54,.79][j];
       bg.save();bg.translate((j-(n-1)/2)*53,0);bg.scale(k,k);
       bg.drawImage(shoeShadow(),-24,-4,48,8);
-      bg.drawImage(lastPassenger(j),-36,-125,72,128);
+      if(!window.RainPier?.standing(bg,[5,4,3][j],tt+j))bg.drawImage(lastPassenger(j),-36,-125,72,128);
       bg.translate(-6,-76+Math.sin(tt*2+j));
       bg.rotate(.61-.98*age+.036*Math.sin(tt*3+j));
       bg.drawImage(ticketSkiff(j),-19,-24,80,80);
@@ -7502,6 +7536,10 @@
     const pan=Math.max(0,Math.min(274,(-left-890)*.09));
     bg.save();bg.beginPath();bg.rect(2300,0,1400,650);bg.clip();
     bg.fillStyle='#111627';bg.fillRect(2300,0,1400,650);
+    if(route>=14){
+      window.RainMortalCity.passage(bg,route,left,t,image);
+      bg.restore();return;
+    }
     bg.drawImage(image,2210-pan,0,1840,765);
     bg.fillStyle=route===9||route===4?'#02192357':'#0c13244a';bg.fillRect(2300,0,1400,650);
     if(route===1){
@@ -7622,6 +7660,7 @@
     const close=ease(1-Math.abs(player-mid)/493);
     const pulse=.88+.12*Math.sin(t*2+i*2.3);
     const hue=choiceInk(route,state);
+    if(route>=14)return window.RainMortalCity.fixture(bg,route,i,mid,t,player,hue);
     if(route===1||route===2){
       if(i===1||i===9){
         bg.save();bg.translate(mid,0);bg.scale(1.08,1.08);
@@ -7728,7 +7767,7 @@
     if(!choice||player<1100||player>5450)return;
     const overWater=route===0||route===3,ember=choice==='ember';
     const age=stillAir?5:Math.max(0,(s.time||0)-(s.journey.burst??0));
-    const strength=ease((5450-player)/448)*ease((player-1100)/106);
+    const strength=ease(((route>=14?4935:5450)-player)/448)*ease((player-1100)/106);
     const color=ember?'#ff6743':'#55f1e4',aura=ember?'#ff6743a8':'#55f1e4a8';
     const hue=ember?'red':'ice';
     const start=overWater?120:700,step=overWater?720:400;
@@ -7773,6 +7812,11 @@
       giftGlow(left,floor,t,route,state,player);return}
     const tt=stillAir?4.1:t;left0=left;
     bg.save();bg.translate(left,floor-650);
+    if(route>=14){
+      // Close both ends of the image vertically as well as horizontally.
+      // Even a jump past the deck lip cannot reveal the skyline swapping.
+      bg.fillStyle='#0a1524';bg.fillRect(2300,-720,1400,2090);
+    }
     courtWindow(route,left,tt,player,state);
     // Only the central 1400 units are enclosed. The rest frames the live skyline.
     for(let i=0;i<12;i++){
@@ -7785,7 +7829,8 @@
       arcadeDetail(route,i,mid,tt,player,state);
     }
     if(left+1500<1280&&left+4500>0)bg.drawImage(passageShade(),1500,0,3000,650);
-    mouthAir(2300,1,tt,route);mouthAir(3700,-1,tt,route+3);
+    if(route<14||route>=15&&route<=17)mouthAir(2300,1,tt,route);
+    if(route<=16)mouthAir(3700,-1,tt,route+3);
     bg.restore();
     giftGlow(left,floor,t,route,state,player);
   }
@@ -7852,10 +7897,11 @@
     if(link&&s.cleared&&!incoming){catKeep=(link.start+820-cam-640)*z+640;catReach=s.index%3===2?360:210;catFloor=link.floor+shift}
     const vista=beyond?nextView(s):s;
     if(district!==vista.index)prepareDistrict(vista.index);
-    if(!beyond)approach(s.index,cam,link,s.cleared);
+    if(!beyond&&s.index<14)approach(s.index,cam,link,s.cleared);
     if(!incoming&&local>-3698&&local<-3582){
       bg.fillStyle='#101728';bg.fillRect(0,0,1280,720);
-    }else panorama(vista,beyond?local:cam,t);
+    }else if(vista.index>=14)window.RainMortalCity?.draw(bg,vista,beyond?local:cam,t,view.rise);
+    else panorama(vista,beyond?local:cam,t);
     // On the crossing look south, away from the bridge itself.
     if(((s.index===3&&!incoming&&s.cleared)||(s.index===4&&incoming))&&local>-7300&&local<0){
       const fade=ease(Math.min((local+7300)/1300,-local/1050));
@@ -7870,7 +7916,7 @@
     bg.save();bg.translate(640,0);bg.scale(z,z);bg.translate(-cam-640,shift);
     const power=gridPower(s);
     if(wetLight&&s.rides&&(s.index===0||s.index===5))transitReflection(s,cam,t);
-    if(!incoming&&!beyond)boroughs.crown(s,view.left,view.right,t);
+    if(s.index<14&&!incoming&&!beyond)boroughs.crown(s,view.left,view.right,t);
     for(const p of s.level.platforms)if(p.x+p.w>view.left-93&&p.x<view.right+(wetLight&&p.kind==='train'?340:93)){
       if(p.moored||window.RainGround?.skin(s.level,p))continue;
       const far=link&&p.x>=link.origin-2400;

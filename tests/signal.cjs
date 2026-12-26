@@ -44,9 +44,20 @@ for(const hz of [60,90,120,165,240])for(let i=0;i<14;i++){
  }
  if(!a.done){console.log('FAIL',i,a.kind,hz,a.hits,p.action,p.y,a.phase);continue}
  if(s.level.bossKind){
-   assert(a.claimed);s.boss={};p.hp=0;s.emit('hurt',{lethal:true});assert.equal(p.hp,1);p.hp=0;s.emit('hurt',{lethal:true});assert.equal(p.hp,0);block++
+   assert(a.claimed);
+   const next=RainSim.create(i,{});
+   RainSignal.create(next,{ids:[a.id]});RainSignal.retry(next,s);
+   assert(next.signal.claimed,'unused ward must survive lantern retry');
+   s.boss={};p.hp=0;s.emit('hurt',{lethal:true});assert.equal(p.hp,1);p.hp=0;s.emit('hurt',{lethal:true});assert.equal(p.hp,0);
+   RainSignal.create(next,{ids:[a.id]});RainSignal.retry(next,s);
+   assert(!next.signal.claimed,'ward only blocks once');block++
  }else if(i%2){assert.equal(s.arenas[0].plan.length,1);assert(!paid[0].thinned);assert.equal(p.hp,3);heals++}
- else{assert.equal(s.arenas[0].plan.length,2);assert(paid[0].thinned);seal++}
+ else{
+   assert.equal(s.arenas[0].plan.length,2);assert(paid[0].thinned);
+   const next=RainSim.create(i,{});
+   next.arenas=[{...s.arenas[0],plan:[['guard'],['guard'],['guard']]}];
+   RainArena.restore(next,s);assert.equal(next.arenas[0].plan.length,2);seal++;
+ }
  assert.equal(paid.length,1);wins++;
 }
 console.log({wins,block,seal,heals});assert.equal(wins,70);

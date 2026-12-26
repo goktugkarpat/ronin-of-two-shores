@@ -28,7 +28,8 @@
   const NAMES=Object.keys(COATS);
   // One shy stray to find on every street.
   const STRAYS=[['PASHA','sarman'],['OLIVE','zeytin'],['SMOKE','duman'],['BEAD','van'],['BUTTON','smokin'],['CAPTAIN','emektar'],['PATCH','calico'],
-    ['BARNACLE','kupeli'],['SULTAN','van'],['BIBER','kaplumbaga'],['MEDUSA','zeytin'],['SWITCH','tekir'],['EMBER','sarman'],['MOONLIGHT','duman']];
+    ['BARNACLE','kupeli'],['SULTAN','van'],['BIBER','kaplumbaga'],['MEDUSA','zeytin'],['SWITCH','tekir'],['EMBER','sarman'],['MOONLIGHT','duman'],
+    ['FIG','tekir'],['THIMBLE','calico'],['RIVET','duman'],['TANGO','smokin'],['PIXEL','van'],['MOSS','kaplumbaga'],['BEACON','sarman']];
   let cats=[],street=null,last=0,friend=null,planters=[],box=null,hearts=[],thief=null,theftAt=0,sayAt=-9;
   const spot={on:false,x:0,y:0,at:0,any:false};
 
@@ -62,6 +63,11 @@
     const ok=[],ledges=[],end=L.link&&typeof L.link.start==='number'?L.link.start-30:L.exit?L.exit.x-70:(L.width||1e9);
     for(const b of L.platforms){
       if(b.x+96>=end||b.x<0||!steady(b))continue;
+      if(index>=14){
+        if(b.x>=L.arenaX||b.block||b.solid||L.arenas?.some(a=>a.x0>=b.x&&a.x0<b.x+b.w))continue;
+        // No animals on the express lift, shell range or beside the hounds.
+        if(!b.thin&&((index===14||index===18)&&b.x===0||index===19&&(b.x<5100||b.kind==='cistern')))continue;
+      }
       // Passages past the exit keep their own cat (rain/passage.js).
       if(b.thin){if(b.w>=130)ledges.push(b)}else if(b.w>=150)ok.push(b);
     }
@@ -71,7 +77,7 @@
     const deal=NAMES.slice();for(let i=deal.length-1;i>0;i--){const j=floor(next()*(i+1));[deal[i],deal[j]]=[deal[j],deal[i]]}
     let dealt=0;const coat=()=>deal[dealt++%deal.length];
     let span=0;for(const q of ok)span=max(span,q.x+q.w);
-    const want=max(min(6,max(4,2+floor(ok.length/3))),min(13,floor(span/1500+.5)));
+    const want=[4,7,4,5,3,3,5][index-14]??max(min(6,max(4,2+floor(ok.length/3))),min(13,floor(span/1500+.5)));
     const roles=['sit','walk','groom','sleep','stretch','bat','loaf'];
     const turn=floor(next()*7);
     const taken=alive()?.spots?.(s)||[];
@@ -93,7 +99,7 @@
       let b=ok[0],first=false,near=1e9;
       for(const q of ok){let d=abs(q.x+q.w/2-tx);for(const c of cats)if(c.b===q)d+=900;if(d<near){near=d;b=q}}
       // The first cat waits where the street begins, inside the opening screen.
-      if(i===0&&L.spawn)for(const q of ok)if(L.spawn.x>=q.x&&L.spawn.x<=q.x+q.w&&abs(q.y-L.spawn.y)<6){b=q;first=true;break}
+      if(i===0&&L.spawn&&index<14)for(const q of ok)if(L.spawn.x>=q.x&&L.spawn.x<=q.x+q.w&&abs(q.y-L.spawn.y)<6){b=q;first=true;break}
       const hi=min(b.x+b.w-36,end-60);
       if(hi<b.x+40)continue;
       let best=0,score=-1;
@@ -119,6 +125,7 @@
     const potted=new Set();
     for(const c of cats){
       const b=c.b;if(potted.has(b)||b.w<240)continue;
+      if(index>=14&&(![14,15,17].includes(index)||b.x===0&&index!==15))continue;
       let best=0,score=-1;
       for(let k=0;k<12;k++){
         const x=b.x+62+next()*(min(b.w-124,end-60-b.x-62));
@@ -132,7 +139,7 @@
     let mom=null;
     for(let i=1;i<cats.length&&!mom;i++)if(cats[i].role!=='walk'&&cats[i].b.w>=220)mom=cats[i];
     if(!mom&&cats.length>1)mom=cats[1];
-    if(mom){
+    if(mom&&(index<14||[15,17,20].includes(index))){
       mom.size=1.1;mom.mom=1;if(mom.role==='sleep')mom.role='groom';
       const b=mom.b,side=mom.x+92<min(b.x+b.w-40,end-40)?1:-1,x=clamp(mom.x+side*72,b.x+40,b.x+b.w-40);
       box={b,bx:b.x,x,kits:[],peep:0,seed:floor(next()*999)};
@@ -145,11 +152,16 @@
       const k=make(b,clamp(x+side*46,b.x+24,b.x+b.w-24),-side,'kit',seed^990077,next,.6,coat());
       k.kit=1;k.wait=1+next()*2;cats.push(k);
     }
+    // Leave the high token and the memory clear. A hidden stray can still sit
+    // at the left end of the memory shelf, out of the shortcut's doorway.
+    const memory=index>=14&&L.pickups?.find(q=>q.kind==='relic');
+    const shelf=memory&&ledges.find(b=>memory.x>b.x&&memory.x<b.x+b.w&&abs(memory.y+49-b.y)<3);
+    const sign=index>=14&&s.rides?.[L.niche];
     // Roof walkers: ledges, signs and galleries above the street.
     let walkers=0;
     for(let i=0;i<ledges.length&&walkers<6;i++){
       const b=ledges[floor((i+.5)*max(1,ledges.length/6))%ledges.length];
-      if(cats.some(c=>c.b===b))continue;
+      if(b===shelf||b===sign||cats.some(c=>c.b===b))continue;
       const c=make(b,b.x+30+next()*(b.w-60),next()<.5?-1:1,b.w>=200&&next()<.6?'walk':'ledge',seed^(i*6151+5),next,0,coat());
       c.high1=1;cats.push(c);walkers++;
     }
@@ -157,19 +169,20 @@
     const [title,fur]=STRAYS[index]||STRAYS[0];
     let den=null,score=-1e9;
     for(const b of ledges.concat(ok)){
-      if(cats.some(c=>c.b===b&&(b.w<300||c.role==='ledge')))continue;
+      if(b===shelf&&L.park?.some(q=>q.type==='door'&&q.y2===b.y))continue;
+      if(b===sign||cats.some(c=>c.b===b&&(b.w<300||c.role==='ledge')))continue;
       if(L.spawn&&abs(b.x+b.w/2-L.spawn.x)<900)continue;
       let below=0;for(const q of ok)if(q.x<b.x+b.w&&q.x+q.w>b.x)below=max(below,q.y-b.y);
       const v=(b.thin?160:0)+min(420,below)+next()*170;
       if(v>score){score=v;den=b}
     }
-    if(den&&index<STRAYS.length&&!reduced&&index!==999){
-      const x=den.thin?den.x+den.w*(.3+next()*.4):min(den.x+den.w-46,end-60);
+    if(den&&index<STRAYS.length&&index!==999){
+      const x=den===shelf?den.x+53+next()*(memory.x-den.x-185):den.thin?den.x+den.w*(.3+next()*.4):min(den.x+den.w-46,end-60);
       const c=make(den,x,-1,'stray',seed^424243,next,1.04,fur);
       c.stray='stray-'+index;c.title=title;c.found=!!s.strays?.includes(c.stray);cats.push(c);
     }
     // Reduced motion: every cat simply sits and blinks.
-    if(reduced)for(const c of cats){c.stand=0;c.loaf=0;c.mode='sit'}
+    if(reduced)for(const c of cats){c.stand=0;c.loaf=0;c.mode='sit';if(c.stray)c.front=1}
     else for(const c of cats)if(c.role==='sleep'){c.curl=1;c.sleep=1}
   }
 
@@ -188,13 +201,14 @@
     c.mode=c.role==='walk'?'walk':'sit';c.tm=0;c.wait=3+rnd(c)*5;
     if(c.role==='walk'&&c.pace===0)c.face=c.x<c.b.x+c.b.w/2?1:-1;
   }
-  function walkTo(c,x,speed,dt){
+  function walkTo(c,x,speed,dt,facing=0){
     const d=x-c.x,b=c.b;
     if(abs(d)<1.5){c.pace=0;return true}
-    c.face=d<0?-1:1;
-    const v=min(speed*dt*max(0,c.face*cos(c.yaw)),abs(d))*c.face;
+    const dir=d<0?-1:1;
+    c.face=facing||dir;
+    const v=min(speed*dt*max(0,c.face*cos(c.yaw)),abs(d))*dir;
     const pos=c.x;
-    c.x=clamp(c.x+v,b.x+20,b.x+b.w-20);c.pace=abs(c.x-pos)>0?1:0;c.step+=abs(c.x-pos)*(c.run>.5?BOUND:GAIT)/(c.size*SCALE);
+    c.x=clamp(c.x+v,b.x+20,b.x+b.w-20);c.pace=abs(c.x-pos)>0?1:0;c.step+=(c.x-pos)*c.face*(c.run>.5?BOUND:GAIT)/(c.size*SCALE);
     return abs(x-c.x)<1.5;
   }
   function love(c,n=1){
@@ -211,6 +225,16 @@
     return best;
   }
 
+  // The reward is independent of the animation preference.
+  function meetStray(s,c,level,dist,foe){
+    if(c.found||!level||dist>=74||foe||c.b.goneUntil)return false;
+    c.found=true;
+    if(!reduced){c.tm=0;love(c,7);c.shine=1}
+    say('meow',c,0);
+    s.emit?.('stray',{id:c.stray,name:c.title,amount:s.index>=14?1:2,x:c.x,y:c.b.y-40});
+    return true;
+  }
+
   function advance(dt,s){
     const p=s.p,world=reduced?null:alive();
     const birds=world?.landed?.(s)||null,lights=world?.lights?.(s)||null,stall=world?.stall?.(s)||null;
@@ -222,7 +246,14 @@
       c.blinkIn-=dt;
       if(c.blinkIn<0){c.blinkIn=reduced?4+rnd(c)*3:2.2+rnd(c)*4.5;c.blink=1}
       c.blink=max(0,c.blink-dt*(reduced?2.4:5.5));
-      if(reduced)continue;
+      if(reduced){
+        if(c.stray&&!c.found){
+          const level=abs(p.y-b.y)<74&&p.hp>0,dist=abs(p.x-c.x);
+          if(level&&dist<74)meetStray(s,c,level,dist,s.enemies.some(e=>
+            e.hp>0&&!e.dead&&abs(e.y-b.y)<=150&&abs(e.x-c.x)<300));
+        }
+        continue;
+      }
       c.earIn-=dt;if(c.earIn<0){c.earIn=2.5+rnd(c)*6;c.ear=1}
       c.ear=max(0,c.ear-dt*5);
       c.cool=max(0,c.cool-dt);c.rubIn=max(0,c.rubIn-dt);c.hunger-=dt;c.tm+=dt;c.phase+=dt;
@@ -247,7 +278,11 @@
       let stand=0,loaf=0,curl=0,flop=0,rise=0,crouch=0,run=0,hang=0,arch=0,tail=0,groom=0,lick=0,stretch=0,yawn=0,look=0,front=.7,tilt=0;
       let bat=0,sniff=0,sleep=0,peek=0,dip=0,gaze=0,purr=0,flat=0,wag=0;
       c.pace=0;
+      let petting=false;
       const kneel=level&&p.ground&&speed<40&&(p.kneel||p.pose==='crouch');
+      // The crouching hand reaches forward. Leave enough room on the same roof.
+      const side=p.face||(dx<0?1:-1),petX=kneel?clamp(p.x+60*side,b.x+20,b.x+b.w-20):p.x;
+      const canPet=kneel&&(petX-p.x)*side>=36&&abs(p.y-b.y)<24;
       if(c.bolt){
         stand=1;run=1;flat=.8;tail=.25;c.face=c.bolt;c.x+=c.bolt*430*dt;c.pace=1;c.step+=430*dt*BOUND/(c.size*SCALE);c.tm=0;
         if((c.end-c.x)*c.bolt<=0)c.away=true;
@@ -314,7 +349,8 @@
       }else if(c.mode==='steal'){
         // Creep to the stall, one quick reach, and away with the bonito.
         stand=1;
-        if(!stall||foe){c.fish=0;rest(c)}
+        // A frightened vendor can make stall() return a cart on a different roof.
+        if(foe||!c.fish&&(!stall||stall.b!==b||stall.x!==c.stallX)){c.fish=0;rest(c)}
         else if(!c.fish){
           crouch=.85;wag=.5;front=.4;
           if(walkTo(c,stall.x-c.sideOf*stall.reach,38,dt)){
@@ -329,14 +365,23 @@
         stand=1;crouch=.8;sniff=1;tail=.15;if(c.tm>6.5||foe){c.fish=0;c.mode='sit';c.tm=0;c.wait=.6;c.role2=1;rest(c);if(!foe){c.mode='groom';c.wait=4}}
       }else if(c.mode==='pet'){
         // Leaning into the hand; if it goes on long enough, over it goes.
-        purr=1;tail=1;c.face=dx<0?-1:1;front=.55;
-        const roll=c.tm>3.1&&!c.stray;
-        stand=roll?0:1;flop=roll?1:0;tilt=.16*sin(c.tm*3.1);look=.2;
-        const at=p.x-c.face*(roll?66:60);p.petCat={x:c.x+c.face*22,y:b.y-(roll?20:44),at:last};
-        if(!roll&&abs(at-c.x)>3){walkTo(c,at,48,dt);c.face=dx<0?-1:1}
-        if((c.beat=(c.beat||0)-dt)<0){c.beat=.95;love(c)}
-        if(sin(c.tm*2)>.97)say('purr',c,1.6);
-        if(!kneel||dist>96||foe){c.rubIn=4;rest(c);if(roll){c.mode='sit';c.wait=3}}
+        stand=1;tail=1;front=.55;
+        if(!canPet||dist>100||foe){
+          c.rubIn=4;rest(c);if(c.flop>.5){c.mode='sit';c.wait=3}
+        }else{
+          // Come round the shins, then back into reach without turning away.
+          const crossing=(c.x-p.x)*side<18;
+          c.face=crossing?side:-side;
+          if(abs(petX-c.x)>2)walkTo(c,petX,crossing?92:54,dt,c.face);
+          if((c.x-p.x)*side<34||cos(c.yaw)*side>-.75)c.tm=0;
+          else{
+            const roll=c.tm>3.1&&!c.stray;
+            purr=1;stand=roll?0:1;flop=roll?1:0;tilt=.16*sin(c.tm*3.1);look=.2;
+            petting=true;
+            if((c.beat=(c.beat||0)-dt)<0){c.beat=.95;love(c)}
+            if(sin(c.tm*2)>.97)say('purr',c,1.6);
+          }
+        }
       }else{
         const calm=level&&dist<104&&speed<340&&!foe;
         const onDeck=p.hp>0&&abs(p.y-b.y)<210&&p.x>b.x-34&&p.x<b.x+b.w+34;
@@ -349,7 +394,7 @@
           else if(!c.kit&&!foe&&c.cool<=0&&idle&&c.role!=='loaf'&&c.role!=='sleep'
             &&abs(spot.x-c.x)<460&&(spot.any||abs(spot.y-b.y)<130)&&spot.x>b.x+26&&spot.x<b.x+b.w-26){c.mode='sniff';c.tm=0;c.goal=spot.x;spot.on=false}
         }
-        if(kneel&&dist<100&&!foe&&!c.stray&&c.cool<=0){c.mode='pet';c.tm=0;friend=c;say(c.kit?'meow':'purr',c)}
+        if(canPet&&dist<100&&!foe&&!c.stray&&c.cool<=0&&(!friend||friend===c)){c.mode='pet';c.tm=0;friend=c;say(c.kit?'meow':'purr',c)}
         else if(c.mode!=='rub'&&c.mode!=='beside'&&c.mode!=='sniff'&&c.role!=='loaf'&&c.role!=='sleep'&&!c.kit&&!c.stray&&(!friend||friend===c)){
           if(c.still>1.4||c.calm>.55&&c.rubIn<=0){c.mode='rub';c.tm=0;friend=c;say('meow',c,3)}
         }
@@ -361,7 +406,7 @@
           if(l){c.mode='chase';c.tm=0}
           else if(g){c.mode='stalk';c.tm=0;c.prey=g;g.taken=1;c.hunger=24+rnd(c)*20}
           else if(stall&&stall.b===b&&!c.kit&&!thief&&last>theftAt&&stall.fish>0&&abs(stall.x-c.x)<620&&abs(p.x-stall.x)<900){
-            c.mode='steal';c.tm=0;c.wind=0;c.fish=0;c.sideOf=c.x<stall.x?1:-1;thief=c;theftAt=last+34;
+            c.mode='steal';c.stallX=stall.x;c.tm=0;c.wind=0;c.fish=0;c.sideOf=c.x<stall.x?1:-1;thief=c;theftAt=last+34;
             const out=c.sideOf<0?min(b.x+b.w-40,stall.x+300+rnd(c)*120):max(b.x+40,stall.x-300-rnd(c)*120);c.goal=out;
           }
         }
@@ -416,9 +461,7 @@
               if(c.tm>c.wait*2.6&&!reduced){c.mode='stretch';c.tm=0}}
             else if(c.stray){
               if(!c.found){loaf=1;sleep=0;peek=1;front=1;
-                if(level&&dist<74&&!foe&&s.p.hp>0){c.found=1;c.tm=0;love(c,7);say('meow',c,0);c.shine=1;
-                  s.emit?.('stray',{id:c.stray,name:c.title,amount:2,x:c.x,y:b.y-40})}
-                else if(dist<330&&abs(p.y-b.y)<330&&sin(c.tm*1.1)>.985)say('meow',c,5);
+                if(!meetStray(s,c,level,dist,foe)&&dist<330&&abs(p.y-b.y)<330&&sin(c.tm*1.1)>.985)say('meow',c,5);
               }else{
                 front=.9;purr=dist<110&&level?1:0;tail=.2;
                 if(kneel&&dist<80){stand=1;tail=1;tilt=.14*sin(c.tm*3);c.face=dx<0?-1:1;if((c.beat=(c.beat||0)-dt)<0){c.beat=.95;love(c)}}
@@ -468,6 +511,12 @@
       if(c.face!==c.faceWas||hi&&!c.lookHi)c.shine=1;
       c.faceWas=c.face;c.lookHi=hi;c.shine=max(0,c.shine-dt*2.2);
       if(c.mode!=='hop')c.lift=ease(c.lift,0,k);
+      if(petting){
+        // The same two spine sections that carry the painted coat, after
+        // the turn, breathing and roll have settled for this frame.
+        const a=rig(c,last).spine,z=c.size*SCALE,y=b.y+c.row-c.lift;
+        p.petCat={x:c.x+z*a[6],y:y+z*(a[7]-a[8]),backX:c.x+z*a[3],backY:y+z*(a[4]-a[5]),at:last};
+      }
     }
     if(box&&!reduced){
       const dx=abs(p.x-box.x),near=dx<260&&abs(p.y-box.b.y)<90&&!s.enemies.some(e=>e.hp>0&&!e.dead&&abs(e.x-box.x)<320&&abs(e.y-box.b.y)<160);
@@ -971,7 +1020,7 @@
 
   function drawCat(ctx,c,t,reflections,lamps){
     const b=c.b,depth=b.kind==='train'?8:b.thin?10:16,size=c.size*SCALE,y=b.y+c.row;
-    const q=rig(c,t),near=1-min(1,c.lift/40);
+    const q=rig(c,reduced?0:t),near=1-min(1,c.lift/40);
     // A lantern close by warms the side that faces it.
     let warm=0,side=1;
     if(lamps)for(let j=0;j<lamps.length;j++){

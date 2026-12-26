@@ -1333,11 +1333,17 @@ if(tex){
   const minds=new WeakMap();
   function springs(e,t){
     let m=minds.get(e);
-    if(!m||t<m.t)minds.set(e,m={t,v:{},first:true});
+    if(!m||t<m.t||t-m.t>.18)minds.set(e,m={t,v:{}});
     m.dt=min(.06,t-m.t);m.t=t;
     m.to=(name,goal,rate=14)=>{
       const v=m.v[name];
-      return m.v[name]=v===undefined||m.first?goal:goal+(v-goal)*exp(-rate*m.dt);
+      // A second render of a frozen frame must not apply the attack weight again.
+      if(m.dt===0&&v!==undefined)return v;
+      // Do not let secondary easing pull a live hit away from its authored pose.
+      const attack=e.action==='attack';
+      const weight=attack?(name==='rodA'?1:ease((e.progress||0)/(e.move==='chain'?.10:.13))):0;
+      const blend=v===undefined?goal:goal+(v-goal)*exp(-rate*m.dt);
+      return m.v[name]=weight===1?goal:mix(blend,goal,weight);
     };
     return m;
   }
@@ -1425,11 +1431,20 @@ if(tex){
   };
   function dogLeg(c,x,y,fx,fy,hind,far,curl){
     const g=parts.paw?.80:1,U=(hind?32:34)*g,L=(hind?41:37)*g;
-    const [kx,ky]=knee(x,y,fx,fy-5,U,L,hind?-1:1);
+    const [kx,ky]=knee(x,y,fx,fy-(parts.paw?12:5),U,L,hind?-1:1);
     if(parts.paw){
       const q=parts.paw;
-      bone(c,far?q.topFar:q.top,x,y-4,kx,ky+1,33,[.33,.17,.36,.87]);
-      bone(c,far?q.lowFar:q.low,kx,ky,fx+1,fy-4,32,[.36,.10,.56,.95]);return;
+      // The original shaft includes the claws. Cut at the brass ankle
+      // and pivot the pad about that socket, not about the knee.
+      const ay=fy-12;
+      bone(c,far?q.topFar:q.top,x,y-3,kx,ky,31,[.34,.19,.36,.89]);
+      bone(c,far?q.lowFar:q.low,kx,ky,fx,ay,29,[.36,.13,.57,.90]);
+      c.save();c.translate(fx,ay);c.rotate(-.26*curl);
+      c.drawImage(far?q.padFar:q.pad,-6.5,-1.4,17.5,13.55);
+      c.beginPath();c.arc(0,.15,2.6,0,TAU);c.fillStyle=far?'#4a3928':'#9f723d';c.fill();
+      c.strokeStyle=INK;c.lineWidth=.9;c.stroke();
+      line(c,-1.3,-.7,.9,-1.2,far?'#b78651':'#ffe293',1);
+      c.restore();return;
     }
     c.save();if(far){c.globalAlpha*=1}
     const upper=cut('domeA',far?'#6d5238':SAND,.72,far?0:.18),lower=cut('fistA',far?'#23263a':TAR,.5);
@@ -1446,14 +1461,14 @@ if(tex){
   figures.kangal=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action;
     const v=abs(e.vx),fast=ease((v-150)/220),moving=clamp(v/70);
-    const ph=e.stridePx/mix(104,214,fast)%1*TAU;
+    const turn=pivots.get(e)||resting;
+    const strideLength=mix(88,144,fast),ph=footPhase(e,m,strideLength);
     const wind=A==='windup',leap=A==='attack'&&!!e.air&&!e.entry,snap=A==='attack'&&!e.air,rec=A==='recover';
     const flung=A==='launch'||A==='down'||A==='wall'||A==='dead',rise=A==='rise';
     let a=leap?e.air.t:0;
-    const back=(e.vx*e.face)<-20?-1:1;
     // Body: height, pitch and stretch.
     const crouch=wind&&e.move!=='slash'?ease(u*2.2):0;
-    const bob=moving*(1-crouch)*(fast>.4?5*sin(ph):2.2*sin(ph*2));
+    const bob=moving*(1-crouch)*mix(2.2*sin(ph*2),5*sin(ph),fast);
     const sag=A==='stunned'?16:rec?9*(1-u):0;
     const lift=m.to('lift',crouch*19+sag+(rise?14*(1-u):0),18)-bob*.8;
     const pitch=m.to('pitch',leap?mix(-.42,.40,ease(a)):wind?(e.move==='slash'?-.12:.13+.05*u):rec?-.16*(1-u):A==='stunned'?-.32+.05*sin(t*6):0,leap?16:12)
@@ -1474,17 +1489,18 @@ if(tex){
       const low=m.to('low',over&&A!=='launch'?33:0,14)+fold*36-pulse(u,.3,.42,.6)*fold*5;
       c.translate(0,-64+low);c.rotate(spin+fold*.1*(r.dir||-1));c.translate(0,64);
     }else m.to('low',0,30);
-    const low0=parts.paw?13:0,y0=-64+low0+lift*(low0?.72:1);
+    const low0=parts.paw?13:0,y0=-64+low0+lift*(low0?.72:1)+5*turn.hip;
     c.translate(surge,0);
     // Joints in body space, feet in deck space.
     const cp=cos(pitch),sp=sin(pitch),at=(x,y)=>[x*cp-y*sp,y0+x*sp+y*cp];
-    const [sx,sy]=at(33,2),[hx,hy]=at(-40,1);
+    const [sx,sy]=at(31-6*turn.chest,3),[hx,hy]=at(-38+11*turn.hip,2);
     const legs=[];
     for(let i=0;i<4;i++){
       const hind=i>1,far=i%2===0,rootX=hind?hx:sx,rootY=hind?hy:sy;
-      const trot=ph+(i===0||i===3?PI:0),gallop=ph+(hind?PI*.95:0)+(far?.55:0);
-      const q=fast>.5?gallop:trot,span=mix(17,33,fast)*moving;
-      let fx=rootX+(hind?-7:6)+(far?9:-2)*(1-moving)+cos(q)*span*back,fy=-max(0,sin(q))*mix(11,21,fast)*moving,curl=max(0,sin(q))*moving;
+      const shift=mix(i===0||i===3?PI:0,(hind?PI*.95:0)+(far?.55:0),fast);
+      const pad=hind?-47:39,high=mix(11,21,fast);
+      let [fx,fy]=stride(ph+shift,false,pad+(far?9:-2)*(1-moving),strideLength/4,high,moving);
+      let curl=-fy/high;
       if(crouch){fx=mix(fx,rootX+(hind?-13:19)+(far?6:0),crouch);fy*=1-crouch}
       if(leap){
         const out=1-ease((a-.45)/.5);
@@ -1499,33 +1515,39 @@ if(tex){
         fx=rootX+(hind?-14:16)+k+(far?7:0);fy=rootY+(low0?44:56)+k*.4-(over?6:0);curl=.8;
         if(fold){fx=mix(fx,rootX+(hind?-46:47)+(far?8:0),fold);fy=mix(fy,rootY+26,fold)}
       }
+      if(turn.step){
+        // Both pairs exchange planted contacts as the body passes over them.
+        fx=mix(fx,(hind?-1:1)*(far?35:23),turn.step);
+        fy=mix(fy,far?0:-8,turn.step);
+      }
       legs.push([rootX,rootY,fx,fy,hind,far,curl]);
     }
     for(const i of [2,0])dogLeg(c,...legs[i]);
     // Tail: a hard curl over the rump, lashing when it means it.
-    let tx,ty;[tx,ty]=at(-52,-10);
-    let ta=pitch+PI+.62+m.to('tail',wind?.45:leap?-.5:A==='stunned'?-1.1:.12,9)+.16*sin(t*(wind?17:4)+e.seed);
+    let tx,ty;[tx,ty]=at(-52+34*turn.hip,-10-6*turn.hip);
+    let ta=pitch+PI+.62+.88*turn.hip+m.to('tail',wind?.45:leap?-.5:A==='stunned'?-1.1:.12,9)+.16*sin(t*(wind?17:4)+e.seed);
     for(let i=0;i<5;i++){
       put(c,parts.tail[i],tx,ty,ta,.92);
       tx+=cos(ta)*13;ty+=sin(ta)*13;ta+=.72+(leap?-.42:0)+.08*sin(t*5-i);
     }
     c.save();c.translate(0,y0);c.rotate(pitch);
     const flex=1+fast*.05*sin(ph*1)+(leap?.09*sin(PI*a):0);
-    c.scale(flex,1/flex+.012*sin(t*3.4));
+    c.scale(flex*(1-.109*turn.chest),1/flex+.012*sin(t*3.4));
     if(parts.hackles){c.save();c.translate(2,-24);c.scale(1,1+.55*heat+(rec?-.2:0));put(c,parts.hackles);c.restore()}
     put(c,parts.trunk);
     if(heat)glow(c,17,17,20+7*sin(t*38),'#ff7a26',heat*.85);
     c.restore();
-    const [nx,ny]=at(45,-13);
+    const [nx,ny]=at(45-45*turn.head,-13-6*turn.head);
     const na=pitch*.55+head+m.to('nose',wind?.18:v>40?-.05:-.16+.07*sin(t*1.4+e.seed),8)-r.jolt*r.dir*.5;
-    c.save();c.translate(nx,ny);c.rotate(na);
+    c.save();c.translate(nx,ny);c.rotate(na*(1-turn.head));
     if(parts.hound){
       // One painted head and collar: the bite is in the throw of the neck.
       const [ex,ey]=parts.hound.eye,[jx,jy]=parts.hound.jaw,eye=A==='dead'?1-ease(u*3):A==='stunned'?.25+.25*sin(t*23):.5+.5*heat;
-      c.translate(8+(snap?15*pulse(u,.05,.28,.8):0),17);c.rotate(.10-gape*.20);
+      c.translate(8-36*turn.head+(snap?15*pulse(u,.05,.28,.8):0),17);c.rotate((.10-gape*.20)*(1-turn.head));
       const maw=clamp((gape-.2)/.6)*(r.dead?0:1);
-      glow(c,jx-4,jy+7,16+13*maw,'#ff3418',maw);put(c,parts.hound);glow(c,jx,jy+1,9+9*maw,'#ff3a1c',maw*.95);
+      glow(c,jx-4,jy+7,16+13*maw,'#ff3418',maw);frontMask(c,parts.hound,28,-9,turn.head);glow(c,jx,jy+1,9+9*maw,'#ff3a1c',maw*.95);
       beacon(c,ex,ey,'#ff8a1e',heat,eye>.5?1:eye);
+      if(turn.head>=.85)beacon(c,56-ex,ey,'#ff8a1e',heat,ease((turn.head-.85)/.15)*eye);
       if(!calm&&(fast>.4||leap)){c.globalAlpha*=.6*max(fast,leap?1:0);line(c,ex,ey,ex-40,ey-3,'#ff9a3a',1.6)}
       c.restore();
       for(const i of [3,1])dogLeg(c,...legs[i]);
@@ -1556,29 +1578,52 @@ if(tex){
     const at=(x,y)=>[hx+x*cl-y*sl,hy+x*sl+y*cl];
     const leg=i=>{
       const [fx,fy,p=0]=o.feet[i],[x,y]=at(i?3:-3,0),far=!i;
-      const [kx,ky]=knee(x,y,fx,fy-L.foot,L.u,L.l,L.bend??-1);
+      // On the change of lead, open the knees to opposite sides and
+      // bring the toes towards the viewer without displacing either heel.
+      const square=o.square||0;
+      const [kx,ky]=knee(x,y,fx,fy-L.foot,L.u,L.l,mix(L.bend??-1,far?-.26:.26,square));
       bone(c,far?L.topFar:L.top,x,y-4,kx,ky,L.w*(far?.92:1),[.5,.03,.5,.95]);
 const ax=fx-1,ay=fy-L.foot;
       bone(c,far?L.lowFar:L.low,kx,ky-2,ax,ay+2,L.w*.98,[.5,.04,.42,.97]);
       const im=far?L.bootFar:L.boot,w=L.w*1.16,h=w*im.height/im.width;
-      c.save();c.translate(ax,ay);c.rotate(p);c.drawImage(im,-w*.34,L.foot-h+1.5,w,h);c.restore();
+      c.save();c.translate(ax,ay);c.rotate(p);
+      if(square)c.scale(1-.21*square,1);
+      c.drawImage(im,-w*(.34+.16*square),L.foot-h+1.5,w,h);c.restore();
     };
     const arm=i=>{
-      const [X,Y,,b=1]=o.hands[i],[x,y]=at(i?R.sx:R.sx+(R.gap??9),R.sy),far=!i;
-      const [ex,ey]=knee(x,y,X,Y,R.u,R.l,b);
+      const yaw=o.square||0;
+      const [X,Y,,b=1]=o.hands[i],[x,y]=at(i?R.sx:mix(R.sx+(R.gap??9),-R.sx,yaw),R.sy),far=!i;
+      const bend=i&&yaw?mix(b,-1,yaw):b;
+      const [ex,ey]=knee(x,y,X,Y,R.u,R.l,bend);
       bone(c,far?R.topFar:R.top,x,y-7,ex,ey+1,R.w*(far?.9:1),[.5,.02,.48,.9]);
       bone(c,far?R.lowFar:R.low,ex,ey,X,Y,R.w*(far?.74:.82),[.5,.07,.5,.86]);
     };
     o.behind?.(at);
-    arm(0);o.farHeld?.();leg(0);leg(1);
+    const squared=o.square>.48;
+    if(!squared)arm(0);
+    o.farHeld?.();leg(0);leg(1);
     c.save();c.translate(hx,hy);c.rotate(o.lean);o.torso(at);c.restore();
+    if(squared)arm(0);
     o.held?.();arm(1);o.front?.(at);
     return at;
   }
-  // Foot path of one stride: planted half, carried half.
+  // Accumulate only distance travelled since the last pose. A new pace
+  // must never re-time the entire distance covered before a sprint.
+  function footPhase(e,m,span){
+    const distance=e.stridePx||0,delta=distance-(m.distance??distance);
+    m.distance=distance;
+    const sign=e.vx*e.face<0?-1:1;
+    if(m.phase===undefined||delta<0||delta>span)m.phase=distance/span%1*TAU*sign;
+    else m.phase=(m.phase+delta/span*TAU*sign)%TAU;
+    return m.phase;
+  }
+  // A planted boot slides backwards in body space at the exact speed of
+  // the deck. The return arc meets that slope at both ends.
   function stride(ph,far,x,reach,high,on){
-    const q=ph+(far?PI:0);
-    return [x+cos(q)*reach*on,-max(0,sin(q))*high*on,max(0,sin(q))*.5*on-max(0,cos(q))*.18*on];
+    const q=ph/TAU+(far?.5:0),u=(q-Math.floor(q))*2;
+    const s=max(0,u-1),lift=sin(s*PI)**2;
+    const step=u<1?1-2*u:-1+2*ease(s)-2*s*(1-s)*(1-2*s);
+    return [x+step*reach*on,-lift*high*on,lift*(.56-.24*s)*on];
   }
   // Knock-downs for upright figures: pivot at the belt, land on the back.
   function topple(c,e,m,r,mid,thick){
@@ -1672,18 +1717,24 @@ const ax=fx-1,ay=fy-L.foot;
   figures.angler=(c,e,t)=>{
     const B=parts.anglerBust,[ex,ey]=B.eye||[14,-72],[fx0,fy0]=B.creel||[-31,-64];
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action;
-    const on=clamp(abs(e.vx)/50),ph=e.stridePx/92%1*TAU*(e.vx*e.face<0?-1:1);
-    const [ra,rb]=rodPose(e,t,m,u),wind=A==='windup',chain=e.move==='chain';
+    const on=clamp(abs(e.vx)/50),ph=footPhase(e,m,92);
+    const turn=pivots.get(e)||resting;
+    const [angle,bend]=rodPose(e,t,m,u);
+    const ra=mix(angle,-PI/2,turn.arc),rb=bend*(1-turn.arc),wind=A==='windup',chain=e.move==='chain';
     c.save();
     const lying=topple(c,e,m,r,70,27);
     const pull=e.reel?1:0;
-    const lean=m.to('lean',(wind?(chain?-.24:-.14)*ease(u*1.6):A==='attack'?(e.reel?-.30:.24):A==='recover'?.16*(1-u):A==='stunned'?.34+.05*sin(t*5):.08)+on*.05,15)-r.jolt*r.dir*-.26;
+    const lean=(1-turn.chest)*m.to('lean',(wind?(chain?-.24:-.14)*ease(u*1.6):A==='attack'?(e.reel?-.30:.24):A==='recover'?.16*(1-u):A==='stunned'?.34+.05*sin(t*5):.08)+on*.05,15)-r.jolt*r.dir*-.26;
     const dip=m.to('dip',wind?8*ease(u*1.8):pull?13+3*sin(t*13):A==='stunned'?12:A==='recover'?6*(1-u):2,13)+1.2*sin(t*2.6)-on*1.8*abs(sin(ph));
-    const hx=m.to('hx',pull?-10:wind&&chain?-9:A==='attack'?9:0,16)+r.jolt*r.dir*7,hy=-60+dip;
+    const hx=m.to('hx',pull?-10:wind&&chain?-9:A==='attack'?9:0,16)+r.jolt*r.dir*7,hy=-60+dip+5*turn.hip;
     const wide=m.to('wide',pull||wind&&chain?25:A==='attack'?22:A==='stunned'?14:13,14);
-    const f0=stride(ph,true,mix(-wide,-2,on),21,9,on),f1=stride(ph,false,mix(wide,2,on),21,9,on);
+    const f0=stride(ph,true,mix(-wide,-2,on),23,9,on),f1=stride(ph,false,mix(wide,2,on),23,9,on);
     if(lying>.6){f0[0]=-10+7*sin(t*9);f1[0]=14;f1[1]=-7}
-    const hand=[hx+21+cos(ra)*15,hy-27+sin(ra)*13+(A==='stunned'?10:0)];
+    if(turn.step){
+      f0[0]=mix(f0[0],-14,turn.step);f1[0]=mix(f1[0],14,turn.step);
+      f0[1]*=1-turn.step;f1[1]=mix(f1[1],-9,turn.step);
+    }
+    const hand=[hx+21*(1-turn.arc)+cos(ra)*15,hy-27+sin(ra)*13-7*turn.arc+(A==='stunned'?10:0)];
     const off=[hand[0]-cos(ra)*19,hand[1]-sin(ra)*19+2];
     if(pull){off[0]+=6*cos(t*21);off[1]+=6*sin(t*21)}
     const [tx,ty]=rodTip(hand[0],hand[1],ra,rb);
@@ -1703,9 +1754,12 @@ const ax=fx-1,ay=fy-L.foot;
     biped(c,{hip:[hx,hy],lean,feet:[f0,f1],hands:[[...off,0,1],[...hand,0,1]],
       legs:{u:31,l:26,w:25,foot:9,...parts.anglerLeg},arms:{u:25,l:26,w:21,sx:B.arm?.[0]??-11,sy:B.arm?.[1]??-41,gap:B.arm?.[2],...parts.anglerArm},
       torso(){
-        put(c,parts.anglerBust);
+        c.save();c.scale(1-.085*turn.chest,1);
+        c.translate(-9*turn.head,-3*turn.chest);
+        frontMask(c,parts.anglerBust,9,-68,turn.head);
         const eye=A==='dead'?1-u*2:.5+.5*(wind?u:0);if(B.eye)beacon(c,ex,ey,'#25e6f2',wind?u:0,A==='dead'?eye:1);else glow(c,ex,ey,6+7*(wind?u:0),'#25e6f2',eye);
-        glow(c,fx0,fy0,17,'#25e6f2',.28+.1*sin(t*3));
+        if(turn.head>.4)beacon(c,18-ex,ey,'#25e6f2',0,ease((turn.head-.4)/.6));
+        glow(c,fx0,fy0,17,'#25e6f2',.28+.1*sin(t*3));c.restore();
       },
       held:rod});
     // The resting line droops from the tip with the lure swinging on it.
@@ -1720,7 +1774,7 @@ const ax=fx-1,ay=fy-L.foot;
   };
   cues.angler=(c,e,t)=>{
     // The live line is drawn in the street: it reaches past the figure.
-    const m=minds.get(e),tip=m?.tip||[60,-120],f=e.face,x0=tip[0]*f,y0=tip[1];
+    const m=minds.get(e),tip=m?.tip||[60,-120],f=pivots.get(e)?.shown??e.face,x0=tip[0]*f,y0=tip[1];
     const p=e.reel&&window.RainNewFoes.prey;
     let x,y;
     if(p){x=p.x-e.x;y=p.y-88-e.y}
@@ -1772,32 +1826,64 @@ const ax=fx-1,ay=fy-L.foot;
   };
   // Small enough to be carried, so the pose is a function of the seat.
   function drawCirak(c,o){
-    const {t,on=0,ph=0,seat=false,aim=0,toss=0,wide=9,lean=0,hx=0,hy=-45,r={jolt:0,dir:1},rocket=true,lying=0,kick=0}=o;
-    const B=parts.cirakBust;
-    const f0=seat?[hx+15,hy+30+2*sin(t*3)]:stride(ph,true,mix(-wide,0,on),22,12,on);
-    const f1=seat?[hx+21,hy+31+2*sin(t*3+1)]:stride(ph,false,mix(wide,0,on),22,12,on);
-    if(lying>.6){f0[0]=-9+8*sin(t*11);f0[1]=-4;f1[0]=11;f1[1]=-9}
-    // toss: 0 rest, 0..1 wind back, 1..2 through the throw.
+    const {t,on=0,ph=0,seat=false,toss=0,wide=9,hy=-45,rocket=true,lying=0}=o;
     const back=clamp(toss),out=clamp(toss-1);
-    const a=out?mix(-2.5,.25,ease(out*2.2)):mix(.4,-2.5,ease(back));
-    const hand=[hx+2+cos(a)*31,hy-32+sin(a)*31];
-    const off=out?[hx-9,hy-12]:[hx+22,hy-30-8*back];
-    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],hands:[[...off,0,1],[...hand,0,a<-1.4?-1:1]],
+    const reach=ease((back-.62)/.36)*(1-ease(out/.57));
+    const [rx,ry]=o.launch||[16,-98];
+    const hx=(o.hx||0)+reach*(seat?clamp((rx-26)*.76,0,28):0);
+    // Keep the fuse and its aim line clear of the goggle silhouette.
+    const lean=mix(o.lean||0,clamp((rx-hx-34)/65,-.30,.12),reach);
+    const blaze=back*(1-ease(out/.46));
+    const B=parts.cirakBust,turn=o.turn||resting,face=turn.shown||1;
+    const draw=turn.arc;
+    const f0=seat?[hx+15,hy+30+2*sin(t*3)]:stride(ph,true,mix(-wide,0,on),24.5,12,on);
+    const f1=seat?[hx+21,hy+31+2*sin(t*3+1)]:stride(ph,false,mix(wide,0,on),24.5,12,on);
+    if(lying>.6){f0[0]=-9+8*sin(t*11);f0[1]=-4;f1[0]=11;f1[1]=-9}
+    // Cock, reach the take-off point and follow through. A loaded
+    // rocket belongs to the hand right up to the projectile's first tick.
+    const a=mix(mix(.4,-2.42,ease(back/.64)),.4,ease(out/.56));
+    const gripX=mix(4,seat?12:7,reach),gripY=mix(-3,seat?-14:-9,reach);
+    const hand=[mix(hx+2+cos(a)*31,rx-gripX,reach),mix(hy-32+sin(a)*31,ry-gripY,reach)];
+    const tuck=ease((back-.42)/.56)*(1-ease(out));
+    const off=[hx+22-22*tuck,hy-30+14*tuck];
+    if(draw){
+      // The rockets stay strapped to his back. Carry the one in his
+      // hand across the belt, below both lenses, as he changes grip.
+      const grip=face*turn.to;
+      hand[0]=mix(hand[0],hx-6+2*grip,draw);hand[1]=mix(hand[1],hy-14,draw);
+      off[0]=mix(off[0],hx+9,draw);off[1]=mix(off[1],hy-21,draw);
+      f0[0]=mix(f0[0],-11,turn.hip);f1[0]=mix(f1[0],11,turn.hip);
+      f1[1]-=5*turn.step;
+    }
+    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],square:draw,hands:[[...off,0,1],[...hand,0,1-2*ease((-a-.94)/.91)*(1-reach)]],
       legs:{u:24,l:18,w:19,foot:7,...parts.cirakLeg},arms:{u:B.arm?22:19,l:B.arm?22:19,w:16,sx:B.arm?.[0]??-8,sy:B.arm?.[1]??-34,gap:B.arm?.[2]??12,...parts.cirakArm},
-      torso(){put(c,B);if(B.eye)beacon(c,...B.eye,'#ff9a2c',back,lying?.4:1);else glow(c,16,-61,7+6*back,'#ff9a2c',.5+.4*back)},
+      torso(){
+        if(parts.cirakFront&&turn.head>.56){
+          put(c,parts.cirakFront,3*(1-turn.chest));
+          const d=face*turn.to;
+          c.save();c.scale(d,1);c.beginPath();c.moveTo(0,-98);c.quadraticCurveTo(18,-104,18,-82);
+          c.strokeStyle=INK;c.lineWidth=3;c.stroke();c.strokeStyle='#efb755';c.lineWidth=1.45;c.stroke();
+          line(c,18,-84,18+2*sin(t*27),-76,'#ffb441',3);c.restore();
+          for(const k of [-1,1])beacon(c,k*7.4,-63.5,'#ff992b',back,1);
+        }else if(B.eye){put(c,B);beacon(c,...B.eye,'#ff9a2c',blaze,lying?.4:1)}
+        else{put(c,B);glow(c,16,-61,7+6*back,'#ff9a2c',.5+.4*back)}
+      },
       held(){
-        if(rocket&&(back>.02||!toss)&&!out){
-          const ra=a-.2;put(c,parts.rocket,hand[0]+4,hand[1]-3,back?ra*.35-.4:-.7,.95);
-          if(back>.35){const fx=hand[0]-15,fy=hand[1]+5;glow(c,fx,fy,8+4*sin(t*40),'#ffb040',.9);for(let i=0;i<3;i++)line(c,fx,fy,fx-4-5*hash(i+Math.floor(t*40)),fy+6*(hash(i*3+Math.floor(t*40))-.4),'#fff1b0',1)}
+        if(rocket&&!out){
+          const ra=mix(mix(-.7-.89*ease(back/.64),seat?-.82:-1.08,reach),-PI*.5-.22*face*(turn.to||1),draw);
+          const centerX=hand[0]+gripX+2*draw,centerY=hand[1]+gripY;
+          put(c,parts.rocket,centerX,centerY,ra,.95);
+          if(back>.35){const fx=centerX-20*cos(ra),fy=centerY-20*sin(ra);glow(c,fx,fy,8+4*sin(t*40),'#ffb040',.9);for(let i=0;i<3;i++)line(c,fx,fy,fx-4-5*hash(i+Math.floor(t*40)),fy+6*(hash(i*3+Math.floor(t*40))-.4),'#fff1b0',1)}
         }
       }});
   }
   figures.cirak=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action;
-    const on=clamp(abs(e.vx)/90),ph=e.stridePx/98%1*TAU*(e.vx*e.face<0?-1:1);
+    const on=clamp(abs(e.vx)/90),ph=footPhase(e,m,98);
     c.save();const lying=topple(c,e,m,r,52,24);
     const air=e.drop?1:0;
-    drawCirak(c,{t,on,ph,lying,r,
+    const turn=pivots.get(e)||resting;
+    drawCirak(c,{t,on,ph,lying,r,turn,
       toss:A==='windup'?u:A==='attack'?1+u:0,rocket:A!=='attack'&&A!=='recover'&&!r.dead,
       lean:m.to('lean',(A==='windup'?-.25*u:A==='attack'?.3:A==='stunned'?.35+.1*sin(t*7):0)+on*.24,14)-r.jolt*r.dir*-.3+air*sin(t*14)*.4,
       hx:r.jolt*r.dir*6,hy:-42+m.to('dip',A==='stunned'?9:A==='recover'?5*(1-u):0,14)-on*3*abs(sin(ph))+1.4*sin(t*3.6)*(1-on)});
@@ -1845,48 +1931,64 @@ const ax=fx-1,ay=fy-L.foot;
     });
   };
   figures.hamal=(c,e,t)=>{
-    const B=parts.hamalBust,seat=B.seat;
+    const B=parts.hamalBust,seat=B.seat,turn=pivots.get(e)||resting;
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action,rush=e.move==='rush';
     const on=clamp(abs(e.vx)/46),run=A==='attack'&&rush,span=run?150:104;
-    const ph=e.stridePx/span%1*TAU*(e.vx*e.face<0?-1:1);
+    const ph=footPhase(e,m,span);
     const wind=A==='windup',bash=A==='attack'&&!rush,knock=clamp(1-(t-(e.trayHit??-9))/.22);
     c.save();const lying=topple(c,e,m,r,86,seat?38:57);
-    const lean=m.to('lean',(wind?(rush?-.05-.1*u:-.24*ease(u*1.4)):run?.34:bash?.28:A==='recover'?.22*(1-u):A==='stunned'?.26+.04*sin(t*4.4):.13),12)+on*.03*sin(ph)-r.jolt*r.dir*-.10-knock*.09;
+    const lean=(1-turn.chest)*m.to('lean',(wind?(rush?-.05-.1*u:-.24*ease(u*1.4)):run?.34:bash?.28:A==='recover'?.22*(1-u):A==='stunned'?.26+.04*sin(t*4.4):.13),12)+on*.03*sin(ph)-r.jolt*r.dir*-.10-knock*.09;
     const dip=m.to('dip',wind?9*ease(u*1.7):run?9:A==='stunned'?17:A==='recover'?11*(1-u):4,11)+1.5*sin(t*1.9)-on*3.4*abs(sin(ph));
-    const hx=m.to('hx',wind?-10:bash?16:0,15)+r.jolt*r.dir*4-knock*7,hy=-62+dip;
+    const hx=m.to('hx',wind?-10:bash?16:0,15)+r.jolt*r.dir*4-knock*7,hy=-62+dip+7*turn.hip;
     const wide=run||wind?28:22;
-    const f0=stride(ph,true,mix(-wide,-3,on),run?36:25,run?15:9,on),f1=stride(ph,false,mix(wide-4,1,on),run?36:25,run?15:9,on);
+    const f0=stride(ph,true,mix(-wide,-3,on),span/4,run?15:9,on),f1=stride(ph,false,mix(wide-4,1,on),span/4,run?15:9,on);
     if(wind&&rush&&!calm){const k=max(0,sin(t*16));f1[0]-=10*k;f1[1]-=9*k*0+7*k} // pawing the deck
+    if(turn.step){
+      f0[0]=mix(f0[0],-22,turn.step);f1[0]=mix(f1[0],22,turn.step);
+      f0[1]*=1-turn.step;f1[1]=mix(f1[1],-11,turn.step);
+    }
     // The tray hand leads everything he does.
     const reach=m.to('reach',wind?(rush?24:-6):run?47:bash?mix(20,70,ease((u-.05)/.2))*(1-.55*ease((u-.5)/.5)):A==='recover'?34:A==='stunned'?20:40,wind?11:26)-knock*11;
     const high=m.to('high',wind&&!rush?-66:run?-46:bash?-48:A==='stunned'?-6:A==='recover'?-20:-27,14);
-    const hand=[hx+reach,hy+high],off=[hx+reach-15,hy+high+20];
-    const trayTurn=m.to('turn',wind&&!rush?.55:bash?.92:.62,16);
+    const hand=[hx+mix(reach,-7,turn.arc),hy+high-9*turn.arc],off=[hand[0]-15,hand[1]+20];
+    const trayTurn=mix(m.to('turn',wind&&!rush?.55:bash?.92:.62,16),1,turn.arc);
     biped(c,{hip:[hx,hy],lean,feet:[f0,f1],hands:[[...off,0,1],[...hand,0,1]],
       legs:{u:33,l:28,w:37,foot:11,...parts.hamalLeg},arms:{u:35,l:33,w:34,sx:B.arm?.[0]??-15,sy:B.arm?.[1]??-52,gap:B.arm?.[2]??17,...parts.hamalArm},
       behind(){},
       torso(){
-        if(seat)put(c,B);
-        c.save();if(seat)c.translate(seat[0]+14,seat[1]+37);else c.translate(-21,-61+2*sin(t*2));c.rotate(-.10-lean*.35);
+        if(seat){
+          // Shift the load across the shoulders while the visor leads.
+          c.save();c.scale(1-.09*turn.chest,1);c.translate(-13*turn.head,-3*turn.chest);
+          frontMask(c,B,20,-80,turn.head);
+          c.restore()
+        }
+        const sx=seat?seat[0]+14+34*turn.chest:-21,sy=seat?seat[1]+37-3*turn.hip:-61+2*sin(t*2);
+        c.save();c.translate(sx,sy);c.rotate(-.10-lean*.35);
         const sway=m.to('sway',e.vx*e.face*-.0006,6)+.02*sin(ph)*on;
         c.rotate(sway);if(!seat)put(c,parts.saddle);
         if(e.rider&&!lying){
           // The boy rides higher as the big man drops his shoulder.
           const throwing=e.tossAt?clamp((t-e.tossAt)/.46):0,out=clamp((t-(e.releaseAt??-9))/.34);
           c.translate(-14,-37);c.rotate(.10-lean*.5);c.scale(.84,.84);
-          drawCirak(c,{t:t+e.seed,seat:true,hx:0,hy:0,toss:throwing&&e.tossAt?throwing:out<1&&e.releaseAt?1+out:0,
+          // Solve back through the saddle and the two torso rotations,
+          // in world units. Canvas scale (including high-DPI) is irrelevant.
+          const bed=lean*.65-.10+sway,angle=lean*.15+sway;
+          const dx=18-hx-sx*cos(lean)+sy*sin(lean)+14*cos(bed)-37*sin(bed);
+          const dy=-216-hy-sx*sin(lean)-sy*cos(lean)+14*sin(bed)+37*cos(bed);
+          const launch=[(dx*cos(angle)+dy*sin(angle))/.84,(dy*cos(angle)-dx*sin(angle))/.84];
+          drawCirak(c,{t:t+e.seed,seat:true,hx:0,hy:0,launch,toss:throwing&&e.tossAt?throwing:out<1&&e.releaseAt?1+out:0,
             lean:.06+.05*sin(t*2.3)+(run?.3:0)+r.jolt*.3-throwing*.2,rocket:!(out<1&&e.releaseAt)});
         }
         c.restore();
         if(!seat)put(c,B);
-        const eye=A==='dead'?1-u*2:.45+.55*(wind?u:run?1:0);if(seat)beacon(c,...B.eye,'#ff4a24',wind?u:run?1:0,A==='dead'?.45-u:wind||run?.45+.55*(wind?u:1):.45);else glow(c,20,-78,7+7*(wind||run?1:0),'#ff4a24',eye);
+        const eye=A==='dead'?1-u*2:.45+.55*(wind?u:run?1:0);if(seat)beacon(c,B.eye[0]-13*turn.head,B.eye[1]-3*turn.chest,'#ff4a24',wind?u:run?1:0,A==='dead'?.45-u:wind||run?.45+.55*(wind?u:1):.45);else glow(c,20,-78,7+7*(wind||run?1:0),'#ff4a24',eye);
         if(e.rider===false&&A!=='dead')for(let i=0;i<3;i++){const q=(t*1.4+i/3)%1;glow(c,24+q*16,-70-q*12,3+6*q,'#e8dcd0',.35*(1-q))} // snorting, alone
       },
       held(){
         c.save();c.translate(hand[0]+7,hand[1]+4);c.rotate(lean*.4+(A==='stunned'?.4:0));
         c.scale(trayTurn,1);
         // Rolled edge gives the disc thickness at every turn.
-        c.save();c.translate(-5/trayTurn,0);c.globalAlpha*=1;put(c,parts.tray,0,0,0,1.02);c.restore();
+        c.save();c.translate(-5*(1-turn.arc)/trayTurn,0);c.globalAlpha*=1;put(c,parts.tray,0,0,0,1.02);c.restore();
         put(c,parts.tray,0,0,t*.0+knock*.3);
         glow(c,0,0,19+13*(wind?u:run?1:0),'#ff6a2a',.35+.5*(wind?u:run?1:knock));
         c.restore();
@@ -1963,7 +2065,7 @@ const ax=fx-1,ay=fy-L.foot;
     c.restore();
   }
   figures.hezarfen=(c,e,t)=>{
-    const B=parts.hezBust;
+    const B=parts.hezBust,turn=pivots.get(e)||resting,bank=turn.chest;
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action,M=e.mode;
     const dive=!!e.path,wind=A==='windup'&&M==='air',bomb=A==='attack'&&!dive&&M==='air',crash=M==='crash',ground=M==='ground';
     const air=M==='air'||crash;
@@ -1976,30 +2078,47 @@ const ax=fx-1,ay=fy-L.foot;
     if(crash){m.roll=(m.roll||0)+m.dt*9.5*(r.dir||-1)}else m.roll=0;
     const down=r.dead?ease(u/.4):0;
     c.save();
-    c.translate(0,air?-58:0);c.rotate((m.roll||0)+(air?pitch:0));c.translate(0,air?58:0);
+    c.translate(0,air?-58:0);c.rotate((m.roll||0)+(air?pitch*(1-bank):0));c.translate(0,air?58:0);
     const lying=!air&&M!=='perch'?topple(c,e,m,r,60,20):0;
     const hx=0,hy=air?-46:-56+m.to('dip',A==='stunned'?14:M==='perch'?16:3,12);
-    const lean=air?.42:pitch;
+    const lean=(air?.42:pitch)*(1-bank);
     const at=(x,y)=>[hx+x*cos(lean)-y*sin(lean),hy+x*sin(lean)+y*cos(lean)];
     const [bx,by]=at(-17,-42);
     const open=m.to('open',dive?.42:M==='perch'?.06:ground?(A==='windup'?.85:A==='attack'?1:.14):crash?.6+.3*sin(t*23):wind?1:.94,dive?20:12);
     const arm=m.to('arm',dive?-2.92:wind?-2.02-.10*sin(t*30)*u:M==='perch'?-2.35:ground?(A==='windup'?-2.5:A==='attack'?-.5:-2.3):-2.92,dive||ground?20:14)-flap*.62;
     const fan=m.to('fan',A==='windup'?ease(u*1.8):0,A==='windup'?24:11);
     const sweep=dive?-.5:-.34+.2*cos(m.beat)*beat;
+    // During a bank, the outer wing clears the rear shoulder and opens
+    // opposite the other one. The two meet the same symmetric pose at noon.
+    const turnArm=mix(arm,-2.53-.31*flap,bank);
+    const rootX=mix(bx,-12,bank),rootY=mix(by,hy-46,bank);
     if(!r.dead||down<1){
-      // Wings mirror the figure: the span trails behind and above it.
-      c.save();c.translate(bx+9,by+1);c.scale(1,1);wing(c,0,0,open*.96,arm+.34+(dive?.1:0),sweep,true,t,crash?1:0,fan);c.restore();
+      // Pivot a single far wing through its leading edge. No crossfade
+      // or third wing in the silhouette as the shoulders open.
+      const show=ease(bank/.86),past=show>=.5;
+      const lift=past?turnArm:arm+.34+(dive?.1:0),edge=past?2*(1-show):show*2;
+      const spine=lift+.22+sweep*.25+.025+PI*.5;
+      c.save();c.translate(mix(bx+9,-rootX,show),mix(by+1,rootY,show));
+      if(past)c.scale(-1,1);
+      c.rotate(spine*(1-edge));c.scale(1-.81*edge*edge,1);c.rotate(-spine);
+      wing(c,0,0,open*(.96+.04*show),lift,sweep,!past,t,crash?1:0,fan);
+      c.restore();
     }
-    // The spread fan stands behind his head, so the mask stays clear.
-    const near=()=>{c.save();c.translate(bx,by);wing(c,0,0,open,arm,sweep,false,t,crash?1:0,fan);c.restore()},back=B.painted&&fan>.03;
+    const near=()=>{c.save();c.translate(rootX,rootY);wing(c,0,0,open,turnArm,sweep,false,t,crash?1:0,fan);c.restore()},back=B.painted&&(fan>.03||bank>.12);
     if(back)near();
-    const on=ground||M==='perch'?clamp(abs(e.vx)/70):0,ph=e.stridePx/90%1*TAU*(e.vx*e.face<0?-1:1);
+    const on=ground||M==='perch'?clamp(abs(e.vx)/70):0,ph=footPhase(e,m,90);
     const kick=.5+.5*sin(t*5+e.seed);
-    const f0=air?[hx-30-(dive?14:4*kick),hy+(dive?15:31)]:stride(ph,true,mix(-12,0,on),22,10,on),f1=air?[hx-17-(dive?20:0),hy+(dive?24:43-4*kick)]:stride(ph,false,mix(13,0,on),22,10,on);
+    const f0=air?[hx-30-(dive?14:4*kick),hy+(dive?15:31)]:stride(ph,true,mix(-12,0,on),22.5,10,on),f1=air?[hx-17-(dive?20:0),hy+(dive?24:43-4*kick)]:stride(ph,false,mix(13,0,on),22.5,10,on);
     if(M==='perch'){f0[0]=-7;f1[0]=9}
+    if(bank){
+      f0[0]=mix(f0[0],-13,turn.hip);f1[0]=mix(f1[0],13,turn.hip);
+      if(air){f0[1]=mix(f0[1],-14,turn.hip);f1[1]=mix(f1[1],-14,turn.hip)}
+      else f1[1]-=4*turn.step;
+    }
     if(lying>.6){f0[0]=-8+8*sin(t*10);f1[0]=12;f1[1]=-7}
     const grab=air?[hx+27+(dive?18:0),hy-22+(dive?-20:6)]:ground&&A==='attack'?[hx+38,hy-34]:[hx+19,hy-20];
-    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],hands:[[grab[0]-5,grab[1]+5,0,1],[...grab,0,1]],
+    grab[0]=mix(grab[0],-17,turn.arc);
+    biped(c,{hip:[hx,hy],lean,feet:[f0,f1],square:bank,hands:[[mix(grab[0]-5,17,turn.arc),grab[1]+5*(1-turn.arc),0,1],[...grab,0,1]],
       legs:{u:27,l:24,w:20,foot:air?2:8,...parts.hezLeg},arms:{u:B.arm?25:23,l:B.arm?25:23,w:17,sx:B.arm?.[0]??-9,sy:B.arm?.[1]??-41,gap:B.arm?.[2]??8,...parts.hezArm},
       torso(){
         // Long scarf reads the airspeed.
@@ -2010,13 +2129,16 @@ const ax=fx-1,ay=fy-L.foot;
           for(let i=7;i>=0;i--)c.lineTo(-6-i*10.5*s-(1-s)*i*2,-52+k*-1+(1-s)*i*9+sin(t*11-i*.95)*(1.2+i*1.1)+3-i*.2);
           c.closePath();if(!k){c.strokeStyle=INK;c.lineWidth=2.4;c.stroke()}c.fillStyle=ink;c.fill();
         }
-        put(c,parts.hezBust);
+        if(parts.hezFront&&bank>.57)put(c,parts.hezFront);else put(c,B);
         const jet=air&&!crash&&(e.vy<-40||bomb||dive)?1:.35;
-        glow(c,-24,-22,11+8*jet+3*sin(t*40),'#ff8a2a',air?.8*jet:.2);
+        glow(c,-24*(1-bank),-22,11+8*jet+3*sin(t*40),'#ff8a2a',(air?.8*jet:.2)*(1-bank));
       }});
     if(!back)near();
     c.save();c.translate(hx,hy);c.rotate(lean);if(!B.painted)put(c,parts.falcon,2,-53,air?-lean*.75+.12:0,.70);
-    if(B.eye)beacon(c,...B.eye,'#ff7a1c',A==='windup'?u:dive?.8:0,A==='dead'?1-u*2:1);else glow(c,16,-66,7+9*(wind?u:0),'#ff7a1c',A==='dead'?1-u*2:.55+.45*(wind?u:0));c.restore();
+    if(parts.hezFront&&bank>.57){
+      for(const d of [-1,1])beacon(c,d*5.8,-80,'#ff9327',wind?u:0,.67);
+    }else if(B.eye)beacon(c,...B.eye,'#ff7a1c',A==='windup'?u:dive?.8:0,A==='dead'?1-u*2:1);
+    else glow(c,16,-66,7+9*(wind?u:0),'#ff7a1c',A==='dead'?1-u*2:.55+.45*(wind?u:0));c.restore();
     if(dive&&!calm){
       c.globalAlpha*=.6;for(let i=0;i<4;i++)line(c,-52-i*17,-88+i*21,-128-i*15,-98+i*24,i%2?'#ffd9a0':'#ff5a48',1.8-i*.2);
     }
@@ -2095,7 +2217,8 @@ const ax=fx-1,ay=fy-L.foot;
     c.save();
     const th=e.thread??(e.mount==='line'?e.anchor:null);
     c.translate(0,back?(parts.weaverBody.painted?-33:-19)+(deck?abs(sin(t*9))*-2:0):-H*.5);
-    c.rotate(turn+shake+(strung&&!drop?.10*sin(t*2.7+e.seed):0));
+    const rig=turn+shake+(strung&&!drop?.10*sin(t*2.7+e.seed):0);
+    c.rotate(rig);
     const dead=r.dead?ease(u/.4):0,curl=m.to('curl',dead?1:back?.55:drop?.12:hang?.35:strung?.45:wind&&e.move==='drop'?.62*ease(u):0,14);
     const squat=(wind?5*ease(u):0)+r.jolt*5+1.3*sin(t*3+e.seed);
     // The body hangs from its own feet: feet lie on y = +32 in this frame.
@@ -2119,18 +2242,34 @@ const ax=fx-1,ay=fy-L.foot;
     for(let i=0;i<4;i++)leg(i,true);
     c.save();c.translate(r.jolt*r.dir*5,by);c.rotate(r.jolt*.2*r.dir);
     // Torch arm unfolds under the lenses.
-    const heat=wind&&e.move==='shot'?u:spit?1:0,ta=m.to('torch',heat?.35:.9,14);
-    put(c,parts.weaverBody);
-    put(c,parts.torch,24,10,ta+.05*sin(t*7),1);
-    const fx=24+cos(ta)*27,fy=10+sin(ta)*27;
-    if(heat||hash(Math.floor(t*3)+e.seed)>.72&&!back&&!dead){
+    const heat=wind&&e.move==='shot'?u:spit?1:0;
+    const pivot=pivots.get(e)||resting,scan=pivot.arc;
+    const align=spit?1:wind?ease((heat-.35)/.63):A==='recover'&&e.move==='shot'?1-ease(u*3):0;
+    // The feet stay on their beam, but the boiler swivels independently.
+    // Its three amber lenses lead the torch as it crosses under the belly.
+    const pitch=m.to('optic',back||dead?PI:drop||hang?2.21:1.34-.27*heat,17);
+    const aim=mix(pitch,2.302,scan);
+    const dx=r.jolt*r.dir*5,dy=by;
+    c.rotate(-rig-r.jolt*.2*r.dir);
+    c.save();c.rotate(aim);put(c,parts.weaverBody);c.restore();
+    const ox=cos(rig)*dx-sin(rig)*dy,oy=sin(rig)*dx+cos(rig)*dy;
+    const tx=mix(37,26-ox,align)*(1-scan),ty=mix(20+8*scan,H*.10-oy,align);
+    const ta=mix(mix(.59+.06*sin(t*7),.06,align),PI*.5,scan);
+    const x=tx-25*cos(ta),y=ty-25*sin(ta);
+    if(!dead&&!back)put(c,parts.torch,x,y,ta,1);
+    if(!back&&!dead&&(heat||hash(Math.floor(t*3)+e.seed)>.72)){
       const f=(heat||.35)*(.8+.4*hash(Math.floor(t*50)));
-      glow(c,fx,fy,8+22*f,'#6fdcff',.95);line(c,fx,fy,fx+cos(ta)*15*f,fy+sin(ta)*15*f,'#f2ffff',2.4);
-      for(let i=0;i<4;i++){const a=ta+(hash(i+Math.floor(t*40))-.5)*2.4,l=9+15*f*hash(i*7+Math.floor(t*40));line(c,fx+cos(a)*4,fy+sin(a)*4,fx+cos(a)*l,fy+sin(a)*l,'#ffd38a',1.1)}
+      glow(c,tx,ty,8+22*f,'#6fdcff',.95);line(c,tx,ty,tx+cos(ta)*15*f,ty+sin(ta)*15*f,'#f2ffff',2.4);
+      for(let i=0;i<4;i++){const a=ta+(hash(i+Math.floor(t*40))-.5)*2.4,l=9+15*f*hash(i*7+Math.floor(t*40));line(c,tx+cos(a)*4,ty+sin(a)*4,tx+cos(a)*l,ty+sin(a)*l,'#ffd38a',1.1)}
     }
     const eye=dead?1-dead:back?.3+.3*sin(t*21):.5+.5*(wind?u:0);
-    {const [X,Y]=parts.weaverBody.eye||[25,-6];if(parts.weaverBody.eye)beacon(c,X,Y,'#ff8a1e',wind?u:0,dead?1-dead:back?.45:1);else glow(c,X,Y,9+7*(wind?u:0),'#ff8a1e',eye)}if(parts.weaverBody.port)glow(c,...parts.weaverBody.port,17,'#25e6f2',(dead?1-dead:1)*(.3+.1*sin(t*5)));else glow(c,-17,-2,17,'#ff7a26',(dead?1-dead:1)*(.35+.12*sin(t*5)));
-    c.restore();
+    c.save();c.rotate(aim);
+    const [X,Y]=parts.weaverBody.eye||[25,-6];
+    if(parts.weaverBody.eye)beacon(c,X,Y,'#ff8a1e',wind?u:0,dead?1-dead:back?.45:1);
+    else glow(c,X,Y,9+7*(wind?u:0),'#ff8a1e',eye);
+    if(parts.weaverBody.port)glow(c,...parts.weaverBody.port,17,'#25e6f2',(dead?1-dead:1)*(.3+.1*sin(t*5)));
+    else glow(c,-17,-2,17,'#ff7a26',(dead?1-dead:1)*(.35+.12*sin(t*5)));
+    c.restore();c.restore();
     for(let i=0;i<4;i++)leg(i,false);
     c.restore();
     if(back&&!r.dead)stars(c,e,t,-54);
@@ -2214,26 +2353,77 @@ const ax=fx-1,ay=fy-L.foot;
       K.shape('M-2 -4L16 -5L34 0L36 5L30 4L14 4L-2 4Z',K.ramp(0,-5,0,5,['#ffcf8a','#a85a2c','#421c20']),{tex:.5,ink:1.4,wear:3});K.lens(0,0,3,'#ff7a2a');K.shape('M30 -1L38 4L37 9L30 4Z','#dfe6ee',{ink:1,tex:0,wear:0});
     });
   };
+  // The ridge, poles, lamps and pans move on different depth planes.
+  // Measurements below refer to the painted cart before atlas downsampling.
+  function steerCart(c,p,w){
+    if(!p.painted||w<.0001){put(c,p);return}
+    const im=p.image,z=.204,px=im.width*z/p.w,py=im.height*z/p.h;
+    c.save();c.scale(z,z);c.translate(-319,-652);
+    const piece=(l,t,r,b,x,width=r-l,y=t)=>{
+      if(width>.05)c.drawImage(im,l*px,t*py,(r-l)*px,(b-t)*py,x,y,width,b-t);
+    };
+    const post=(x,y)=>{line(c,x,y,x,442,'#170f1c',12);line(c,x,y,x,442,'#855728',8);line(c,x-2,y,x-2,442,'#fed98b',2.4)};
+    const edge=mix(36,115,w),right=mix(603,523,w);
+    post(mix(96,166,w),135);post(mix(422,472,w),135);
+    const leftPole=mix(219,145,w),rightPole=mix(549,493,w);
+    post(leftPole,116);post(rightPole,116);
+    piece(0,449,640,605,edge-36*(1-.29*w),640*(1-.29*w));
+    piece(35,433,605,453,edge,right-edge);
+    // Kettle and pan pass behind the brass stove.
+    piece(75,352,217,440,mix(75,242,w),142-36*w);
+    piece(224,369,411,450,mix(224,206,w));
+    const stove=mix(365,239,w);
+    piece(365,287,527,369,stove);
+    piece(413,369,527,442,stove+48);
+    piece(378,369,414,409,stove+13);
+    const lamp=mix(255,186,w);
+    for(const x of [lamp,mix(528,452,w)]){
+      line(c,x,117,x,189,'#29151b',7);
+      piece(232,164,281,238,x-24.5);
+    }
+    // The visible end of the roof opens on its ridge as the long side recedes.
+    const left=mix(0,93,w),hinge=mix(230,545,w),end=mix(643,545,w);
+    const peak=left+(hinge-left)*.5;
+    piece(0,0,116,175,left,peak-left);
+    c.save();c.translate(peak+hinge,0);c.scale(-1,1);piece(0,0,116,175,peak,hinge-peak+.4);c.restore();
+    if(w<.999){
+      c.save();c.beginPath();c.moveTo(peak,-3);c.lineTo(hinge+1,10+71*w);
+      c.lineTo(hinge+1,176);c.lineTo(peak,176);c.closePath();c.clip();
+      c.globalAlpha*=1-ease((w-.85)/.15);piece(116,0,230,175,peak,hinge-peak);c.restore();
+    }
+    if(end-hinge>16){
+      c.save();c.translate(hinge-1,71*w);c.scale(1,1-.43*w);piece(230,0,643,165,0,end-hinge+1);c.restore();
+    }
+    if(w<.97)piece(284,165,511,184,hinge+54*(1-w),227*(1-w));
+    if(w<.97)piece(551,165,643,184,hinge+321*(1-w),92*(1-w));
+    c.restore();
+  }
   figures.kestane=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action,still=e.mode==='still';
     if(r.dead){blast(c,e,t);return}
     const wake=still?0:clamp((t-(e.wakeAt??t))/.45),fuse=e.fuse?clamp(1-(e.fuse-t)/(e.fuseSpan||.5)):0;
-    const roll=(e.roll||0)*(e.face<0?-1:1),v=(e.vx||0)*e.face;
+    const turn=pivots.get(e)||resting,f=turn.shown||e.face,w=turn.arc;
+    const roll=e.roll||0,v=(e.vx||0)*f;
     const jump=pulse(wake,0,.4,1)*17+(still?0:abs(sin((e.roll||0)*1.5))*2.6*clamp(abs(v)/200));
-    const lean=m.to('lean',clamp(v/2600,-.2,.2)+(A==='windup'?-.10*u:0),10)-r.jolt*r.dir*-.16;
+    const lean=f*m.to('lean',clamp((e.vx||0)/2600,-.2,.2)+(A==='windup'?-.10*u*e.face:0),10)+f*r.jolt*r.dir*e.face*.16;
     const swell=1+fuse*.07+fuse*.05*sin(t*mix(24,75,fuse));
     c.save();c.translate(0,-jump);
-    for(const x of [-27,31])put(c,parts.wheel,x+9,-24,roll+.3,.66); // far pair
+    // The axle steers before the chassis. Wheel spin follows travelled distance.
+    const axle=turn.head;
+    for(const x of [-18,40]){
+      c.save();c.translate(mix(x,Math.sign(x)*24,axle),-24);c.scale(f*(1-.57*axle),1);
+      put(c,parts.wheel,0,0,roll+.3,.66);c.restore();
+    }
     // Six little legs unfold under the skirt and scrabble for grip.
     if(wake>.02)for(let i=0;i<4;i++){
       const s=t*(6+abs(v)*.05)+i*1.7,x=-42+i*27,a=.95+.45*sin(s);
       put(c,parts.crab,x,-19,mix(.1,a*.72,wake),wake*.62,.7);
     }
     c.save();c.translate(0,-24);c.rotate(lean);c.scale(swell,swell);c.translate(0,14);
-    put(c,parts.cart);
+    steerCart(c,parts.cart,w);
     const hot=.3+.12*sin(t*3.1)+wake*.35+fuse*.5;
     const P=parts.cart.painted;
-    glow(c,P?20:-3,P?-44:-32,(P?34:46)+22*fuse,fuse>.5&&sin(t*70)>0?'#ffe08a':'#ff6a22',hot);
+    glow(c,P?20*(1-w):-3,P?-44:-32,(P?34:46)+22*fuse,fuse>.5&&sin(t*70)>0?'#ffe08a':'#ff6a22',hot);
     if(!still){
       // Behind the bars two coals open, then the shutter drops into a jaw.
       const w=ease(wake*1.4),bite=clamp(.55+.45*sin(t*(A==='attack'?19:8)));
@@ -2248,16 +2438,19 @@ const ax=fx-1,ay=fy-L.foot;
       put(c,parts.shutter,-1,(P?-25:-30)+7*w*bite,.05*bite,P?.86:.92,P?.86:.92);
     }
     c.restore();
-    for(const x of [-36,30])put(c,parts.wheel,x,-21,roll,.75);
+    for(const x of [-36,30]){
+      c.save();c.translate(mix(x,Math.sign(x)*35,axle),-21);c.scale(f*(1-.53*axle),1);
+      put(c,parts.wheel,0,0,roll,.75);c.restore();
+    }
     // Chestnut smoke while it waits; a hissing cord once it is lit.
     const n=calm?2:5;
     for(let i=0;i<n;i++){
-      const q=(t*(still?.33:.9)+i/n)%1,x=31+sin(q*5+i)*7*q-v*.09*q,y=-112-q*(still?58:44);
+      const q=(t*(still?.33:.9)+i/n)%1,x=31*(1-w)+f*sin(q*5+i)*7*q-v*.09*q,y=-112-q*(still?58:44);
       glow(c,x,y,5+15*q,still?'#b9bdd8':'#ff9a5a',.30*(1-q)*min(1,q*6));
     }
     if(fuse){
-      const x=mix(-58,-34,fuse),y=-112+4*sin(t*9);
-      cord(c,'#d8b27a',2,-34,-106,-50,-124,x-6,y);
+      const x=mix(-58,-34,fuse)*(1-w),y=-112+4*sin(t*9);
+      cord(c,'#d8b27a',2,-34*(1-w),-106,-50*(1-w),-124,x-6,y);
       glow(c,x-6,y,12+9*sin(t*60),'#ffd050',1);
       for(let i=0;i<6;i++){const a=hash(i+Math.floor(t*45))*TAU,l=6+15*hash(i*3+Math.floor(t*45));line(c,x-6+cos(a)*3,y+sin(a)*3,x-6+cos(a)*l,y+sin(a)*l,'#fff0a8',1.2)}
     }
@@ -2338,6 +2531,43 @@ const ax=fx-1,ay=fy-L.foot;
       K.shape('M-9 -3L9 -3L6 8L1 20L-1 20L-6 8Z',K.ramp(-8,0,8,0,['#ffe9b0','#b0702f','#3a1a1c']),{tex:.4,ink:1.5});K.trim('M-8 1L8 1M-5 8L5 8',1.4);
     });
   };
+  // Swing the key behind the neck. The porcelain mask turns first;
+  // the two pauldrons close round a single, moving clock.
+  function turnClock(c,p,head,chest){
+    if(!p.painted||max(head,chest)<.0001){put(c,p);return}
+    const z=.21,im=p.image,k=im.width*z/p.w,h=im.height*z/p.h;
+    c.save();c.scale(z,z);c.translate(-187,-436);
+    c.save();c.translate(85+104*chest,236);c.rotate(.23*chest);
+    c.scale(1-.7*chest,1);c.drawImage(im,0,91*h,95*k,144*h,-85,-145,95,144);c.restore();
+    // The far pauldron swings into view behind the ribcage. Both shoulders
+    // retain their complete outer contour at every angle.
+    const plate=(l,t,r,b,x,y=t,width=r-l)=>c.drawImage(im,l*k,t*h,(r-l)*k,(b-t)*h,x,y,width,b-t);
+    if(chest>.001){
+      c.save();c.translate(184+3*chest,0);c.scale(-mix(.43,1,chest),1);
+      plate(0,226,184,452,-184);c.restore();
+    }
+    plate(0,226,184,452,3*chest);
+    c.save();c.beginPath();c.rect(183+3*chest,226,180,226);c.clip();
+    plate(183,226,337,452,183-63*chest);
+    c.restore();
+    // One helmet point and one mask. The narrow cheek gives way to its
+    // front projection from the temple inwards.
+    const axis=203-16*head;
+    plate(102,0,203,227,axis-101);
+    c.save();c.translate(axis-.45,0);c.scale(-mix(.57,1,head),1);
+    plate(102,0,203,227,-101);c.restore();
+    if(head<.999){
+      c.save();c.beginPath();c.rect(axis,0,62*(1-head),227);c.clip();
+      plate(203,0,265,227,axis);c.restore();
+    }
+    // The escapement rides over the breastplate rather than doubling in the turn.
+    if(chest>0){
+      const x=247-60*chest;
+      c.save();c.translate(x,349);c.beginPath();c.ellipse(0,0,51,53,0,0,TAU);c.clip();
+      c.drawImage(im,195*k,295*h,104*k,108*h,-52,-54,104,108);c.restore();
+    }
+    c.restore();
+  }
   figures.topac=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action,whirl=A==='attack';
     const spin=e.spin||0,rate=clamp((e.rate||0)/27),dizzy=A==='stunned'||A==='recover';
@@ -2345,9 +2575,12 @@ const ax=fx-1,ay=fy-L.foot;
     const rise=m.to('rise',whirl?9:A==='windup'?13*ease(u):0,10);
     // A spinning top precesses: the slower, the wider the lean.
     const wob=(dizzy?.17+.16*(A==='stunned'?1-u*.6:u):.045)*(1-rate*.8);
-    const lean=wob*sin(t*(dizzy?6.4:2.2)+e.seed)+m.to('lean',clamp((e.vx||0)*e.face/1500,-.24,.24),7)-r.jolt*r.dir*-.2;
+    const turn=pivots.get(e)||resting,f=turn.shown||e.face;
+    // Precession, sabres and hoops live in street space. A course correction
+    // must not reverse the accumulated spin of the rotor.
+    const lean=wob*sin(t*(dizzy?6.4:2.2)+e.seed)+m.to('lean',clamp((e.vx||0)/1500,-.24,.24),7)+r.jolt*r.dir*e.face*.2;
     const fall=r.dead?ease(u/.42):0;
-    c.save();if(parts.bell)c.translate(0,-15*fall);c.rotate(lean+fall*1.42*(r.dir||-1));c.translate(0,-rise);
+    c.save();c.scale(f,1);if(parts.bell)c.translate(0,-15*fall);c.rotate(lean+fall*1.42*(r.dir||-1)*f);c.translate(0,-rise);
     if(fall)c.translate(0,-6*pulse(u,.3,.44,.58));
     const waist=-68;
     put(c,parts.spindle,0,-21,0,1);
@@ -2371,10 +2604,13 @@ const ax=fx-1,ay=fy-L.foot;
     c.save();c.translate(0,waist+2);
     // The bust turns against the skirt, always finding the runner.
     const look=whirl?cos(spin*.5):1;c.scale(whirl?mix(.72,1,abs(look)):1,1);
-    put(c,parts.topacBust,0,2,-lean*.5);
+    c.scale(f,1);c.translate(0,2);c.rotate(-lean*.5*f);
     const T=parts.topacBust;
+    turnClock(c,T,turn.head,turn.chest);
+    c.translate(-(T.heart?.[0]||0)*turn.chest,0);
     glow(c,T.heart?.[0]??0,T.heart?.[1]??-43,13+15*(A==='windup'?u:rate),'#ff8a2a',r.dead?1-fall:.35+.5*rate);
     if(T.heart)beacon(c,...T.heart,'#ff8a2a',A==='windup'?u:whirl?.8:0,r.dead?1-fall:1);
+    c.translate((T.heart?.[0]||0)*turn.chest-(T.eye?.[0]||0)*turn.head,0);
     glow(c,T.eye?.[0]??5,T.eye?.[1]??-75,7+6*(A==='windup'?u:0),'#25e6f2',r.dead?1-fall:dizzy?.25+.25*sin(t*19):.7);
     c.restore();
     if(!parts.bell)blade(false);
@@ -2436,25 +2672,55 @@ const ax=fx-1,ay=fy-L.foot;
   figures.chainmaw=(c,e,t)=>{
     const m=springs(e,t),r=react(e,t),u=e.progress||0,A=e.action,H=e.stats.height,pool=!!e.pool;
     const out=pool?1:clamp(e.out||0);
-    if(!pool&&out<.02)return;
+    // Submerged links have no visible previous profile.
+    if(!pool&&out<.02){pivots.delete(e);return}
+    const pivot=pivots.get(e)||resting;
+    const turn=pool||out<.98||A==='attack'?0:pivot.arc;
+    if(pool||out<.98){
+      if(pivot.shown&&pivot.shown!==e.face)c.scale(-1,1);
+      pivots.delete(e);
+    }
     const lunge=e.move==='lunge',wind=A==='windup'&&lunge,bite=A==='attack'&&lunge,burst=A==='attack'&&!lunge;
     const dead=r.dead?ease(u/.5):0,sag=dead||(A==='stunned'?.6:0);
-    const hx=m.to('hx',wind?-52*ease(u):bite?mix(-52,142,ease((u-.05)/.26))*(1-.35*ease((u-.62)/.38)):sag?62*sag:pool?0:14*sin(t*1.7),bite?30:12)+r.jolt*r.dir*13;
+    const rawX=m.to('hx',wind?-52*ease(u):bite?mix(-52,142,ease(u/.23))*(1-.35*ease((u-.62)/.38)):sag?62*sag:pool?0:14*sin(t*1.7),bite?30:12)+r.jolt*r.dir*13;
     const top=m.to('hy',wind?-H-12*u:bite?-62:-H*(1-.62*sag)+7*sin(t*2.3),bite?26:12);
-    const hy=pool?-H+24:mix(74,top,out);
-    const a=m.to('ha',burst||pool?(e.vy>120?.95:-1.25):wind?-.5:bite?.16:sag?.75*sag:.10+.12*sin(t*2),16)+r.jolt*r.dir*-.3;
+    const hy=pool?-H+24:mix(74,top,out)+turn*13;
+    const pitch=m.to('ha',burst||pool?(e.vy>120?.95:-1.25):wind?-.5:bite?.16:sag?.75*sag:.10+.12*sin(t*2),16)+r.jolt*r.dir*-.3;
     const open=m.to('jaw',burst||pool?(u<.4||pool?.95:.1):wind?.3+.62*u+.05*sin(t*40):bite?(u<.3?1.05:.02):A==='stunned'?.5+.1*sin(t*6):dead?.35:.18+.1*sin(t*2.6),24);
     c.save();
+    // The head rises between the two profiles. The throat sits on the
+    // centre line while each link follows the nape into the new bearing.
+    const a=mix(pitch,-PI/2+open*.24,turn);
+    const hx=mix(rawX,0,turn);
     // The hole keeps what has not come up yet.
     c.beginPath();c.rect(-320,-360,640,360+(pool?min(86,(e.pool.y??700)-e.y):2));c.clip();
-    spine(c,hx-16*cos(a),hy+6,0,pool?96:16,wind?-46:bite?-34:-20*(1-sag)+30*sag,t,pool?9:8);
+    const bow=wind?-46:bite?-34:-20*(1-sag)+30*sag;
+    spine(c,hx-16*cos(a)*(1-turn),hy+6+turn*10,0,pool?96:16,bow*(1-turn),t,pool?9:8);
     c.save();c.translate(hx,hy);c.rotate(a);
     const hot=dead?1-dead:.55+.45*(wind?u:bite||burst||pool?1:0);
     if(parts.mawTop.painted){
       // The painted mouth hangs open: closing swings the lower jaw up.
       const M=parts.mawTop;c.save();c.rotate(-open*.24);
-      c.save();c.translate(31.3,5.6);c.rotate(-.40+open*.58);put(c,parts.mawLow);c.restore();
-      put(c,M);glow(c,...M.throat,15+16*open,'#25e6f2',hot*(.2+open*.6));beacon(c,...M.eye,'#ff8a2a',wind?u:bite||burst||pool?.7:0,1-dead);c.restore();
+      // At the apex both rows of teeth frame the same open throat. Roll
+      // the far cheek around the hinge; the near cheek stays full size.
+      const face=ease((turn-.35)/.62);
+      const upper=()=>{
+        put(c,M);
+        if(!face)glow(c,...M.throat,15+16*open,'#25e6f2',hot*(.2+open*.6));
+        beacon(c,...M.eye,'#ff8a2a',wind?u:bite||burst||pool?.7:0,1-dead)
+      };
+      if(face<1){
+        c.save();c.translate(31.3,5.6);c.rotate(-.40+open*.58+face*.36);
+        c.scale(1,1-face);
+        put(c,parts.mawLow);c.restore()
+      }
+      c.save();
+      if(face){c.beginPath();c.rect(-96,-110,205,110+72*(1-face));c.clip()}
+      upper();c.restore();
+      if(face){
+        c.save();c.beginPath();c.rect(-96,0,205,75);c.clip();c.translate(0,-50*(1-face));c.scale(1,-1);upper();c.restore();
+      }
+      if(face)glow(c,...M.throat,15+16*open,'#25e6f2',hot*(.2+open*.6));c.restore();
     }else{
     c.save();c.rotate(open*.62);put(c,parts.mawLow,-4,6);c.restore();
     glow(c,10,1,17+20*open,'#ff6a22',hot*(.3+open*.7));
@@ -2565,6 +2831,11 @@ const CELL=3.6;
     const lean=m.to('lean',(wind?(cast?-.05:-.16*u):hit?.24:A==='stunned'?.24+.05*sin(t*5):0)+on*.07,14)-r.jolt*r.dir*-.2;
     const hover=whole>=1&&!r.dead?-4-2.5*sin(t*2.3+e.seed):0;
     const p=parts.saint;
+    const pivot=pivots.get(e)||resting;
+    if(e.mode==='wall'||e.mode==='tiles'||whole<1||r.dead){
+      if(pivot.shown&&pivot.shown!==e.face)c.scale(-1,1);
+      pivots.delete(e);
+    }
     if(e.mode==='wall'&&!r.dead)return;
     if(r.dead||whole<1){
       // Loose stones: each knows its place and its own way there.
@@ -2587,7 +2858,11 @@ const CELL=3.6;
       glow(c,0,-14-70*whole,44,'#25e6f2',r.dead?.6*(1-u):.35);
       return;
     }
-    c.save();c.translate(0,hover);c.rotate(lean);
+    // A stone can retarget until .80 of its .70 s windup. Finish the
+    // return half before the first shot, even on a last-moment turn.
+    const finish=wind&&cast?1-ease((u-.94)/.06):1;
+    const arc=pivot.arc*finish,twist=pivot.chest*finish,look=pivot.head*finish;
+    c.save();c.translate(0,hover-5*twist);c.rotate(lean*(1-twist));
     const spin=t*(wind&&cast?1+5*u:.35);
     const threat=m.to('halo',wind?ease(u*1.7):A==='attack'?1-u*.6:0,wind?22:9);
     if(!p.painted||threat>.03){c.save();c.translate(p.painted?5:2,p.painted?-152:-146);if(p.painted){
@@ -2596,10 +2871,32 @@ const CELL=3.6;
       }
       c.rotate(spin);put(c,parts.halo,0,0,0,1+(wind&&cast?.16*u:0));c.restore()}
     glow(c,2,-146,54,'#ffb040',.22+(wind?.4*u:0));
-    const swing=m.to('arm',hit?mix(-2.2,.72,ease((u-.06)/.38)):wind&&!cast?-2.25*ease(u*1.5):wind||A==='attack'?-1.2:A==='stunned'?1.0:.35,hit?44:14);
-    const [sx,sy]=p.arm||[9,-108],hx=sx+cos(swing*.8+.2)*30,hy=sy+sin(swing*.8+.2)*30;
-    put(c,parts.saint);
-    put(c,parts.sleeve,sx,sy,atan2(hy-sy,hx-sx),1);
+    const guard=m.to('arm',hit?mix(-2.2,.72,ease((u-.06)/.38)):wind&&!cast?-2.25*ease(u*1.5):wind||A==='attack'?-1.2:A==='stunned'?1.0:.35,hit?44:14);
+    // Carry the sword through a low hanging guard. A blade that has
+    // already been raised stays above the shoulder throughout the turn.
+    if(!arc)delete m.overhead;
+    else if(m.overhead==null)m.overhead=guard<-.15||wind&&cast;
+    const vertical=m.overhead?-PI/2:PI/2;
+    const swing=mix(guard,vertical,arc);
+    const [ax,ay]=p.arm||[9,-108];
+    const sx=mix(ax,-17,twist),sy=ay+4*twist;
+    const hx=mix(ax+cos(guard*.8+.2)*30,0,arc),hy=mix(ay+sin(guard*.8+.2)*30,m.overhead?-151:-119,arc);
+    if(p.painted&&look>.78){
+      // Preserve the original hem. Turn only the gold visor and its halo.
+      c.save();c.beginPath();c.rect(-80,-140,160,150);c.clip();put(c,p);c.restore();
+      c.save();c.beginPath();c.rect(-70,-200,140,60.5);c.clip();put(c,p,-4,0);c.restore();
+      for(const side of [-1,1]){
+        c.save();c.scale(side,1);c.beginPath();c.moveTo(.2,-171);c.lineTo(-9,-171);c.lineTo(-15,-155);c.lineTo(-13,-144);c.lineTo(-5,-141);c.lineTo(.2,-141);c.closePath();c.clip();
+        put(c,p,-13,0);c.restore()
+      }
+    }else put(c,p);
+    // The far hand supports the same grip at the crossover.
+    if(arc>.52){
+      const reach=ease((arc-.52)/.48),shoulder=-sx*reach;
+      c.save();c.beginPath();c.rect(-2,-180,32*reach+2,114);c.clip();
+      put(c,parts.sleeve,shoulder,sy,atan2(hy-sy,hx-shoulder),.83,1);c.restore()
+    }
+    put(c,parts.sleeve,sx,sy,atan2(hy-sy,hx-sx),mix(1,.83,arc),1);
     put(c,parts.spatha,hx,hy,swing,1);
     if(hit&&u>.06&&u<.6){
 // The trail hangs from the blade itself and thins out behind it.
@@ -2607,7 +2904,8 @@ const CELL=3.6;
       for(let i=0;i<7;i++){c.globalAlpha=a0*(.8-.11*i);c.beginPath();c.arc(hx,hy,112-i*1.5,swing-.13*(i+1),swing-.13*i+.01);c.lineWidth=10-i*1.3;c.strokeStyle='#ffcf7a';c.stroke();c.lineWidth=2.2;c.strokeStyle='#e8ffff';c.stroke()}
       c.globalAlpha=1;
     }
-    if(p.eye)beacon(c,...p.eye,'#25e6f2',wind?u:0);else glow(c,13,-143,6+9*(wind?u:0),'#25e6f2',.5+.5*(wind?u:0));
+    if(p.painted&&look>.78){for(const side of [-1,1])beacon(c,side*3,-146,'#25e6f2',wind?u:0)}
+    else if(p.eye)beacon(c,...p.eye,'#25e6f2',wind?u:0);else glow(c,13,-143,6+9*(wind?u:0),'#25e6f2',.5+.5*(wind?u:0));
     c.restore();
     // Stones that never quite hold: they orbit the hem.
     for(let i=0;i<9;i++){const a=t*1.3+i*.7,x=cos(a)*(36+i%3*5);c.save();c.translate(x,-5-3*sin(a*1.7+i));c.rotate(a);c.drawImage(parts.halo.image,(20+i*6)*S,18*S,13,13,-2,-2,4,4);c.restore()}
@@ -2698,7 +2996,8 @@ const CELL=3.6;
       });
       const leg=(crop,shade)=>painted('kangal-leg',.2,0,0,{crop,shade})?.image;
       const top=leg([0,0,114,196]);
-      if(top)parts.paw={top,low:leg([0,150,114,238]),topFar:leg([0,0,114,196],DIM),lowFar:leg([0,150,114,238],DIM)};
+      if(top)parts.paw={top,low:leg([0,150,114,187]),topFar:leg([0,0,114,196],DIM),lowFar:leg([0,150,114,187],DIM),
+        pad:leg([37,331,77,57]),padFar:leg([37,331,77,57],DIM)};
     },
     weaver(){
       const body=painted('weaver-body',.172,185,262);
@@ -2730,6 +3029,22 @@ parts.cirakBust=Object.assign(sculpt(104,120,-60,-106,(c,K)=>{
         K.shape('M-10 -69Q6 -64 22 -70L22 -58Q6 -53 -10 -59Z','#23191f',{ink:1,tex:.3,wear:0});
         K.lens(5,-63,6.6,'#ff9a2c');K.lens(17.5,-64,5.4,'#ff9a2c');
       }),{painted:true,arm:[-10,-38,17],eye:[17,-64]});
+      parts.cirakFront=sculpt(92,120,-46,-106,(c,K)=>{
+        for(const d of [-1,1]){
+          c.save();c.scale(d,1);
+          for(const [x,y,a] of [[-31,-42,-1.89],[-24,-51,-1.69]])put(c,parts.rocket,x,y,a,1);
+          K.shape('M-34 -46L-17 -50L-12 -8L-26 -6Z',K.ramp(-32,-44,-15,-6,['#ca8b48','#593326','#26151e']),{tex:.3});
+          K.trim('M-34 -46L-16 -50M-30 -27L-17 -30',1.6);
+          c.beginPath();c.rect(-28,-59,28.2,72);c.clip();
+          c.drawImage(red,q.x+5,q.y,q.w,q.h);c.restore();
+        }
+        K.shape('M-13 -67Q0 -74 13 -67L12 -54L5 -49L0 -47L-5 -49L-12 -54Z','#301724',{tex:.38});
+        K.shape('M-17 -71L-13 -97Q0 -99 13 -97L17 -71Q0 -67 -17 -71Z',K.ramp(-16,-87,17,-86,['#730f21','#e03f35','#9a1524','#420f1d']),{skin:'cloth',tex:.38,ink:1.5});
+        K.trim('M-17 -71Q0 -67 17 -71',1.6);
+        K.shape('M-6 -57L0 -60L6 -57L5 -51L0 -49L-5 -51Z','#454452',{tex:.3,wear:0});
+        K.trim('M-3 -56L-3 -53M0 -57L0 -52M3 -56L3 -53',.85);
+        K.lens(-7.4,-63.5,6.6,'#ff9a2c');K.lens(7.4,-63.5,6.6,'#ff9a2c');
+      });
       parts.cirakArm=limbs('domeA','fistA','#8d2531','#6d4a2a',.8);parts.cirakLeg=limbs('cuffA','shaftA','#4a4656','#6b4a34',.7,'bootA');
     },
     hamal(){
@@ -2750,7 +3065,28 @@ if(q){
     },
     hezarfen(){
       const q=painted('hezarfen-torso',.214,171,424);
-      if(q)parts.hezBust=Object.assign(q,{arm:[-20,-51,14],eye:[7,-82]});
+      if(q){
+        parts.hezBust=Object.assign(q,{arm:[-20,-51,14],eye:[7,-82]});
+        // A second painting of the falcon, for the moment when both
+        // sides of the beak and both pauldrons catch the sky light.
+        parts.hezFront=sculpt(68,104,-34,-95,(c,K)=>{
+          for(const d of [-1,1]){
+            c.save();c.scale(d,1);c.beginPath();c.rect(-32,-67,32.1,73);c.clip();
+            put(c,q,2,0);c.restore();
+          }
+          K.shape('M-20 -64L-9 -72L11 -70L19 -64L4 -54L-4 -55Z',K.ramp(-13,-68,14,-58,['#8b1926','#d33132','#5f0e1b']),{skin:'cloth',tex:.4});
+          K.shape('M-10 -80Q-10 -92 0 -92Q10 -92 10 -80L8 -70L0 -66L-8 -70Z',K.ramp(-10,-87,9,-75,['#4a6076','#182439','#344465','#101525']),{tex:.4,wear:1});
+          K.trim('M-11 -82Q0 -90 11 -82M0 -91L0 -83',1.2);
+          for(const d of [-1,1]){
+            c.save();c.scale(d,1);
+            K.shape('M-10 -83L-1 -81L-2 -77L-8 -78Z','#f5ae52',{tex:0,ink:1,wear:0});
+            K.lens(-5.8,-80,1.65,'#ff702c');K.trim('M-10 -79L-7 -70L-4 -69',.8);c.restore();
+          }
+          K.shape('M-5 -78L0 -82L5 -78L0 -68Z',K.ramp(-4,-79,4,-76,['#ba6529','#ffe596','#9a5621']),{ink:1.3,tex:.17,wear:0});
+          K.stroke('M0 -81L0 -71','#fff3aa',.85);
+          K.trim('M-8 -50L0 -44L8 -50M-5 -42L0 -38L5 -42',1.15);
+        });
+      }
       parts.plume=painted('hezarfen-wing',.212,503,622);
       if(parts.plume)parts.plumeFar=painted('hezarfen-wing',.212,503,622,{shade:DIM});
     },
@@ -2817,6 +3153,68 @@ const PAINTED=['kangal-head','kangal-body','kangal-leg','weaver-body','weaver-le
     edges.clear();
     loaded=true;
   });
+  // A single 3/4 turn: eyes lead the chest, the hips follow, the near
+  // foot steps over. Never flatten a whole silhouette to reverse it.
+  const pivots=new WeakMap(),resting={head:0,chest:0,hip:0,arc:0,step:0};
+  function bearing(e,t){
+    const face=e.face<0?-1:1;
+    // A bombing run may turn right on launch. Its first drop follows
+    // at 1.05 / 3.6 s. All other aimed attacks lock on their first frame.
+    const bombing=e.kind==='hezarfen'&&e.move==='shot';
+    const bank=bombing&&e.action==='attack'&&e.progress<.24;
+    const steering=e.kind==='kestane'||e.kind==='topac';
+    if(steering?e.action==='dead':!['kangal','angler','cirak','hamal','hezarfen','weaver','tessera','chainmaw'].includes(e.kind)||e.air||e.reel||
+       !bank&&!['idle','run','recover','windup'].includes(e.action)){
+      pivots.delete(e);return face
+    }
+    let p=pivots.get(e);
+    if(!p||t<p.time||t-p.time>.20)pivots.set(e,p={...resting,shown:face,to:face,start:t-1,time:t,span:.19});
+    if(face!==p.to){
+      // Reverse through the same stance when a target crosses twice.
+      const u=clamp((t-p.start)/p.span);
+      // Use the time left when the target crosses late. Keep the phase
+      // continuous if it crosses again before the turn finishes.
+      p.span=e.action==='windup'&&!bombing&&e.duration>0?clamp((1-(e.progress||0))*e.duration,.10,.19):.19;
+      p.start=t-(1-u)*p.span;p.to=face;
+    }
+    p.time=t;
+    const u=clamp((t-p.start)/p.span),s=sin(PI*u);
+    p.shown=u<.5?-face:face;
+    p.head=ease(u/.38)*(1-ease((u-.56)/.39));
+    p.chest=ease(u/.47)*(1-ease((u-.54)/.46));
+    p.hip=ease((u-.09)/.45)*(1-ease((u-.57)/.43));
+    p.arc=ease(u/.46)*(1-ease((u-.54)/.46));
+    p.step=u===1?0:s*s;
+    return p.shown;
+  }
+  // Retain the painted neck and shoulders; only the brow and muzzle
+  // borrow the reflected cheek while the helmet looks downstage.
+  function frontMask(c,part,axis,bottom,weight){
+    if(weight<=.28||!part.painted){put(c,part);return}
+    c.save();c.beginPath();c.rect(-150,bottom,300,260);c.clip();put(c,part);c.restore();
+    // Grow the opposite cheek from the nose bridge. A curved silhouette
+    // keeps the lower collar out of the mirrored ear; no translucent copy.
+    const dog=part===parts.hound,pack=part===parts.hamalBust;
+    // A side silhouette has only one visible ear. Wait until the bridge
+    // is centered before exposing the far cheek at its full width.
+    if(dog&&weight<.85){put(c,part);return}
+    const reveal=dog?.90+.10*ease((weight-.85)/.15):ease((weight-.28)/.72);
+    if(reveal<.01){put(c,part);return}
+    const split=mix(part.x+part.w,axis,reveal);
+    c.save();c.beginPath();c.rect(-150,-200,split+150,200+bottom);c.clip();put(c,part);c.restore();
+    c.save();c.translate(split,0);c.scale(-reveal,1);
+    c.beginPath();c.moveTo(.24,-145);
+    if(dog){
+      c.lineTo(-53,-145);c.lineTo(-53,-46);
+      c.quadraticCurveTo(-50,-17,-28,-13);c.lineTo(-20,bottom);
+    }else if(pack){
+      c.lineTo(-14,-145);c.quadraticCurveTo(-20,-93,-9,bottom);
+    }else{
+      c.lineTo(-16,-145);c.quadraticCurveTo(-22,-82,-15,bottom);
+    }
+    c.lineTo(.24,bottom);c.closePath();c.clip();
+    c.translate(-split,0);put(c,part);c.restore();
+  }
   function draw(c,e,time,clock=time){
     if(!loaded||!figures[e.kind])return;
     const A=e.action,u=e.progress||0;
@@ -2824,7 +3222,8 @@ const PAINTED=['kangal-head','kangal-body','kangal-leg','weaver-body','weaver-le
     if(A==='dead')c.globalAlpha*=1-ease((u-.7)/.3);
     // Lying figures never sink through the boards.
     if((A==='dead'||A==='down'||A==='stunned'||A==='rise')&&e.role!=='drone'&&!e.overboard&&abs(e.y-(e.surface?deckY(e.surface,e.x):e.y))<4){c.beginPath();c.rect(-320,-360,640,363);c.clip()}
-    c.scale(e.face<0?-1:1,1);
+    const facing=bearing(e,clock);
+    c.scale(facing,1);
     // Flying in over the curtain: one tucked turn, feet down for the deck.
     if(e.entry&&e.air&&A!=='dead'){const k=clamp(e.air.u||0),mid=e.stats.height*.5,flip=e.air.kind==='flip'?-TAU*ease(k*1.15)*(e.air.vx*e.face<0?-1:1)*-1:.08*sin(clock*9);c.translate(0,-mid);c.rotate(flip);c.translate(0,mid)}
     figures[e.kind](c,e,clock);

@@ -338,8 +338,16 @@
       e.intro=true;
     },
     step(s,e,dt){
-      if(!common(s,e,dt))return;
-      footing(s,e,dt);
+      const alive=common(s,e,dt);
+      if(alive)footing(s,e,dt);
+      // The game clock drives both gestures. At 60 Hz this retains the
+      // original 20% opening, 16% closing and half step of wind per frame.
+      const opening=e.action==='windup';
+      const folded=e.action==='stunned'||e.action==='dead'||e.action==='run'||e.action==='attack';
+      const target=opening?1:folded?.05:e.flight?.72:e.perched?.5:.2;
+      e.wingAt=mix(e.wingAt??0,target,1-Math.pow(opening?.8:.84,60*dt));
+      if(!alive)return;
+      if(e.wind&&s.time<e.wind.until)e.gust=(e.gust??0)+30*dt*e.wind.dir;
       const p=s.p;
       // A head wind costs speed. It never carries anyone who stands still.
       if(e.wind&&s.time<e.wind.until&&p.vx*e.wind.dir<0&&p.action!=='dash'&&!p.hook)
@@ -760,7 +768,7 @@
       e.x=to;e.ax=e.anchorTo=to;e.y=e.G+120;e.hidden=false;e.gape=e.gapeTo=1;action(e,'attack',.5);e.upward=s.time;
       e.splash={x:to,at:s.time,big:1.5};cue(s,e,'splash',to,e.G,1);
       yield* glide(s,e,to,e.G-250,.26);yield .12;
-      e.upward=null;facing(s,e);yield* glide(s,e,to+e.face*90,e.G,.34,-10);e.gapeTo=.15;
+      e.upward=null;e.diveAt=s.time;facing(s,e);yield* glide(s,e,to+e.face*90,e.G,.34,-10);e.gapeTo=.15;
       s.emit('slam',{x:e.x,y:e.G,kind:e.kind,face:e.face});
       e.openUntil=s.time+1.3;action(e,'recover',1.3);yield 1.3;action(e,'idle');
     },
@@ -919,7 +927,7 @@
       e.x=x;e.ax=e.anchorTo=x;e.y=e.G+90;e.hidden=false;e.gape=1;e.gapeTo=1;action(e,'attack',.5);e.upward=s.time;
       e.splash={x,at:s.time,big:1.5};cue(s,e,'splash',x,e.G,1);
       yield* glide(s,e,x,e.G-LEDGE-190,.26);
-      e.upward=null;facing(s,e);
+      e.upward=null;e.diveAt=s.time;facing(s,e);
       yield* glide(s,e,x+e.face*34,e.G-LEDGE,.3,-6);e.gapeTo=.15;
       s.emit('slam',{x:e.x,y:e.G-LEDGE,kind:e.kind,face:e.face});
       e.openUntil=s.time+1.5;action(e,'recover',1.5);yield 1.5;
@@ -1154,16 +1162,23 @@
       e.y=e.G;e.flight=0;s.emit('slam',{x:e.x,y:e.G,kind:e.kind,face:e.face,power:.9});action(e,'recover',.7);yield .7;
       e.sealed=false;yield* emperor.fight(s,e);
     },
-    waves(s,e,x){
+    waves(s,e,x,echo=null){
       s.emit('slam',{x,y:e.G,kind:e.kind,face:e.face});
-      for(const d of [0,PI])shot(s,x,e.G-24,d,385,false,e,1,'wave');
+      for(const d of [0,PI]){
+        shot(s,x,e.G-24,d,385,false,e,1,'wave');
+        s.shots[s.shots.length-1].echo=echo;
+      }
     },
     *cleave(s,e){
       yield* stalk(s,e,.3,140);
       const r=yield* blow(s,e,{name:'cleave',move:'slam',tell:.82,dur:.46,from:.27,to:.42,reach:172,high:120,text:'Parry the overhead'});
-      if(r==='parried'){yield* reel(s,e,1.5,.75);return}
-      const x=e.x+e.face*98;emperor.waves(s,e,x);
-      yield* recover(s,e,.6);emperor.waves(s,e,x);
+      // Both halves of this strike share a guard. A distant parry can
+      // earn the token but cannot recall an echo already in flight.
+      const x=e.x+e.face*98,echo={x,y:e.G-24,face:e.face,at:s.time+.6};
+      if(r==='parried'){K.parryWave(s,e,echo);yield* reel(s,e,1.5,.75);return}
+      emperor.waves(s,e,x,echo);
+      yield* recover(s,e,.6);
+      if(!echo.guarded)emperor.waves(s,e,x);
       yield* recover(s,e,.8);
     },
     *disc(s,e){
@@ -1449,7 +1464,8 @@
       for(const back of [1,0]){
         c.save();c.translate(back?6:-8,-116);c.globalAlpha*=k;
         const base=mix(-1.0,-.30,o)+(back?.16+.30*o:0)+flap*(back?.7:1);
-        for(let i=n;i>=0;i--){c.save();c.rotate(base+i*.36*o);const l=mix(.62,1,o)*(1-.07*abs(i-1.4))*(back?.94:1);c.scale(l,l*mix(.66,1,o)*(1-.18*abs(flap)));put(c,wingArt(back));c.restore()}
+        // Ease the three outer leaves in and out of the folded blade.
+        for(let i=n;i>=0;i--){c.save();if(i)c.globalAlpha*=ease((o-.06)/.10);c.rotate(base+i*.36*o);const l=mix(.62,1,o)*(1-.07*abs(i-1.4))*(back?.94:1);c.scale(l,l*mix(.66,1,o)*(1-.18*abs(flap)));put(c,wingArt(back));c.restore()}
         c.restore();
       }
       return;
@@ -1471,7 +1487,7 @@
   function drawCrane(c,e,t,clock){
     const dying=e.action==='dead',fly=e.flight||0;
     const k=e.stats.height/169;
-    const spread=e.wingAt=mix(e.wingAt||0,e.action==='windup'?1:e.action==='stunned'||dying||e.action==='run'||e.action==='attack'?.05:fly?.72:e.perched?.5:.2,e.action==='windup'?.2:.16);
+    const spread=e.wingAt??0;
     c.save();c.scale(e.face*k,k);
     if(!dying||e.progress<.3){
       c.globalAlpha=dying?1-e.progress/.3:1;
@@ -1551,7 +1567,7 @@
     const ink='#ff3f68',pale='#ffe6cf',G=e.G;
     if((e.phase>=2&&e.hp>0||e.swirl)&&!calm){
       // The storm is made of her own feathers.
-      const wind=e.wind&&s.time<e.wind.until?e.wind.dir:0,pushed=e.gust=(e.gust||0)+wind*.5;
+      const wind=e.wind&&s.time<e.wind.until?e.wind.dir:0,pushed=e.gust??0;
       const n=e.phase===2?30:14;
       for(let i=0;i<n;i++){const d=.5+hash(i)*.9,x=((hash(i+30)*1500+t*46*d+pushed*24*d)%1500+1500)%1500-110,y=((hash(i+60)*760+t*62*d)%760)-420;
         c.globalAlpha=.55+.4*d*.5;at(c,wx+x,G+y,sin(t*1.4*d+i)*.9+(wind?.2*wind:.6),.17*d*(wind<0?-1:1),.24*d,g=>put(g,i%3?feathers(1):feathers(0)))}
@@ -1813,7 +1829,14 @@
     for(const [x,l] of [[126,24],[108,16],[88,12],[68,10]])svg(c,`M${x-6} -8Q${x-3} ${-l*.6-8} ${x+2} ${-l-8}Q${x+6} ${-l*.5-8} ${x+7} -8Z`,m('#fff0d0','#bdb9b0'),INK,1.5);
   });
   const spines=new WeakMap();
-  const tiltOf=(e,t)=>e.upward!=null?-1.15:e.runs?.02:e.hp<=0?-.62*ease(e.progress*3):-.10+.05*sin(t*1.6)+(e.action==='stunned'?.22+.07*sin(t*7):0)+(e.flinch>t-.18?-.16:0);
+  // Both the skull and its neck use the same turn at the crest of a breach.
+  const tiltOf=(e,t)=>{
+    if(e.upward!=null)return -1.15;
+    if(e.runs)return .02;
+    if(e.hp<=0)return -.62*ease(e.progress*3);
+    const tilt=-.10+.05*sin(t*1.6)+(e.action==='stunned'?.22+.07*sin(t*7):0)+(e.flinch>t-.18?-.16:0);
+    return e.diveAt!=null&&t<e.diveAt+.18?mix(-1.15,tilt,ease((t-e.diveAt)/.18)):tilt;
+  };
   // The painted body leaves the skull along its own neck, bends and goes under.
   function paintedSpine(e,t){
     const f=e.face,a=tiltOf(e,t),[jx,jy]=joint('shut'),ox=e.x-f*40,oy=e.y-46,X=x=>ox+f*x,ca=cos(a),sa=sin(a);
@@ -1856,7 +1879,7 @@
   }
   function serpentHead(c,s,e,t,stone){
     const g=e.gape,shake=e.eyeAt!=null&&!calm?sin(t*47)*1.2:0;
-    const tilt=(e.upward!=null?-1.15:e.runs?.02:e.hp<=0?-.62*ease(e.progress*3):-.10+.05*sin(t*1.6)+(e.action==='stunned'?.22+.07*sin(t*7):0)+(e.flinch>t-.18?-.16:0));
+    const tilt=tiltOf(e,t);
     const real=painted('shut','wide','hide'),show=ease((g-.22)/.34);
     const one=k=>{
       if(real){

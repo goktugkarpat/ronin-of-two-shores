@@ -107,7 +107,8 @@
     const own=window.RainBoss?.[kind],known=bosses[kind]||bosses.ferryman;
     return [own?.title||known[0],own?.epithet||known[1]];
   }
-  const technique={chain:'THREE LIGHTS',canopy:'SILK DIVE',slide:'LONG SLIDE',seal:'RETURN TO SENDER',glass:'SHATTER',skycut:'SKY CUT',echo:'BREAKWATER'};
+  const technique={chain:'THREE LIGHTS',canopy:'SILK DIVE',slide:'LONG SLIDE',seal:'RETURN TO SENDER',glass:'SHATTER',skycut:'SKY CUT',echo:'BREAKWATER',
+    ram:'TWO WALLS',unpick:'LOOSE ENDS',salvo:'MISFIRE',live:'LIVE ON AIR',record:'DOUBLE EXPOSURE',pipes:'CALL AND REPLY',spare:'NO BODY LOST'};
 
   // ---- what the player already knows. A prompt retires after two uses.
   // The counts are kept with the settings, not with the campaign.
@@ -186,12 +187,24 @@
     const id=action+'|'+label;
     if(current?.key!==id)current={key:id,action,born:clock};
     current.at=clock;
-    const open=ease((clock-current.born)/.3),h=22*big,size=14*big;
+    // A short guard window must not end before the hint has faded in.
+    const timed=typeof timing==='boolean';
+    const open=timed?1:ease((clock-current.born)/.3),h=22*big,size=14*big;
     const kw=max(h,ceil(wide(name,h*.56,750,mono))+h*.62),w=kw+9+wide(label,size,600,sans);
-    const x=(at?clamp(at.x,w/2+30,1250-w/2):640)-w/2,y=at?clamp(at.y,120,690):692-(big-1)*14;
+    const x=(at?clamp(at.x,w/2+30,1250-w/2):640)-w/2,base=692-(big-1)*14;
+    const bar=card?.kind==='street'?smooth(card.age/.5)*smooth((card.span-card.age)/.55):0;
+    const y=at?clamp(at.y,120,690):base+(699-base)*bar;
     c.save();c.translate(0,calm?0:6*(1-open));
     c.globalAlpha=open*.5;c.drawImage(pool,x-34,y-h*1.3,w+68,h*2.6);c.globalAlpha=open*.94;
-    keycap(name,x,y,h,false,false);write(label,x+kw+9,y+size*.35,size,paper,'left',600);
+    keycap(name,x,y,h,timing===true,timing===false);
+    if(timing===true){
+      // Solid pointer as well as brass. Readable with colour/flash disabled.
+      const a=x-13*big;
+      c.fillStyle=gold;c.strokeStyle=ink;c.lineWidth=1.6;
+      c.beginPath();c.moveTo(a,y-h*.34);c.lineTo(x-3*big,y);c.lineTo(a,y+h*.34);
+      c.closePath();c.fill();c.stroke();
+    }
+    write(label,x+kw+9,y+size*.35,size,paper,'left',600);
     c.restore();
   }
 
@@ -256,7 +269,10 @@
     if(rise<=0)return;
     const w=430,x=640-w/2,y=52,health=clamp(e.hp/e.maxHp);
     c.save();c.globalAlpha=fade*rise*.9;c.drawImage(veil,x-70,4,w+140,76);
-    c.globalAlpha=fade*rise;write(bossName(e.kind)[0].toUpperCase(),640,41,15*min(big,1.15),paper,'center',600,serif,4);
+    // Keep health legible during a title, then introduce the small name below the letterbox.
+    c.globalAlpha=fade*rise*(card?smooth(1-(card.span-card.age)/.22):1);
+    write(bossName(e.kind)[0].toUpperCase(),640,41,15*min(big,1.15),paper,'center',600,serif,4);
+    c.globalAlpha=fade*rise;
     slant(x-3,y-2,w+4,10,'#02070fd0');slant(x,y,w,6,'#3a1a26');
     // The white-hot piece is what the last blow took.
     const lag=clamp(1-(s.time-e.hitAt-.1)/.45),before=clamp((e.hpBefore||0)/e.maxHp);
@@ -324,13 +340,19 @@
     if(lurk[1]>.02){c.globalAlpha=lurk[1]*beat;c.save();c.translate(1280,0);c.scale(-1,1);c.drawImage(ember,0,120,46,480);c.restore()}
     c.globalAlpha=1;
   }
-  // The street teaches itself. One line exists: the hook, on the first street,
-  // until it has been thrown once. The full set is a choice in the settings.
-  // Nothing is ever written over a fight.
+  // The opening approaches run underneath the street card. Its bottom
+  // letterbox leaves room for one line. The boss card stays clear.
   function advice(s,cam,z,shift,px){
-    const p=s.p;
-    if(p.hp<=0||card||s.arena||s.boss||save?.hints==='off'||p.action==='grapple'||p.hook)return;
+    const p=s.p,q=s.trick;
+    if(p.hp<=0||save?.hints==='off'||card?.kind==='boss')return;
+    if(s.index>=14&&s.boss?.hp>0&&q&&!card)return prompt(q.action,q.text,q.ready);
+    if(s.arena||s.boss||p.action==='grapple'||p.hook)return;
     const full=save?.hints==='always',h=s.nearHook;
+    // In Quiet, learn the precise instruction, not just a familiar button.
+    // A dash at the wall does not teach the star in Levent's glass.
+    if(s.index>=14&&q&&s.level.approaches?.includes(q)&&
+       (full||!save?.learned?.[q.action+'|'+q.text]))return prompt(q.action,q.text,q.ready);
+    if(card)return;
     if(h&&(full||s.index===0&&!(save?.learned?.grapple>0)))
       return prompt('grapple','Light tether',undefined,{x:640+(h.x-cam-640)*z,y:(h.y+72+shift)*z});
     if(!full)return;
@@ -408,7 +430,8 @@
     }
     // The bars of a street card take the corners for a moment.
     const calmly=card?1-smooth(card.age/.25)*smooth((card.span-card.age)/.4):1,near=clamp((headY-30)/62,.25,1)*calmly;
-    life(s,px<230+p.maxHp*10?near:calmly);wallet(s,px>1030?near:calmly,profile.cash);boss(s,px>380&&px<900?near:1);
+    life(s,px<230+p.maxHp*10?near:calmly);wallet(s,px>1030?near:calmly,profile.cash);
+    boss(s,px>380&&px<900?clamp((headY-30)/62,.25,1):1);
     combo();fighting=!!s.arena;lurking(s,cam,z);timer(s);title();
     if(!(s.cleared&&s.level.link&&p.x>=s.level.link.start))notes(s,px,headY);
     if(fps)write(fps+' FPS',34,706,13,ice,'left',700,mono);

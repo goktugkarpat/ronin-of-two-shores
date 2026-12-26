@@ -186,12 +186,61 @@
   }
   G.plate=plate;G.neonFace=neonFace;G.glyphs=glyphs;G.slim=slim;G.slab=slab;G.footing=footing;G.lifters=lifters;G.chains=chains;G.posts=posts;G.carry=carry;G.neonLight=neonLight;
   G.slimKinds=new Set([...Object.keys(slab),'serefe']);
+  // The short masonry walls of a climbing shaft have an open route beneath
+  // them. Hang them from a fixed ledge or set an iron trestle in the rear
+  // plane. These fittings never enter the surface or grapple lists.
+  const shaftMounts=new WeakMap();
+  function shaftSupports(c,list,view,t){
+    let mounts=shaftMounts.get(list);
+    if(!mounts){
+      mounts=[];shaftMounts.set(list,mounts);
+      for(const p of list){
+        if(p.kind!=='tower'||!p.solid||p.w>=150)continue;
+        const foot=p.y+p.solid,mid=p.x+p.w/2;
+        let roof=-Infinity,base=Infinity;
+        for(const b of list){
+          if(b===p||b.x>=mid||b.x+b.w<=mid)continue;
+          if(!b.thin&&b.y>p.y)base=min(base,b.y);
+          // Both suspension eyes must be under the same permanent slab.
+          if(b.thin&&b.y<p.y-70&&b.x<=p.x+7&&b.x+b.w>=p.x+p.w-7)roof=max(roof,b.y);
+        }
+        if(base<foot+14)continue;
+        const hang=Number.isFinite(roof);
+        if(!hang&&!Number.isFinite(base))continue;
+        mounts.push({x:p.x+6,w:p.w-12,y:hang?p.y:foot,top:hang?roof:foot,bottom:hang?p.y:base,hang});
+      }
+    }
+    for(const m of mounts){
+      const {x,w,y,top,bottom,hang}=m;
+      if(x+w<view.left-22||x>view.right+22||bottom<view.top-8||top>view.bottom+8)continue;
+      c.save();
+      if(hang){
+        c.beginPath();c.rect(x-8,top+4,w+16,y-top);c.clip();
+        chains(c,m,max(top,view.top)-6,t);
+        for(const u of [.07,.93]){
+          const a=x+w*u;
+          box(c,a-7,y-13,14,15,navy);box(c,a-5,y-11,10,11,'#775437');
+          box(c,a-5,y-11,10,1.4,'#e8b576');
+          c.fillStyle=navy;c.beginPath();c.arc(a,y-6,3.8,0,7);c.fill();
+          box(c,a-1.5,y-8,3,3,'#eac288');
+        }
+      }else{
+        // Keep the passage legible through an open, recessed lattice.
+        c.globalAlpha*=.78;
+        posts(c,{x:x-4,w:w+8},bottom,'steel',y-3);
+        box(c,x-3,y-2,w+6,10,navy);box(c,x-2,y+1,w+4,4,'#795642');
+        rivets(c,x+2,y+3,w-4,12);
+      }
+      c.restore();
+    }
+  }
   // One pass for every fixed deck. Bodies first, so perches sit in front.
   G.draw=(c,s,cam,shift,z,t)=>{
     const street=G.streetOf(s.level);if(street!==G.air.k)G.breathe(street);
     D.tick(s);
     const view={left:cam+640-640/z,right:cam+640+640/z,top:-shift,bottom:720/z-shift};G.view=view;
     const list=s.level.platforms;
+    shaftSupports(c,list,view,t);
     for(const p of list){if(p.thin||p.x+p.w<view.left-60||p.x>view.right+60||p.y>view.bottom+140)continue;const k=G.skin(s.level,p);if(k&&(D.S[k]||p.dome))D.solid(c,s,p,k,view,t)}
     for(const p of list){if(!p.thin||p.x+p.w<view.left-60||p.x>view.right+60||p.y>view.bottom+200)continue;const k=G.skin(s.level,p);if(k)slim(c,s,p,G.slimKinds.has(k)?k:'ledge',view,t)}
   };

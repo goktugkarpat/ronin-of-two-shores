@@ -6,7 +6,7 @@
   const {abs,sign,max,min,atan2,hypot,PI}=Math;
   const clamp=(x,lo=0,hi=1)=>min(hi,max(lo,x));
   const key=a=>window.RainInput?.label?.(a)||a.toUpperCase();
-  const down=()=>window.RainInput?.device==='pad'?'↓':window.RainInput?.keyName?.('down')||'↓';
+  const down=()=>window.RainInput?.device==='pad'?RainInput.padName('down'):window.RainInput?.keyName?.('down')||'↓';
   const gold='#efad55',ivory='#fff2bd',aqua='#68f2e4';
   function path(c,fill,edge,w,...points){
     c.beginPath();c.moveTo(points[0],points[1]);

@@ -238,6 +238,7 @@
   // Under the three glass roofs, rain reads as streaks on the far panes.
   // Keep existing drops in phase as we cross the connecting arcade.
   function roof(s,cam){
+    if(s.index>=14)return window.RainMortalCity?.shelter?.(s,cam)||0;
     const i=s.index,covered=i>=2&&i<=4?1:0;
     if(!s.level.link||(i!==1&&i!==4))return covered;
     const f=clamp((cam-s.level.link.origin+4800)/2320,0,1);
@@ -319,7 +320,10 @@
         const rose=item.kind==='heart',c=rose?red:ice;
         glow(ctx,x,y,44,c+'a8');ctx.save();ctx.translate(x,y);
         ctx.fillStyle=c;ctx.strokeStyle=ink;ctx.lineWidth=4;
-        const shape=rose?heart:tulip;ctx.stroke(shape);ctx.fill(shape);ctx.restore();
+        if(item.kind!=='relic'||!window.RainRelics?.draw(ctx,s.index,t,reduce)){
+          const shape=rose?heart:tulip;ctx.stroke(shape);ctx.fill(shape);
+        }
+        ctx.restore();
       }
     }
     RainPassage.manifest(ctx,s.post,s.time,cam,!reduce);
@@ -686,7 +690,7 @@
     Nocturne.pools(ctx,s,worldX-200,worldX+1480);
     if(s.level.bossKind)for(const q of window.RainBoss?.layers||[])q.back?.(ctx,s,worldX,t);
     if(Nocturne.active)RainImpact.ground?.(ctx,s);
-    window.RainFeel?.under(ctx,s,t,s.index<7||s.index===12?1-roof(s,worldX):0);
+    window.RainFeel?.under(ctx,s,t,s.index<7||s.index===12||s.index>=15&&s.index<=17?1-roof(s,worldX):0);
     items(s,worldX,t);RainArena.draw(ctx,s,worldX,t,'back');drawAccents();window.RainAlive?.draw?.(ctx,s,worldX,t,reflections);window.RainCats?.draw(ctx,s,worldX,t,reflections);
     window.RainFinale?.draw(ctx,s,worldX,t,reduce);
     window.RainPatrol?.light(ctx,s,worldX,reduce?0:t);
@@ -722,7 +726,7 @@
     window.RainLanterns?.front(ctx,s,worldX,reduce);
     RainArena.draw(ctx,s,worldX,t,'front');window.RainFeel?.front(ctx);
     if(bloom)lampLight(s,worldX,t,p);grade=grades[s.index]||null;
-    ctx.restore();window.RainEmpire?.front(ctx,s,worldX,t);RainCity.front?.(ctx,s,worldX,t);if(showHUD){RainHud.draw(ctx,s,cam,save,fps);window.RainJourney?.hud(ctx,s);RainBloom.hud(ctx,s,fps);window.RainSignal?.hud(ctx,s)}airThin=s.index===6?.4:1;if(s.index<7||s.index===12)weather(t,cam,false,roof(s,cam),reflections?1:.6,shift);else{sky.clearRect(0,0,1280,720);if(washed)sky.canvas.style.backgroundImage=washed='';}
+    ctx.restore();if(s.index>=14)window.RainMortalCity?.front(ctx,s,worldX,t);else window.RainEmpire?.front(ctx,s,worldX,t);RainCity.front?.(ctx,s,worldX,t);if(showHUD){RainHud.draw(ctx,s,cam,save,fps);window.RainJourney?.hud(ctx,s);RainBloom.hud(ctx,s,fps);window.RainSignal?.hud(ctx,s)}airThin=s.index===6?.4:1;if(s.index<7||s.index===12||s.index>=15&&s.index<=17)weather(t,cam,false,roof(s,cam),reflections?1:.6,shift);else{sky.clearRect(0,0,1280,720);if(washed)sky.canvas.style.backgroundImage=washed='';}
   }
   function clear(){RainHud.clear();grade=null;kick.age=1;sparks.length=0;ripples.length=0;accents.length=0;plant.deck=null;plant.id=-1}
   window.RainScene={size,draw,advance,weather,effect,clear,toast};

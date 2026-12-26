@@ -222,4 +222,4 @@
   window.RainStreets = {street,empire,levels};
   window.RainLevels = levels;
 })();
-if(typeof module!=='undefined'&&module.exports)for(const part of ['a','b','c','d'])require('./levels-'+part+'.js');
+if(typeof module!=='undefined'&&module.exports)for(const part of ['a','b','c','d','e'])require('./levels-'+part+'.js');

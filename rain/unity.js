@@ -24,7 +24,7 @@
     {night:'#141430',key:'#ff8a3a',dir:-1,neon:'#45d4ea',second:'#ff5a2e',fog:'#5a5670',sat:.9,cover:.23},
     {night:'#280c1c',key:'#ff7a3c',dir:-1,neon:'#ff4a4a',second:'#4fe0e6',fog:'#7a3340',sat:.95,cover:.23}
   ];
-  const palette=i=>table[((i|0)%14+14)%14];
+  const palette=i=>window.RainMortalCity?.palette?.(i)||table[((i|0)%14+14)%14];
   const sheets=new Map();
   function sheet(key,w,h,paint,density=1){
     let a=sheets.get(key);if(a)return a;
@@ -36,7 +36,7 @@
   const TILE=640;
   function brush(i){
     const p=palette(i),deep=deepen(p.night);
-    return sheet('brush'+i%14,TILE,TILE,(c,w,h)=>{
+    return sheet('brush'+i%21,TILE,TILE,(c,w,h)=>{
       const wrap=(x,y,r,f)=>{for(const u of [0,-w,w])for(const v of [0,-h,h])if(x+u>-r&&x+u<w+r&&y+v>-r&&y+v<h+r)f(x+u,y+v)};
       for(let k=0;k<44;k++){
         const x=rnd(k)*w,y=rnd(k+50)*h,r=34+rnd(k+99)*80,tone=k%3===0?p.key:deep,a=k%3===0?'10':'30';
@@ -55,7 +55,7 @@
   // Screen light: cool shadow gathers low and away from the key light.
   function wash(i){
     const p=palette(i),hex=v=>round(255*v).toString(16).padStart(2,'0'),deep=deepen(p.night);
-    return sheet('wash'+i%14,320,180,(c,w,h)=>{
+    return sheet('wash'+i%21,320,180,(c,w,h)=>{
       c.fillStyle=deep+hex(p.cover*.36);c.fillRect(0,0,w,h);
       let g=c.createLinearGradient(0,h*.55,0,h);g.addColorStop(0,deep+'00');g.addColorStop(1,deep+hex(p.cover*.6));c.fillStyle=g;c.fillRect(0,0,w,h);
       const x=p.dir<0?0:w;g=c.createRadialGradient(x,h*.3,0,x,h*.3,w*.95);g.addColorStop(0,p.key+'20');g.addColorStop(.6,p.key+'0b');g.addColorStop(1,p.key+'00');c.fillStyle=g;c.fillRect(0,0,w,h);
@@ -96,7 +96,7 @@
   // dragged down the wet lip. x is the middle of the foot, y the deck.
   function ground(ctx,i,x,y,w,{light=null,alpha=1,depth=12}={}){
     const p=palette(i),old=ctx.globalAlpha;
-    const im=sheet('foot'+i%14,128,32,c=>{c.translate(64,16);c.scale(1,.25);const g=c.createRadialGradient(0,0,8,0,0,62);g.addColorStop(0,'#02040ed0');g.addColorStop(.55,p.night+'90');g.addColorStop(1,p.night+'00');c.fillStyle=g;c.fillRect(-64,-64,128,128)});
+    const im=sheet('foot'+i%21,128,32,c=>{c.translate(64,16);c.scale(1,.25);const g=c.createRadialGradient(0,0,8,0,0,62);g.addColorStop(0,'#02040ed0');g.addColorStop(.55,p.night+'90');g.addColorStop(1,p.night+'00');c.fillStyle=g;c.fillRect(-64,-64,128,128)});
     ctx.globalAlpha=old*alpha;ctx.drawImage(im,x-w*.68,y-5,w*1.36,11);
     if(light){
       const g=sheet('drip'+light,32,32,c=>{const q=c.createLinearGradient(0,0,0,32);q.addColorStop(0,light+'99');q.addColorStop(1,light+'00');for(let k=0;k<9;k++){c.globalAlpha=.3+.6*rnd(k+3);c.fillStyle=q;c.fillRect(rnd(k)*28,0,1.4+rnd(k+8)*3,32*(.4+.6*rnd(k+5)))}});
@@ -112,11 +112,16 @@
   // A blade sign on iron arms, fed by a cable that runs down the masonry.
   const motifs=[
     'M0 40V10M0 10Q-24 6 -19 -26L-8 -12L0 -32L8 -12L19 -26Q24 6 0 10ZM0 32Q-20 30 -26 12M0 32Q20 30 26 12',
-    'M12 -30A32 32 0 1 0 12 30A25 25 0 1 1 12 -30ZM22 -8L26 2L36 3L28 9L31 19L22 13L13 19L16 9L8 3L18 2Z',
+    // A folded paper crane for the crossings.
+    'M-29 -27L-5 -4L17 -26L10 -4L24 -9L31 -4L23 -3L14 10L-5 18L-21 33L-12 10L-29 -27ZM-5 -4L-12 10L14 10L10 -4L-5 -4ZM-12 10L-5 18',
     'M-18 -22H18Q22 0 9 10Q22 18 17 38H-17Q-22 18 -9 10Q-22 0 -18 -22ZM-28 44H28M-6 -30q-6 -8 0 -14t0 -12M8 -30q-6 -8 0 -14t0 -12'
   ];
+  // Local trades and transport give the connecting streets their own signs.
+  const signMark=(i,m)=>m!==1?motifs[m]:i===2?
+    'M-22 9V-17Q-22 -29 0 -29Q22 -29 22 -17V9Q22 17 14 17H-14Q-22 17 -22 9ZM-16 -15H16V-2H-16ZM-16 8H-9M9 8H16M-5 -22H5M-11 17L-23 34M11 17L23 34M-17 26H17M-24 34H24':
+    i===4?'M-29 3Q-17 -10 -8 -14L-3 -23L10 -22L14 -16Q22 -14 30 -5Q17 11 2 11L-15 6L-29 18L-26 6L-31 -8L-16 0M16 -14Q9 -2 16 5M20 -7L22 -7M-20 24Q-11 20 -2 24T19 24M-5 31Q3 28 12 31':motifs[m];
   const blade=(i,m)=>sheet('blade'+i+'-'+m,150,620,c=>{
-    const p=palette(i),d=new Path2D(motifs[m]),col=m%2?p.second:p.neon,ink='#070b18';
+    const p=palette(i),d=new Path2D(signMark(i,m)),col=m%2?p.second:p.neon,ink='#070b18';
     // Cable and clamps first, the full height of the sheet.
     for(const [w,k] of [[7,ink],[3,'#39465e']]){c.lineWidth=w;c.strokeStyle=k;c.beginPath();c.moveTo(18,0);c.lineTo(18,250);c.quadraticCurveTo(20,286,30,300);c.lineTo(30,620);c.stroke()}
     for(let y=24;y<620;y+=74){c.fillStyle=ink;c.fillRect((y<270?18:30)-8,y,16,8);c.fillStyle='#8d7358';c.fillRect((y<270?18:30)-6,y+1.5,12,2)}
@@ -173,7 +178,7 @@
     }],
     // A large sign on a frame, wired from above.
     sign:[250,250,(c,i,v)=>{
-      const p=palette(i),col=v%2?p.second:p.neon,d=new Path2D(motifs[v%3]);
+      const p=palette(i),col=v%2?p.second:p.neon,d=new Path2D(signMark(i,v%3));
       for(const x of [62,188]){R(c,x-3,0,6,40,INK);R(c,x-2,0,1.6,40,'#6f7d90')}
       R(c,40,34,170,182,INK);let g=c.createLinearGradient(0,36,0,214);g.addColorStop(0,'#1d2540');g.addColorStop(1,'#0a0f20');R(c,43,37,164,176,g);for(let y=42;y<212;y+=6)R(c,43,y,164,1,'#ffffff07');c.strokeStyle='#8d735890';c.lineWidth=1.6;c.strokeRect(47,41,156,168);
       pool(c,125,122,118,col,'60');c.save();c.translate(125,118);c.scale(1.75,1.75);for(const [w,a] of [[8,.16],[4,.42],[1.9,1]]){c.globalAlpha=a;c.lineWidth=w;c.strokeStyle=col;c.stroke(d)}c.globalAlpha=.9;c.lineWidth=.7;c.strokeStyle='#fff';c.stroke(d);c.restore();

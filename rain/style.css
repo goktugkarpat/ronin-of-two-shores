@@ -269,3 +269,60 @@ button:has(.dial).current:after{display:none}
 .logTip{justify-content:start;gap:1cqw;border-top:1px solid #ebba7559;padding:1.1cqw 0 .83cqw;font:normal calc(1.35cqw*var(--type))/1.35 Georgia,serif;color:var(--text)}
 .logTip b{display:block;margin-bottom:.2cqw}
 .logTip svg{width:2.7cqw;flex:none;color:#ff8b62}
+
+/* South wall, shipping channel and Black Sea. */
+.screen.routes.mortal,.ledger.mortal{background-image:linear-gradient(90deg,#070e1ff7,#0c172aeb 46%,#20193088),url(art/mortal-20.webp)}
+.screen .flip{display:flex;gap:.65cqw;padding:0;background:none;border:none;width:42cqw;flex-wrap:wrap;letter-spacing:.035em}
+.screen .flip span{padding:.45cqw .66cqw;background:#061426ba;border:1px solid #bee3df5e;font-size:calc(.92cqw*var(--type))}
+.screen .flip span:hover{background:#893a2a;color:#fff3dc}
+.front:has(button:nth-child(8)) .wordmark{margin-bottom:1.45cqw}
+.front:has(button:nth-child(8)) nav{margin-top:.85cqw;gap:.15cqw}
+.front:has(button:nth-child(8)) nav button{padding-block:.21cqw;font-size:calc(1.39cqw*var(--type))}
+.ledger nav .pagePlace{white-space:nowrap}
+.collection .shelf,.collection .archive small{color:var(--sun);font:600 calc(1.1cqw*var(--type)) monospace;letter-spacing:.1em;text-transform:uppercase}
+.screen.collection{padding-top:4.3cqw;justify-content:flex-start}
+.collection nav{width:36.5cqw;margin:1.2cqw 0 .4cqw}
+.collection nav button{display:flex;font:600 calc(1.51cqw*var(--type)) Georgia,serif;letter-spacing:.018em;padding:.73cqw 1.05cqw;border-bottom:1px solid #8c754366}
+.collection nav button:last-child{margin-top:.81cqw;border:0}
+.collection .price{font-size:1.34cqw;color:#87eff7}
+.collection .archive{position:absolute;right:7.2cqw;top:5cqw;width:41cqw;padding:1cqw 1.2cqw 1.64cqw;background:linear-gradient(#102131e3,#071526f9);box-shadow:0 .75cqw 2.7cqw #01050f99;outline:1px solid #c8a26280}
+.collection .keepsake{background:#020718;position:relative;isolation:isolate;height:24cqw;margin-bottom:1.4cqw;display:grid;place-items:center;overflow:hidden}
+.collection .keepsake img,.collection .keepsake::after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;opacity:.73}
+.collection .keepsake::after{background:radial-gradient(ellipse at center,#050712ce,#0809235c 57%,#000716);content:"";opacity:1}
+.collection .keepsake canvas{position:static;height:20.5cqw;width:auto;filter:drop-shadow(0 .6cqw .35cqw #000b)}
+.collection .archive h3{font:700 calc(2.15cqw*var(--type)) Georgia,serif;color:#ffe6b7;margin:.6cqw 0 .66cqw}
+.collection .archive p{font-size:calc(1.43cqw*var(--type));color:#f1e4ce;width:auto;min-height:5.4cqw}
+.screen.artifact{background:linear-gradient(100deg,#050c1afc,#061425f1 40%,#060e20ec 70%,#2f122098)}
+.artifact h2{max-width:43cqw}
+.artifact .relicClose{inset:auto;width:38cqw;height:38cqw;position:absolute;right:7cqw;top:8.5cqw;filter:drop-shadow(0 .9cqw .5cqw #000b)}
+
+/* Button assignment workbench, always available even before connecting a pad. */
+.screen.padbind{padding-block:3.1cqw 5cqw;justify-content:start;background:linear-gradient(95deg,#030a16fc 8%,#071326f5 44%,#081225d1 100%)}
+.padbind h2{font-size:3.65cqw;margin-bottom:.75cqw}
+.padbind .eyebrow{margin-bottom:.48cqw}
+.padbind nav{display:grid;width:44cqw;grid-template-columns:1fr 1fr;gap:.34cqw 1.25cqw;margin-top:1.4cqw}
+.padbind button{font-size:calc(1.29cqw*(.45 + .55*var(--type)));padding:.54cqw .87cqw;min-width:0;gap:.5cqw;min-height:3.41cqw;border-bottom:1px solid #92adc129}
+.padbind button .price{font-size:calc(1.16cqw*(.5 + .5*var(--type)));letter-spacing:.045em}
+.padbind button.current .price{color:#fff9dd}
+.padbind button:last-child:nth-child(odd){grid-column:1/-1;justify-content:center}
+.padbind .diagram{position:absolute;top:7.2cqw;left:53.5cqw;width:41cqw;text-align:center}
+.padbind .diagram .etch{width:92%;max-height:28cqw;display:block;margin:auto;filter:drop-shadow(0 .8cqw .66cqw #0106149c)}
+.padbind .diagram h3{font:600 2.13cqw/1.1 Georgia,serif;margin:1.45cqw 0 .7cqw;color:#ffd593}
+.padbind .diagram p{font:500 calc(1.21cqw*(.55 + .45*var(--type)))/1.42 system-ui;max-width:35cqw;margin:auto}
+.padbind .diagram small{position:absolute;top:39.6cqw;left:0;right:0;letter-spacing:.09em;color:#d3af7e;font:600 1.06cqw system-ui}
+.padbind .pad-key{fill:#0a101c;stroke:#6d8593;stroke-width:1.7}
+.padbind .pad-key text{font:bold 19px/1 system-ui;fill:var(--ink);stroke:none;text-anchor:middle;dominant-baseline:middle}
+.padbind .pad-key.aux text,.padbind .pad-key.cross text{font-size:15px}
+.padbind .well{fill:#0a1224;stroke:#58697b;stroke-width:2}
+.padbind .rim{fill:#243544;stroke:#997851;stroke-width:2}
+.padbind .lit{stroke:#ffe7aa;stroke-width:3.4;fill:#b32139;filter:drop-shadow(0 0 7px #ff66468c)}
+.padbind .lit text{fill:white}
+.padbind.waiting nav button:not(.current){opacity:.56}
+.padbind.waiting .diagram h3{color:var(--ice)}
+.padbind.waiting nav{pointer-events:none}
+.padbind .cancel{cursor:pointer}
+.screen.guide nav{gap:.85cqw}
+.screen.guide nav button{padding-inline:1.28cqw;font-size:calc(1.28cqw*(.4 + .6*var(--type)))}
+.screen.guide nav button.current:after{right:.48cqw}
+.screen.preferences nav{gap:.11cqw}
+.screen.preferences button{padding-block:.287cqw}

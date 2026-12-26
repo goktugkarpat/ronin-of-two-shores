@@ -3429,17 +3429,24 @@
     const head=sheet(c=>{c.beginPath();c.rect(x0,0,x1-x0,cut);if(b.jaw)c.rect(b.jaw[0],0,x1-b.jaw[0],b.jaw[1]);c.moveTo(b.neck[0],cut);c.arc(b.neck[0],cut,max(4,min(30,b.neck[0]-x0,x1-b.neck[0])),0,PI);c.clip();c.drawImage(image,0,0,b.w,b.h)});
     busts[kind]={...b,s,body:lift(body,b.tone?.[0]||1.42),head:lift(head,b.tone?.[1]||1.42),big:b.big||1.34,W:Math.ceil(b.w*q),H:Math.ceil(b.h*q),foot:b.h-8,rise:max(-5,min(2,(b.arm[1]-b.h+8)*s+45))};
   }
-  for(const kind of Object.keys(bustPlan)){
-    const image=new Image();image.onload=()=>bakeBust(kind,image);
-    image.src=window.RainTextures?.['foe-bust-'+kind+'.webp']||new URL('art/foe-bust-'+kind+'.webp',src).href;
-  }
+  const painted=Promise.all(Object.keys(bustPlan).map(async kind=>{
+    const image=new Image();
+    await load(image,'bust-'+kind);
+    bakeBust(kind,image);
+  }));
   const bustX=(b,x,width)=>(x-b.arm[0])*b.s-width,bustY=(b,y)=>(y-b.foot)*b.s+10;
   function bustNeck(c,b,width,neck,nod){c.translate(bustX(b,b.neck[0],width),bustY(b,b.neck[1]));c.rotate(neck+nod);c.scale(b.big,b.big)}
+  // Keep the collar on the turn axis without flattening a painted chest.
+  // The visor and detachable headgear share the exact same transform.
+  function bustTurn(c,b,width,turning){
+    if(!turning)return;
+    c.scale(1-.13*turning,1);
+    c.translate(-bustX(b,b.neck[0],width)*turning*turning,0);
+  }
   function bustTorso(c,b,width,spine,neck,nod,turning){
     const s=b.s,q=BK*s,left=bustX(b,0,width),top=bustY(b,0),belt=b.h*.70;
     c.save();
-    // An about-face foreshortens the chest instead of swapping the picture.
-    if(turning)c.scale(1-.34*turning,1);
+    bustTurn(c,b,width,turning);
     const row=Math.round((belt-14)*q),waist=Math.round(belt*q);
     c.drawImage(b.body,0,row,b.W,b.H-row,left,top+row/BK,b.W/BK,(b.H-row)/BK);
     ribcage(c,spine);
@@ -3473,12 +3480,14 @@
     mantis:[['wingA',-13,-42,{n:7,len:80,w:15,taper:.6,trail:.55,fill:'#15614acc',edge:'#b8ffb0',g:380,wind:120}],['wingB',-10,-38,{n:7,len:66,w:12,taper:.6,trail:.55,fill:'#2c9a68b8',edge:'#e2ffd0',g:380,wind:130,phase:2}]],
     immortal:[0,1].map(i=>['robe'+i,-13+i*6,-2,{n:7,len:66-i*8,w:17,taper:.05,trail:.25,fill:['#4a2570','#6d39a0'][i],edge:'#ffd65c',g:720,wind:60,phase:i*2,keep:.9}])
   };
-  function trappings(c,e,time,hip,lean,air){
+  function trappings(c,e,time,hip,lean,air,viewFace,turning){
     const list=ribbons[e.kind];
     if(!list||e.boss)return;
-    sash.time=time;sash.air=air;
+    // Integrate cloth in world coordinates using the visible facing.
+    // A turn moves the attachment across the back, never the free end.
+    sash.time=time;sash.air=air;sash.flip=viewFace;sash.scale=(e.stats?.height||150)/150;
     const a=cos(lean),b=sin(lean);
-    for(const [key,x,y,o] of list)if(!(o.coded&&busts[e.kind]))strand(c,e,key,hip.x+x*a-y*b,hip.y+y*a+x*b,o);
+    for(const [key,x,y,o] of list)if(!(o.coded&&busts[e.kind]))strand(c,e,key,hip.x+x*a*(1-turning)-y*b,hip.y+y*a+x*b,o);
     if(e.kind==='hunter'||e.kind==='guard')return;
     if(e.kind==='engineer')welder(c,e,time,hip,lean);
     if(e.kind==='heavy'||e.kind==='brute'){
@@ -4592,7 +4601,7 @@
       // Hold an upright guard below the visor. If the arm has already
       // wound up, keep its lift instead of dropping it in mid-turn.
       const waist=guard&&!harrier&&!pose.turnDown?mix(duellist?16:8,-12,prep):-12;
-      const tuck=trade?.grip&&!viper?.88:1;
+      const tuck=trade?.grip&&!viper?.88+.12*ease((pivot-.68)/.32):1;
       hand.x=mix(hand.x,-open,pivot*tuck);hand.y=mix(hand.y,lord?-18:viper?-19:waist,pivot*tuck);
       front.x=mix(front.x,open,pivot);front.y=mix(front.y,lord?-18:viper?-7:-12,pivot);
       // Bring the tip onto the centre line via the nearer vertical.
@@ -4601,19 +4610,24 @@
       const axis=(guard||lord||viper)&&pose.turnDown?PI:0;
       const curve=e.kind==='emperor'&&e.phase<3?.117:e.kind==='janissary'?.297:
         duellist||e.kind==='cranequeen'||e.kind==='emperor'?.1631:0;
-      const turnAngle=curve?axis+curve:viper?axis-.266:axis;
+      // A shared arm rig can carry a straight spear, a fan blade, or
+      // an offset hook. Align the actual tip with the axis at the swap.
+      const offset=e.kind==='silk'||e.kind==='drowned'?0:e.kind==='palace'?-atan2(2,80):
+        e.kind==='brute'?atan2(8,84):curve||(viper?-.266:0);
+      const turnAngle=axis+offset;
       if(pose.turnFace!==viewFace){
         pose.turnFace=viewFace;
         pose.turnWrist=undefined;
       }
       pose.turnWrist=blendAngle(pose.turnWrist??turnAngle,angle+lean,1);
       angle=mix(pose.turnWrist,turnAngle,pivot)-lean;
-      if(viper)second=blendAngle(second,PI-axis-.266-lean,pivot);
+      if(viper)second=blendAngle(second,PI-axis+offset-lean,pivot);
       // Pitch lives in one half-turn. The short arc would swap sides
       // mid-pivot when looking almost straight up.
       barrel=mix(barrel,1.637-lean,pivot);
       clothSwing=mix(clothSwing,-.53,pivot);
-      angle+=.13*sweepSide;
+      // Settle a long hammer over its centre before the profile changes.
+      angle+=.13*sweepSide*(e.kind==='brute'?1-pivot:1);
     }
     if(recovering&&(e.role==='heavy'||((viper||duellist)&&e.move==='lunge'))&&e.backstep>=0&&e.backstepPx>0){
       // The simulation reports distance, not time. Undo its cubic ease
@@ -4660,7 +4674,7 @@
     pose.hip=hip;pose.lean=lean;pose.hand=hand;pose.front=front;
     pose.angle=angle;pose.barrel=barrel;pose.second=second;pose.cloth=clothSwing;pose.viewFace=viewFace;
     pose.spine=spine;pose.neck=neck;pose.nod=nod;pose.near=near;pose.far=far;
-    pose.bend=bend;pose.grip=grip;
+    pose.bend=bend;pose.grip=grip;pose.width=width;
     pose.lead=leadFoot;pose.rear=rearFoot;
     if(e.pin&&time-e.pin.at<.38){
       const scale=(e.stats?.height||rig.height)/150,a=lean+spine;
@@ -4676,7 +4690,7 @@
         y:hip.y+front.x*sin(lean)+front.y*cos(lean)
       },viewFace);
     }
-    if(trade)trappings(c,e,time,hip,lean+spine*.6,thrown||e.air?999:air);
+    if(trade)trappings(c,e,time,hip,lean+spine*.6,thrown||e.air?999:air,viewFace,turning);
     if((duellist||rig.mantle)&&!bust&&e.role!=='heavy'&&e.kind!=='duelist'){
       const shoulder=duellist?31:22,collar=duellist?11:13;
       const backX=hip.x+16*sin(lean)-collar*cos(lean+spine)+shoulder*sin(lean+spine);
@@ -4699,6 +4713,9 @@
     c.save();ribcage(c,spine);
     const rack=e.kind==='cranequeen'||(e.kind==='emperor'&&e.phase!==3);
     if(turning&&!rack){
+      // The pennant and fan turn edge-on behind the shoulder, not across
+      // the whole silhouette when the body changes its visible side.
+      if(trade&&(e.kind==='silk'||e.kind==='guard'))c.scale(max(.04,abs(cos(PI*turnAt))),1);
       // Tuck the landing harness, court fan or silk tails behind the body.
       c.translate((collector?2:15)*turning,-43);
       // Swinging the entire court costume like the fan flung the long
@@ -4793,7 +4810,7 @@
     if(bust){
       bustTorso(c,bust,width,spine,neck,nod,turning);
       if(!tradeRig[e.role||e.kind]){
-        c.save();ribcage(c,spine);c.scale(1-.34*turning,1);bustNeck(c,bust,width,neck,nod);
+        c.save();ribcage(c,spine);bustTurn(c,bust,width,turning);bustNeck(c,bust,width,neck,nod);
         visor(c,e,time,charge,fall);c.restore();
       }
     }else{
@@ -4820,7 +4837,7 @@
         }
       }
       const x=look?5.7*cos(PI*clamp(turnAt+.067*turning))*(turnAt<.5?1:-1):rig.neck[0]*88/rig.chest[3]-44*rig.chest[2]/rig.chest[3];
-      if(bust){c.scale(1-.34*turning,1);bustNeck(c,bust,width,neck,nod)}
+      if(bust){bustTurn(c,bust,width,turning);bustNeck(c,bust,width,neck,nod)}
       else{
         c.translate(x*girth,-78+rig.neck[1]*88/rig.chest[3]+6);c.rotate(neck);
         c.translate(0,-6);c.rotate(nod);
@@ -4882,7 +4899,7 @@
     }
     if(coat?.crown&&!quarterHelm){
       c.save();ribcage(c,spine);
-      if(bust){c.scale(1-.34*turning,1);bustNeck(c,bust,width,neck,nod)}
+      if(bust){bustTurn(c,bust,width,turning);bustNeck(c,bust,width,neck,nod)}
       else{
         c.translate(look?0:(rig.neck[0]-rig.chest[2]*.5)*88/rig.chest[3],-72+rig.neck[1]*88/rig.chest[3]);
         c.rotate(neck);c.translate(0,-6);c.rotate(nod);
@@ -5318,6 +5335,7 @@
     const kick=e.action==='attack'?pulse(p,release,release+(flyer?.145:.095),release+.43):0;
     const charge=e.action==='windup'?ease((p-.12)/.88):e.action==='attack'?1-ease(p/release):0;
     const air=lift(e,clock);
+    let stretch=1;
     c.save();
     c.imageSmoothingQuality='medium';
     if(time-e.guardAt<.22){
@@ -5373,6 +5391,7 @@
         loom=soft*big*(e.action==='windup'?.05*ease((p-.3)/.7)-.03*pulse(p,0,.26,.62):.05*charge);
       }
       if(press||loom||sag){
+        stretch=1-press+loom-sag;
         c.transform(1+press*.55-loom*.35+sag*.4,0,-direction*press*.5-sag*.45,1-press+loom-sag,0,0);
       }
     }
@@ -5474,7 +5493,7 @@
       const dir=(e.hitDir||-target)*1;
       c.save();c.globalAlpha=1;dropHat(c,{...e},ruin,dir);lastWords(c,e,ruin,time,dir,scale);c.restore();
     }
-    if(!dying&&(e.action==='windup'||e.action==='idle'||e.action==='run'))sight(c,e,time);
+    if(!dying&&(e.action==='windup'||e.action==='idle'||e.action==='run'))sight(c,e,time,viewFace,turning,scale,air,stretch);
   }
   // Telegraph at world scale. Marks on the deck stay crisp and do not cast
   // shadows. The solid tip only closes after a ranged weapon has locked.
@@ -5922,10 +5941,39 @@
     const v=drain?1-u:u;
     gleam(c,x*v,mix(z,y,v),17,ink);c.restore();
   }
-  function sight(c,e,t){
+  function sight(c,e,t,face,turning,scale,air,stretch){
     const mark=window.RainSim?.weakPoint?.(e);
     if(mark==null)return;
-    const x=e.face*e.stats.r*(e.kind==='drowned'?-.97:e.role==='heavy'?.57:e.role==='warden'?.32:.47),y=-mark*e.stats.height;
+    // Free aim tests a fixed band of +/-15 world units. Follow the drawn
+    // profile through its turn, keeping the reticle centre in that band.
+    const mid=-mark*e.stats.height, limit=e.stats.r-2;
+    let x=face*e.stats.r*(e.kind==='drowned'?-.97:e.role==='heavy'?.57:e.role==='warden'?.32:.47)*(1-turning*turning),y=mid;
+    const b=!e.boss&&busts[e.kind],q=b&&poses.get(e);
+    if(q&&q.hip&&(e.role==='warden'||e.role==='heavy'||e.kind==='drowned')){
+      const nx=bustX(b,b.neck[0],q.width);
+      let px,py;
+      if(e.role==='warden'){
+        // The Palace guard's face is screened by the blade. Its black
+        // helmet band stays visible, even when the shield rises.
+        const dx=(b.eye[0]-b.neck[0])*b.s*b.big-(e.kind==='warden'?5:4);
+        const dy=(b.eye[1]-b.neck[1])*b.s*b.big-(e.kind==='palace'?10:3);
+        const a=q.neck+q.nod;
+        px=nx+dx*cos(a)-dy*sin(a);
+        py=bustY(b,b.neck[1])+dx*sin(a)+dy*cos(a);
+      }else if(b.lamp){
+        px=bustX(b,b.lamp[0],q.width);py=bustY(b,b.lamp[1]);
+      }else{
+        px=e.kind==='drowned'?-23:12;py=-28;
+      }
+      // Match bustTorso: upper plate, narrowing shoulders, pelvis.
+      const u=cos(q.spine),v=sin(q.spine),k=turning*turning;
+      const rx=(px*u-(py+16)*v-nx*k)*(1-.13*turning);
+      const ry=px*v+(py+16)*u-16;
+      const cx=q.hip.x+rx*cos(q.lean)-ry*sin(q.lean);
+      const cy=q.hip.y+rx*sin(q.lean)+ry*cos(q.lean);
+      x=face*max(-limit,min(limit,cx*scale))*(1-ease((turning-.78)/.22));
+      y=max(mid-12,min(mid+13,cy*scale*stretch-air));
+    }
     c.save();c.translate(x,y);
     const spin=t*.51, radius=8+sin(t*4.4);
     c.lineCap='round';
@@ -6246,6 +6294,28 @@
     c.globalAlpha=.54*a;c.drawImage(ember,-r-(e.hitDir||0)*h*.1,-h*.6-r,2*r,2*r);
     c.restore();return true;
   }
-  window.RainFoes={ready,draw,lift,pin,tell,projectile,glint:struck};
+  // Unarmed reserve bodies share the very same baked coat, split neck and
+  // shoulder axes as the patrols. Never create an enemy or advance its AI.
+  function reserve(c,kind,t){
+    const b=busts[kind],kit=window.RainMortalSkins;
+    if(!b||!kit?.loaded)return false;
+    const x=b.width||16,sway=sin(t*1.52),wrist=sin(t*1.71+.7);
+    c.save();c.translate(0,-38);
+    for(const side of [1,-1]){
+      const x0=side*9,ankle=side*13+3*sway;
+      kit.bone(c,0,x0,-2,x0+4,24,22,.19,.21);
+      kit.bone(c,1,x0+4,24,ankle,60,25,.23,.08);
+    }
+    const sy=bustY(b,b.arm[1]),a=.04*sway;
+    kit.arm(c,12,sy,24+2*wrist,16,32,1.22,0,-.55);
+    bustTorso(c,b,x,a,.15+.052*sin(t*1.3),.03*wrist,0);
+    // Move the shoulder with the ribcage, fastening its pin to the sleeve.
+    const u=-x*cos(a)-(sy+16)*sin(a),v=-x*sin(a)+(sy+16)*cos(a)-16;
+    kit.arm(c,u,v,-21+wrist*4,13+sway*1.6,33,1.48,0,-.52);
+    kit.pin(c,u,v,9,glow[kind]);
+    c.restore();return true;
+  }
+  window.RainFoes={ready:Promise.all([ready,painted]),draw,lift,pin,tell,projectile,reserve,glint:struck};
   window.RainNewFoes?.join?.(window.RainFoes);
+  window.RainFoes3?.join?.(window.RainFoes);
 })();

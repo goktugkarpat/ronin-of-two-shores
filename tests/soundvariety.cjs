@@ -8,7 +8,7 @@ const rate=Number(process.argv.find(v=>v.startsWith('--rate='))?.slice(7)||44100
 const files=['instruments','themes','score','audio'].map(name=>fs.readFileSync(path.join(__dirname,'../rain',name+'.js'),'utf8'));
 const app=fs.readFileSync(path.join(__dirname,'../rain/main.js'),'utf8');
 const zones=app.match(/const zones=\[([\d, ]+)\]/)?.[1].split(',').map(Number);
-assert.equal(new Set(zones).size,14,'Expected 14 street score IDs');
+assert.equal(new Set(zones).size,21,'Expected 21 street score IDs');
 let pkg;
 try{pkg=require('playwright')}catch{
   pkg=require(path.join(process.env.USERPROFILE||process.env.HOME,'.cache','codex-runtimes','codex-primary-runtime','dependencies','node','node_modules','playwright'));
@@ -26,7 +26,7 @@ const installed=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Applica
       const decoded=new Map();
       const install=files.map(source=>new Function('window',source));
       const rides=['swing','prism','reflect'];
-      const foes={3:'collector',6:'ferryman',8:'janissary',9:'cranequeen',10:'basilisk',13:'emperor'};
+      const foes={3:'collector',6:'ferryman',8:'janissary',9:'cranequeen',10:'basilisk',13:'emperor',14:'siege',15:'nermin',16:'rauf',17:'leyla',18:'kenji',19:'suna',20:'sinan'};
       const notes=['drowned','palace','silk','bronze','peacock','railhunter','immortal'];
       window.renderScore=async({i=0,mode='play',scene='travel',duration=8,gain=1,fx=0,music=1,rain=0,missing=false})=>{
         const length=Math.ceil(rate*duration);
@@ -148,7 +148,7 @@ const installed=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Applica
       all.push(row);
       return q;
     }
-    const lanes=full?zones.map((_,i)=>i):[0,1,7,10,13];
+    const lanes=full?zones.map((_,i)=>i):[0,1,7,10,13,14,15,16,17,18,19,20];
     const signatures=new Set();
     for(const i of lanes){
       const travel=await render({i,duration:full?16:6});
@@ -156,7 +156,7 @@ const installed=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Applica
       assert(travel.rms>-40&&travel.sub>-44);
       const fight=await render({i,duration:full?16:6,scene:'battle'});
       if(!baseline)assert(fight.spans.some((v,n)=>Math.abs(travel.spans[n]-v)>.008),'non-boss transition '+i);
-      if([3,6,8,9,10,13].includes(i))await render({i,mode:'boss',duration:8,fx:1,rain:1,scene:'battle'});
+      if([3,6,8,9,10,13,14,15,16,17,18,19,20].includes(i))await render({i,mode:'boss',duration:8,fx:1,rain:1,scene:'battle'});
     }
     assert.equal(signatures.size,lanes.length);
     await render({i:0,duration:6,mode:'title'});

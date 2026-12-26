@@ -301,8 +301,91 @@
     mid:{bendir:'D...t.D.t.D...t.D.t.',kick:'X.....x...X.....x...',riq:'....x...x.....x...x.'},
     full:{darbuka:'D.kkT.D.T.D.kkT.D.Tk',davul:'D.........D.........',kick:'X.....X...X.....X...',snare:'....X.....X...X.....',hat:'x.X.x.X.x.X.x.X.x.Xo'}};
 
+  // III. Keep the street score on the same clock when an Immortal arrives.
+  // The resonances are shared with the mechanisms in mortal-foley.js.
+  usul.shuttle={
+    calm:{bendir:'D.........t.....',clack:'..x..x....x..x..'},
+    mid:{kick:'X.....x.X.......',clack:'..x..x....x..x..',riq:'....x.......x...'},
+    full:{kick:'X..x....X..x....',snare:'....X.......X..x',clack:'..x..x....x..x.x',darbuka:'D..t..k.D..Tk.k.',hat:'..X...X...X...Xo'}};
+  usul.reel={
+    calm:{rim:'X.....x..x......',kudum:'D...........T...'},
+    mid:{kick:'X.....x.X..x....',rim:'..x..x.......x..',hat:'..x...x...x...x.'},
+    full:{kick:'X...X..xX...X...',snare:'....X.......X.x.',rim:'..x..x....x..x..',hat:'x.X.x.X.x.x.x.Xo'}};
+  usul.keep={
+    calm:{davul:'D.........t.....',bendir:'......T.....t...'},
+    mid:{kick:'X.....x.X.......',davul:'D.....t...D.....',riq:'....x.......x...'},
+    full:{kick:'X...X...X..xX...',davul:'D.....T.D....T..',snare:'....X.......X...',hat:'..x...x...x...xo'}};
+  Object.assign(songs,{
+    walls:{makam:'kurdi',tonic:50,bpm:112,meter:[4,4,4,4],usul:'keep',hall:'street',
+      calm:['oud','boru'],fight:['saz','synth'],pad:'strings',
+      bass:['1-----5---1-----','1..1..5.1---..5.','181.1.5.188.1.5.'],arp:['0.....1.3...2...','0.1..23.1.4..32.'],
+      form:['A0','X_','B1','C0','A2','B3','X_','C2'],
+      A:['1:4 2 1 5:6 - | 4 3 2~:4 1:6 - | 1:4 2 1 6:4 5:4 | 4:4 3 4 2:4 -:4 | 5:6 5 6 5 4 3 | 4:4 2 1 0:4 1:4 | 2 3 5:4 4:4 2:4 | 1:10 -:6',
+         '0p | 1M 0m | 0m 8M | 5m 1M | 3M | 5m 10m | 1M | 0p'],
+      B:['5 5 6 8 7:6 - | 5/:6 3 4 2 1:4 | 5 5 6 8 10:4 9:4 | 8~:6 5 4:4 2:4','3M | 5m 0m | 8M 3M | 0p 1M'],
+      C:['- 1 0 1 - 4 3 2 | - 1 0 1 2:6 - | 5 3 2 1 5 6 4 2 | 1:4 -:4 1:4 -:4','0p | 1M | 0m 5m | 0p']},
+    stitch:{makam:'nihavent',tonic:57,bpm:126,meter:[4,4,4,4],usul:'shuttle',hall:'street',
+      calm:['kanun','saz'],fight:['kanun','kemence'],pad:'strings',
+      bass:['1---5-----1-----','1..5..1.1..5..8.','1..85.1.1..85.88'],arp:['0..1..2.4..2..1.','0.21.43.0.21.34.'],
+      form:['X_','A0','B1','A2','C1','X_','B2','C3'],
+      A:['3 4:1 5:1 3 2 1:4 5:4 | 6 5:1 4:1 3 2 3~:6 - | 3 4:1 5:1 6 8 7:4 5:4 | 6:3 5:1 4 3 2:6 - | 4 5:1 6:1 5 4 3:4 1:4 | 2 3 4 2 0#:4 5:4 | 8 7:1 6:1 5 4 3 2 3 5 | 1~:6 - 1:4 -:4',
+         '0m | 5m 0m | 8M 3M | 5m 7M | 5m 0m | 7M | 0m 7M | 0m'],
+      B:['- 8 7:3 5:1 6~:8 | 4:6 3 2:4 0#:4 | - 6 5:3 3:1 4~:8 | 3:6 2 1:4 -:4','8M | 5m 7M | 5m | 0m'],
+      C:['1:3 3:1 5 3 4:3 6:1 8 6 | 5 3 2 1 0#:4 -:4 | 3:3 5:1 8 5 6:3 8:1 9 6 | 5:4 4 2 1:8','0m 5m | 7M | 3M 5m | 0m']},
+    winch:{makam:'saba',tonic:51,bpm:87,meter:[4,4,4,4],usul:'fog',hall:'cistern',
+      calm:['strings','oud'],fight:['synth','saz'],pad:'pad',
+      bass:['1---------5-----','1------.5-----1.','1---.51.8---5-1.'],arp:['0.......2.....3.','0...2.1.3...2.1.'],
+      form:['A0','X_','B0','C1','B2','A3','X_','C0'],
+      A:['1/:8 2 3 4:4 | 3~:8 -:4 1:4 | 0:6 1 3:6 2 | 1:10 -:6 | 5/:8 6 5 4:4 | 3:6 2 4:4 3:4 | 2:4 - 3 2:4 0:4 | 1~:12 -:4',
+         '0p | 3M | 10s 3M | 0m | 8M | 3M 4p | 10m | 0p'],
+      B:['8:6 7 6:4 5:4 | 3:8 2:4 3:4 | 6:6 5 4:4 2:4 | 1:8 -:4 0:4','8M | 0m | 4p 10m | 0p'],
+      C:['1 1 -:4 3 4 3:4 | 2 2 -:4 5~:8 | 3 3 -:4 6 5 4:4 | 2:4 0:4 1:8','0p | 10m | 3M 4p | 0p']},
+    ether:{makam:'rast',tonic:60,bpm:135,meter:[4,4,4,4],usul:'rails',hall:'street',
+      calm:['kanun','ney'],fight:['kemence','synth'],pad:'strings',
+      bass:['1---1-----5-----','1.51..5.1.51..5.','1.815.1.1.815.58'],arp:['0.1...3.2.1...3.','0.12.32.0.12.34.'],
+      form:['B1','A0','C0','X_','A3','B2','A2','C1'],
+      A:['- 5 3:3 2:1 3:4 1:4 | 0 1 2:4 5:6 - | - 5 6:3 5:1 8:4 7:4 | 6 5 4 3 2~:6 - | 4:3 6:1 4 3 5 3 1:4 | 5:3 8:1 5 3 4 3 2:4 | 3 4 5 6 5 3 2 0 | 1:6 - 5:4 -:4',
+         '0M | 7M | 0M | 5M 7M | 5M 0M | 0M 7M | 5M 7M | 0M'],
+      B:['1:3 2:1 3 5 - 4 3:4 | 1:3 2:1 3 5 - 6 5:4 | 4:3 5:1 6 8 - 7 6:4 | 5~:8 2:4 -:4','0M | 0M 9m | 5M | 7s 7M'],
+      C:['8:4 - 5 6:3 8:1 6 5 | 3:4 - 4 5:6 3 | 4 2 6 4 5 3 2 0 | 1:6 - 1:6 -','0M 5M | 0M | 2m 7M | 0M']},
+    tape:{makam:'neveser',tonic:54,bpm:128,meter:[4,4,4,4],usul:'reel',hall:'street',
+      calm:['synth','oud'],fight:['synth','kanun'],pad:'pad',
+      bass:['1--.1--.1--.1--.','1..1..1.5..5..1.','1.181.1.5.581.1.'],arp:['0.....2.1.....3.','0..2..3.1..3..4.'],
+      form:['X_','A1','C0','B1','X_','A2','B3','C2'],
+      A:['1:3 -:1 2 3 - 5 4 3 | 1:3 -:1 2 3 - 5 6 5 | 1:3 -:1 2 3 - 7 6 5 | 4 3 -:4 2:4 -:4 | 6 5 3 2 1:3 -:1 0:4 | 7 6 4 3 2:3 -:1 1:4 | 8 7 6 5 6 5 4 3 | 2:4 1:4 -:8',
+         '0m | 0m | 0m 7M | 6p 7M | 8M 7M | 7M 0m | 8M 6p | 7M 0m'],
+      B:['5:6 6 5 3 -:4 | 3:6 4 3 1 -:4 | 2:6 3 4 5 -:4 | 8:4 7:4 6 5 4:4','0m | 6p | 7M | 8M 7M'],
+      C:['1 - 5 3 - 4 2 - | 2 - 6 4 - 5 3 - | 3 - 7 5 - 6 4 - | 5:3 4:1 3 2 1:4 -:4','0p | 6p | 7p | 0m']},
+    canopy:{makam:'huseyni',tonic:55,bpm:79,meter:[4,4,4,4],usul:'toll',hall:'court',
+      calm:['strings','ney'],fight:['saz','kemence'],pad:'strings',
+      bass:['1-----------5---','1-----5-1-----5-','1-5-..1.1---..58'],arp:['0.....3.....2...','0.2...4.3...1.0.'],
+      form:['A0','B1','X_','A3','C2','X_','C1','B2'],
+      A:['-:4 1 2 4~:8 | 3:6 2 1:6 - | 4:6 5 6:4 4:4 | 5~:10 -:6 | -:4 6 5 4:8 | 2:6 3 1~:8 | 0 1 3 4 2:4 0:4 | 1:12 -:4',
+         '0s | 0m | 5M | 7m | 5M | 0m | 10M | 0p'],
+      B:['5/:8 8:4 7:4 | 6:6 4 5:6 - | 4~:8 2:4 3:4 | 1:6 0 1:4 -:4','7m | 5M 7m | 10M 0m | 0s 0m'],
+      C:['- 6 5 4 - 5 3 1 | 2:6 1 0:8 | - 4 3 2 - 5 4 3 | 2:4 1~:8 -:4','5M 0m | 10M | 7m 5M | 10M 0m']},
+    lens:{makam:'hicazkar',tonic:50,bpm:109,meter:[4,4,4,4],usul:'march',hall:'court',
+      calm:['boru','kanun'],fight:['kemence','synth'],pad:'strings',
+      bass:['1-----8-----5---','1..8..5.1..8..5.','1.858.1.1.858.15'],arp:['0..1..3.2..1..4.','0.2.4.2.1.3.4.3.'],
+      form:['A0','C1','B2','X_','A3','B0','C2','B3'],
+      A:['1:6 5 5:6 6 | 4:6 2 3:4 -:4 | 0 1 2 4 5:4 6:4 | 5~:12 -:4 | 6:6 5 8:6 7 | 5:6 4 2:4 -:4 | 4 3 2 1 0:4 2:4 | 1:12 -:4',
+         '0M | 1M 0M | 1M 7M | 7M | 8M | 7M 1M | 1M 7M | 0p'],
+      B:['- 8 7 6 5:4 2:4 | 3 5 4 2 1:6 - | - 5 6 7 8:4 9:4 | 8 7 6 5 4:4 2:4','8M 7M | 0M | 7M 1M | 8M 1M'],
+      C:['5:3 6:1 5 3 1 2 3 4 | 5:3 6:1 5 2 1:6 - | 8:3 9:1 8 6 4 3 2 0 | 1~:8 -:8','0M 1M | 7M 0M | 5m 7M | 0p']},
+    // First street motif, returned to a ferry at sunrise. Just the oud,
+    // a reply on ney and a low string. The first phrase starts on the pier.
+    homebound:{makam:'hicaz',tonic:64,bpm:80,meter:[4,4,4,4],usul:'dawn',hall:'street',
+      calm:['oud','ney'],fight:['oud','ney'],pad:'strings',
+      bass:['1---------------','1-------5-------','1-------5-------'],arp:['0...............','0.......2.......'],
+      form:['A0','B1','X_','C2'],
+      A:['1:4 5:4 5 6 5:4 | 4:4 2 3 1:8 | 1:4 5:4 5 6 7:4 | 6:4 4:4 5:6 - | 8:8 6 5 4:4 | 5:6 4 3:4 2:4 | 3 4 5 4 3:4 2:4 | 1:10 -:6',
+         '0M | 1M 0M | 0M | 5m 0M | 5m | 0M 1M | 0M 10m | 0M'],
+      B:['5~:8 6 5 3:4 | 2:6 3 1:8 | 4 5 6 7 8:8 | 5:6 - 4:4 2:4','0M | 1M 0M | 5m | 0M 1M'],
+      C:['1:8 5:6 - | 5 6 4:4 3:8 | 4:4 2:4 3:6 2 | 1:12 -:4','0M | 5m 0M | 1M 0M | 0M']}
+  });
+
   // Session numbers follow the audio track, not the campaign order.
-  const streets=['rain','yard','toll','glass','pier','gate','market','harbour','palace','crown','cathedral','line','arsenal','tomb'];
+  const streets=['rain','yard','toll','glass','pier','gate','market','harbour','palace','crown','cathedral','line','arsenal','tomb','walls','stitch','winch','ether','tape','canopy','lens'];
   const rivals={2:'collector',5:'ferryman',8:'janissary',9:'crane',10:'basilisk',13:'emperor'};
   const breath=new Set(['ney','zurna','boru','kemence','choir','strings','synth']);
 

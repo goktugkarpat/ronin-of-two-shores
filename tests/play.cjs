@@ -30,7 +30,7 @@ function pathfinder(){
 function controller(s,style='normal'){
   if(!window.RainLevels.frozen&&pathfinder())return guide(s,style==='normal'||style==='arena'?'any':style);
   // The rebuilt captains need their own answers on the frozen streets too.
-  if(s.boss&&style!=='rush')for(const n of ['./boss1.cjs','./boss2bot.cjs']){let duel;try{duel=require(n)}catch(e){if(e instanceof SyntaxError)throw e}const own=typeof duel==='function'&&duel(s);if(own)return own}
+  if(s.boss&&style!=='rush')for(const n of ['./boss1.cjs','./boss2bot.cjs','./boss3bot.cjs']){let duel;try{duel=require(n)}catch(e){if(e instanceof SyntaxError)throw e}const own=typeof duel==='function'&&duel(s,style);if(own)return own}
   const {p,level}=s;
   const i={move:1};
   if(!p.hook&&p.hp>0){

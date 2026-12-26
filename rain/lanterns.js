@@ -6,7 +6,7 @@
  const {abs,hypot,min,max,cos,sin,PI}=Math,unit=x=>min(1,max(0,x)),mix=(a,b,k)=>a+(b-a)*k;
  const names=['Thunder','Firebirds','Sun guard'];
  const prize=['Stun nearby foes','Release two firebirds','Block the next blow'];
- const pattern=['012','102','021','21','120','201','02','102','20','01','12','021','120','10'];
+ const pattern=['012','102','021','21','120','201','02','102','20','01','12','021','120','10','0','1','2','0','2','1','0'];
  function make(s,a){
    const kind=+pattern[s.index][a.n]||0;
    const col=[.52,.43,.57,.48][(s.index+a.n)%4],aim=a.x0+(a.x1-a.x0)*col;

@@ -18,8 +18,200 @@
   ['#244798','#489ceb','#101c44','#dd7531','#e0d6cc','wrap','fish'],
   ['#293953','#536883','#0b182e','#d44938','#291d25','rail','lantern'],
   ['#a73920','#fb8229','#481725','#458aac','#442734','visor','hammer'],
-  ['#dec570','#fff28e','#8e462b','#d72942','#221932','hood','boat']
+  ['#dec570','#fff28e','#8e462b','#d72942','#221932','hood','boat'],
+  ['#2e7265','#87aba2','#122d37','#c4813e','#423333','knot','list'],
+  ['#873054','#de768c','#4a2038','#de9354','#2b1a35','shawl','pattern'],
+  ['#316498','#79b2cb','#112544','#ddb46b','#5b4432','sailor','log'],
+  ['#792346','#d54373','#341338','#7ddadd','#231929','studio','tape'],
+  ['#1e5074','#39b3be','#0e2342','#ffab47','#36304a','visor','photo'],
+  ['#39634c','#84a863','#1a342c','#e4a34d','#45363a','hood','blade'],
+  ['#363c56','#737a91','#1d203c','#b5523c','#d6cbb7','guard','ticket']
  ];
+ // Each passenger has a portrait and a garment of their own. The same coat
+ // travels from a balcony to the ferry, the last quay and the carnet stamp.
+ // Coordinates are in the 1774x887 original drawings, before WebP packing.
+ const boxes={
+   shore:[[55,4,346,429],[482,0,386,431],[926,9,360,423],[1382,0,374,431],[47,455,379,423],[479,448,376,429],[927,448,374,429],[1363,451,386,428]],
+   empire:[[36,10,371,421],[472,4,354,428],[924,14,385,419],[1375,0,377,436],[25,450,394,431],[462,444,415,433],[928,456,373,420],[1369,447,362,439]],
+   cameos:[[40,9,387,423],[491,21,364,407],[938,9,342,420],[1357,17,404,414],[64,455,363,421],[492,453,370,421],[920,444,378,434],[1350,457,379,417]],
+   neighbors:[[40,6,360,432],[493,7,355,433],[935,0,339,440],[1377,5,365,435],[30,445,389,438],[478,456,377,431],[906,451,422,432],[1372,450,377,433]],
+   doublets:[[107,7,234,437],[542,7,241,424],[992,7,234,424],[1433,7,239,426],[100,450,250,431],[545,450,232,424],[990,450,238,426],[1427,446,251,428]],
+   jackets:[[117,9,242,417],[541,8,246,418],[986,8,241,417],[1424,9,231,418],[114,453,227,420],[544,450,243,425],[988,457,235,406],[1425,451,237,425]],
+   clothes:[[102,6,245,428],[535,5,243,431],[989,6,235,428],[1430,6,243,430],[103,450,247,427],[537,449,243,432],[986,448,237,433],[1430,448,240,431]],
+   street:[[13,120,422,244],[480,40,366,382],[878,124,463,215],[1400,20,341,404],[20,514,402,332],[497,452,341,408],[910,453,384,408],[1358,476,381,369]],
+   tokens:[[103,5,239,426],[503,7,313,434],[1006,7,204,426],[1404,8,297,426],[72,446,301,433],[471,493,392,335],[987,446,241,429],[1368,455,370,415]],
+   trades:[[94,38,269,379],[575,0,182,436],[993,11,234,426],[1353,90,397,240],[89,447,267,424],[460,498,411,354],[961,461,299,397],[1373,474,357,375]],
+   keepsakes:[[86,58,310,353],[614,13,107,422],[911,146,389,192],[1381,7,326,418],[151,453,147,426],[452,465,426,401],[891,465,434,402],[1362,474,363,350]],
+   limbs:[[171,4,128,430],[610,5,130,430],[1048,5,133,429],[1490,5,138,429],[131,457,175,423],[567,457,173,424],[920,542,361,265],[1401,462,268,403]]
+ };
+ const source=Object.create(null),root=typeof document!=='undefined'&&document.currentScript?.src;
+ let costumesReady=false;
+ const ready=Promise.all(Object.keys(boxes).map(async key=>{
+   if(typeof Image==='undefined')return false;
+   const im=new Image(),file='folk-'+key+'.webp';
+   im.src=window.RainTextures?.[file]||(root?new URL('art/'+file,root).href:'rain/art/'+file);
+   await im.decode();
+   source[key]=boxes[key].map(rect=>[im,...rect.map(n=>n*im.width/1774)]);
+   return true
+ })).then(ok=>costumesReady=ok.every(Boolean)).catch(()=>false);
+ const wardrobe={
+   simitci:['neighbors',0,'jackets',7,3,5,1.12],
+   balikci:['neighbors',1,'clothes',7,2,5,1.08],
+   cayci:['neighbors',2,'doublets',2,3,4,.89],
+   dede:['neighbors',3,'doublets',7,2,5],
+   amca:['empire',7,'jackets',7,1,5,1.11],
+   olta:['cameos',7,'clothes',2,0,5,1.07],
+   saz:['neighbors',4,'clothes',6,2,4,.96],
+   teyze:['neighbors',5,'clothes',1,1,4,1.05],
+   w0:['neighbors',6,'jackets',2,1,4,.93],
+   w1:['shore',7,'clothes',7,0,5,1.11],
+   w2:['neighbors',7,'clothes',4,2,4,.91],
+   w3:['shore',3,'clothes',3,1,4,.95],
+   w4:['cameos',7,'doublets',7,3,5,1.02]
+ };
+ for(let i=0;i<21;i++){
+   const j=Math.floor(i/7);
+   wardrobe[i]=[['shore','empire','cameos'][j],i%7,['doublets','jackets','clothes'][j],i%7,
+     [0,1,2,1,2,3,3,0,0,1,2,2,0,3,0,1,2,1,2,0,2][i],
+     [0,2,5,7,8,12,13,14,16,19].includes(i)?5:4,
+     i===7?1.14:i===5||i===16?1.09:[1,3,4,9,13,14,17,18].includes(i)?.93:1]
+ }
+ // The two segments meet at the elbow or knee. Work targets are supplied
+ // by the stall, boat or street so, for example, a server keeps his tray level.
+ function hinge(A,B,l,r,side){
+   const dx=B[0]-A[0],dy=B[1]-A[1],d=max(.01,Math.hypot(dx,dy)),k=min(d,l+r-.1);
+   const m=(l*l-r*r+k*k)/(2*k),h=Math.sqrt(max(0,l*l-m*m))*side;
+   return [A[0]+(dx*m-dy*h)/d,A[1]+(dy*m+dx*h)/d]
+ }
+ function segment(c,p,A,B,w,u,v,center,cap,end){
+   const dx=B[0]-A[0],dy=B[1]-A[1];
+   c.save();c.translate(A[0],A[1]);c.rotate(Math.atan2(-dx,dy));c.scale(-1,1);
+   const h=Math.hypot(dx,dy)+cap+end;
+   if(c.roundRect){
+     c.beginPath();c.roundRect(-w*center,-cap,w,h,min(h*.3,w*.35));c.clip()
+   }
+   c.drawImage(p[0],p[1],p[2]+u*p[4],p[3],(v-u)*p[4],-w*center,-cap,w,h);
+   c.restore()
+ }
+ function actor(c,id,P,t){
+   if(!costumesReady||!wardrobe[id])return false;
+   const [hp,hi,cp,ci,sleeve,pants,broad=1]=wardrobe[id],head=source[hp][hi],coat=source[cp][ci],art=source.limbs;
+   const [hx,hy]=P.hip||[0,-55],lean=P.lean||0,st=sin(lean),ct=cos(lean);
+   const up=(x,y)=>[hx+x*ct-y*st,hy+x*st+y*ct];
+   const breath=P.still?0:.68*sin(t*1.9+(P.phase||0)),diver=id===7;
+   const feet=P.feet||[[8,0],[-7,0]];
+   c.save();c.imageSmoothingEnabled=true;c.imageSmoothingQuality='medium';c.lineJoin=c.lineCap='round';
+   function arm(far){
+     const side=far?'far':'near',hand=P[side];
+     if(hand===null)return;
+     const A=up((far?6:-8)*broad,-31-breath),B=hand||up(far?13:6,far?2:4);
+     const E=hinge(A,B,20,20,(far?P.farBend:P.nearBend)||1);
+     const w=(far?12.5:14)*broad,p=art[sleeve],open=!far&&(P.wave>.46||P.greeting);
+     if(!far&&P.wave>0){
+       // Swing from the shoulder first, then lift and turn the forearm.
+       // Tracking the two angles avoids flipping the elbow through the ear.
+       const k=P.wave,a=Math.atan2(E[0]-A[0],E[1]-A[1]),b=Math.atan2(B[0]-E[0],B[1]-E[1]);
+       const r=a+(-1.63-a)*Math.sqrt(k),s=b+(-PI-b+.28*sin(t*6.7))*k;
+       E[0]=A[0]+20*sin(r);E[1]=A[1]+20*cos(r);
+       B[0]=E[0]+20*sin(s);B[1]=E[1]+20*cos(s)
+     }
+     segment(c,p,A,E,w,0,.53,.535,6.5,4);
+     segment(c,p,E,B,w,.39,.804,.50,4,-1);
+     if(P.hold){c.save();P.hold(c,side,B);c.restore()}
+     c.save();c.translate(B[0],B[1]);
+     if(open){
+       c.rotate(.45*sin(t*6.7));c.drawImage(...art[7],-5,-13,10,15)
+     }else{
+       c.rotate(Math.atan2(E[0]-B[0],B[1]-E[1]));c.scale(-1,1);
+       c.drawImage(p[0],p[1],p[2]+.755*p[4],p[3],.245*p[4],-w*.385,-5,w,10.5)
+     }
+     c.restore()
+   }
+   arm(true);
+   if(!P.noLegs)for(let i=0;i<2;i++){
+     const f=feet[i],A=[hx+(i?-4:4)*broad,hy+2],B=[f[0]-1,f[1]-6];
+     const K=hinge(A,B,24,24,-1),p=art[pants],w=(i?19.5:18)*broad;
+     segment(c,p,A,K,w,0,.54,.57,3,4);
+     segment(c,p,K,B,w,.41,.846,.589,4,4);
+     c.save();c.translate(f[0],f[1]);c.rotate(f[2]||0);c.scale(-1,1);c.drawImage(...art[6],-12,-11,16,11);c.restore()
+   }
+   c.save();c.translate(hx,hy);c.rotate(lean);c.scale(-1,1);
+   const w=34*broad,h=P.sit?51:57;
+   c.save();c.translate(0,-43-breath);c.rotate(.037*(P.sway||0));c.drawImage(...coat,-w*.5,0,w,h);c.restore();
+   const height=diver?37:id===13?31:27,width=height*head[3]/head[4];
+   c.translate(diver?-1:-2,-36-breath);c.rotate(-(P.nod||0));
+   c.drawImage(...head,-width*.53,-height,width,height);
+   c.restore();arm(false);
+   if(P.grip&&P.far){
+     const p=art[sleeve];
+     c.save();c.translate(...P.far);c.rotate(.9);
+     c.drawImage(p[0],p[1],p[2]+.76*p[4],p[3],.24*p[4],-5,-4,13,9);
+     c.restore()
+   }
+   c.restore();
+   return true
+ }
+ function traveller(c,i,t=0,wave=0,moving=false,phase=0,poster=false,handsFree=false){
+   if(!costumesReady)return passenger(c,i,t,wave,poster);
+   if(!coats[i])return false;
+   const walking=moving&&!poster;
+   const step=walking?sin(phase):0,lift=walking?cos(phase):0;
+   // The planted foot recedes under the body. The returning foot rolls
+   // toe-first through the arc while its opposite arm swings forward.
+   const stride=Math.asin(.953*step)*14,stance=walking?3:7;
+   const toes=sign=>.28*max(0,lift*sign)*(.28-sign*step);
+   const u=poster?0:wave,bob=poster?0:.65*sin(t*2.3+i)+1.3*abs(step);
+   const z=i===13?.842:i===7?1.135:[0,1,12,15,20].includes(i)?1.145:[2,8,19].includes(i)?1.235:1.186;
+   const hip=[0,-55+bob];
+   const far=handsFree?[9-15*step,-49+bob-4*abs(step)]:[35+step*3,-62+bob+(poster?0:sin(t*2.6+i)*1.6)];
+   const near=handsFree?[-7+15*step,-49+bob-4*abs(step)]:[-13+13*step+4*sin(i*1.7),-49+bob];
+   c.save();c.scale(-z,z);
+   actor(c,i,{hip,near,far,phase:i,wave:u,still:poster,
+     feet:[[stance+stride,-7*max(0,lift),toes(1)],[-stance-stride,-7*max(0,-lift),toes(-1)]],
+     lean:(moving?.084:0)+([0,10,20].includes(i)?.065:0),sway:step,
+     nod:poster?.035:.052*sin(t*2.4+i)+.13*sin(PI*u),
+     nearBend:-1,
+     hold(c,side,h){
+       if(handsFree||side!=='far')return;
+       c.translate(...h);c.scale(-.86,.86);c.rotate(poster?0:sin(t*2.2+i)*.08);trade(c,coats[i][6],t)
+     }
+   },t);
+   c.restore();return true
+ }
+ // Every prop is registered to its handle, allowing the wrist to lead the
+ // object as the figure moves. Glass, watch, bell and keys hang below it.
+ const props={
+   lantern:['tokens',0,-10,-3,20,36],kite:['tokens',1,-24,-61,41,57],torch:['tokens',2,-9,-3,18,37],
+   watch:['tokens',3,-11,-3,22,31],glass:['tokens',4,-14,-37,28,42],rope:['tokens',5,-17,-4,34,29],
+   bell:['tokens',6,-9,-6,18,32],branch:['tokens',7,-7,-39,39,43],
+   spool:['trades',0,-12,-20,24,34],fish:['trades',1,-8,-2,16,39],hammer:['trades',2,-12,-30,24,43],
+   boat:['trades',3,-20,-20,40,24],list:['trades',4,-11,-31,22,35],pattern:['trades',5,-17,-26,34,29],
+   log:['trades',6,-12,-27,24,32],tape:['trades',7,-15,-15,30,30],photo:['keepsakes',0,-12,-24,24,27],
+   blade:['keepsakes',1,-9,-55,18,68],ticket:['keepsakes',2,-17,-14,34,17]
+ };
+ function toolArt(c,tool,t){
+   const [sheet,i,x,y,w,h]=props[tool];
+   if(tool==='lantern'||tool==='torch')glow(c,0,19,25,tool==='torch'?'#ff7332':'#30ffee');
+   if(tool==='boat')glow(c,0,-8,23,'#a7f2fe');
+   if(tool==='kite'){
+     c.rotate(-.13+.12*sin(t*2));
+     c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(-16,-3,-4,-21);
+     c.strokeStyle=paper;c.lineWidth=.7;c.stroke()
+   }
+   if(tool==='photo')c.rotate(-.21);
+   if(tool==='blade')c.rotate(-.46);
+   if(tool==='ticket')c.rotate(.16);
+   if(tool==='tape'){c.translate(-2,-12);c.rotate(.42*t)}
+   c.drawImage(...source[sheet][i],x,y,w,h)
+ }
+ function furniture(c,id,x,y,w,h){
+   if(!costumesReady)return false;
+   c.drawImage(...source.street[id],x,y,w,h);return true
+ }
+ function keepsake(c,id,x,y,w,h){
+   if(!costumesReady)return false;
+   c.drawImage(...source.keepsakes[id],x,y,w,h);return true
+ }
  const pathCache=new Map();
  function shape(c,d,fill,line=ink,width=1.55){
    let p=pathCache.get(d);
@@ -38,8 +230,51 @@
     orb(c,x,y,r,g,null)
  }
  function trade(c,tool,t){
+    if(costumesReady&&props[tool])return toolArt(c,tool,t);
     const p=(...a)=>shape(c,...a),o=(...a)=>orb(c,...a);
     switch(tool){
+    case 'list':
+      p('M-12 -31H11L15 2L-11 5Z','#6d3b27',gold);
+      p('M-10 -27H9L12 -2L-9 1Z',paper);
+      p('M-6 -20H6M-6 -15H6M-6 -10H6M-6 -5H6',null,'#9d795d',1);
+      p('M-6 -5L6 -24M-4 -31H4V-25H-4Z','#a43f36','#a43f36',2);
+      break;
+    case 'pattern':
+      p('M-21 -32Q-12 -35 1 -31L15 -36L17 -3L3 -1L-16 1Z','#f6d8a4');
+      p('M0 -30L3 -3M-18 -28L-15 -3L13 -5',null,'#9d6653',.85);
+      p('M-2 -12Q-13 -13 -12 -25L-6 -22L-3 -28L1 -22L7 -26Q8 -14 -2 -12Z','#ba233e');
+      p('M-2 -12L-1 -6M-2 -9L-8 -12M-1 -8L4 -13',null,'#236656',1.5);
+      break;
+    case 'log':
+      p('M-16 -25L10 -23L9 5L-17 2Z','#623531');
+      p('M-10 -22L9 -21V2L-12 1Z','#8c5140',gold,1);
+      p('M-13 -22L-14 1M-2 -16V-5M-9 -9Q-4 0 5 -9M-7 -13L3 -13',null,'#edd29c',1.5);
+      o(-2,-17,1.8,null,gold,1);break;
+    case 'tape':
+      p('M0 -15Q-24 -20 -20 1Q-10 22 -22 30',null,'#522630',2.2);
+      c.save();c.translate(0,-16);c.rotate(.6*t);
+      o(0,0,16,'#baa285');o(0,0,12,'#372337');o(0,0,4,gold);
+      for(let k=0;k<3;k++){c.rotate(2*PI/3);p('M-2 -3L-4 -14L3 -14L2 -3Z','#cfa852',null)}
+      c.restore();break;
+    case 'photo':
+      c.rotate(-.21);
+      p('M-14 -28H10V2H-14Z',paper);
+      p('M-11 -25H7V-6H-11Z','#6c90b8',null);
+      o(0,-16,4,'#ffc372',null);
+      p('M-11 -6V-13L-5 -11L-4 -15L-1 -12L7 -13V-6Z','#374b69',null);
+      break;
+    case 'blade':
+      c.rotate(-.52);
+      p('M-3 1L-3 -49L2 -58L3 0Z','#747f85');
+      p('M0 -8L0 -49L2 -57',null,'#f7efc9',1.6);
+      p('M-3 -15L0 -21L-3 -29ZM1 -35L3 -39V-28Z','#8e4f36',null);
+      p('M-11 -5H9M-2 2V13',null,gold,3);break;
+    case 'ticket':
+      c.rotate(.18);
+      p('M-17 -21L11 -20V-14Q6 -12 11 -9V-4L-17 -5V-10Q-12 -12 -17 -15Z','#ffda8a');
+      p('M-9 -20V-6M-4 -8H6',null,'#904939',1);
+      p('M-5 -17L2 -16L6 -13H-4Z','#ac303a',null);
+      o(1,-15,2,'#73324c',null);break;
     case 'lantern':case 'torch':
       p('M-6 9Q-6 -7 0 -5Q7 -5 6 9',null,gold);
       glow(c,0,16,23,tool==='torch'?'#ff7436':'#17f6ff');
@@ -115,11 +350,20 @@
     p('M-18 -19Q-24 -32 -5 -34C18 -39 25 -15 13 3L6 6L5 -6L-3 -7L-6 -21Q-9 -18 -18 -19',hair);
     o(3,-7,4.1,tan,ink,.9);o(3,-4,1.65,gold,null);
     p('M-16 -14L-8 -16M-16 -10L-12 -11M-17 1L-12 0',null,ink,1.55);
-    if(i===0||i===2||i===10||i===11){
+    if(i===0||i===2||i===10||i===11||i===16||i===19||i===20){
         p('M-17 -2L-10 -4L-8 0L3 -7L-1 4L-6 11L-15 12L-18 3L-12 1Z',hair);
         p('M-13 5L-12 10M-7 3L-8 8',null,'#e2ae7c',.65)
     }
-    if(hat==='rail'||hat==='guard'){
+    if(hat==='sailor'){
+      p('M-20 -20Q-32 -36 -4 -40Q21 -41 23 -27L14 -18Z','#ecdcac');
+      p('M-20 -26L18 -24L13 -18H-25Z',dark);
+      p('M-19 -26L18 -24',null,gold,1.4);o(-7,-22,2.4,gold);
+    }else if(hat==='studio'){
+      p('M-11 -30Q-14 -45 5 -37Q17 -36 11 -8',null,ink,5);
+      p('M-12 -34Q0 -47 12 -25',null,lit,2.3);
+      o(9,-12,10,'#291c35',gold);o(9,-12,6,'#112336',belt);
+      p('M8 -11Q7 6 -15 0',null,ink,1.8);o(-15,0,2.3,belt);
+    }else if(hat==='rail'||hat==='guard'){
       p('M-19 -22L-23 -31L-12 -36L18 -33L20 -21L8 -15Z',dye);
       p('M-15 -23L-32 -18L-30 -16L13 -18Z',dark);
       p('M-16 -24L12 -20',null,gold,2);o(-10,-28,3.4,gold);
@@ -141,7 +385,7 @@
  function costume(c,i,t){
     const [dye,lit,dark,belt,hair,hat]=coats[i];
     const p=(...a)=>shape(c,...a),o=(...a)=>orb(c,...a);
-    if(i===5||i===7||i===12||i===3){
+    if(i===5||i===7||i===12||i===3||i===14||i===19){
       // Hide apron, cross straps and reinforced stitching.
       const leather=i===7?'#0f423d':i===3?'#703648':'#753c30';
       p('M-14 -93L-9 -94L-8 -78L6 -77L14 -91L19 -88L10 -71L7 -60L24 -24L-2 -22L-8 -31L-10 -21L-26 -23L-17 -59Z',leather);
@@ -165,7 +409,7 @@
         p('M-19 -51H-9M8 -52H19',null,gold,1);
         if(i===5)p('M-20 -86Q-28 -63 -9 -61T1 -83M-16 -88Q-25 -65 -10 -65T-2 -81',null,'#ffc272',2)
       }
-    }else if(i===9||i===1||i===4||i===6){
+    }else if(i===9||i===1||i===4||i===6||i===15){
       // Crossed silks catch the last light from the shop signs.
       p('M-19 -57L11 -54Q17 -34 35 -11L9 -6L-4 -14L-10 -8L-33 -10Q-25 -27 -19 -57Z',dye);
       p('M-14 -55L-4 -53L-21 -11L-29 -13ZM6 -53L20 -12L9 -10L4 -16L-1 -45Z',lit,null);
@@ -180,7 +424,17 @@
         p('M-22 -83L-16 -69L-12 -83L4 -91',null,gold,1);
       }
       for(const [x,y] of [[9,-24],[14,-19],[3,-29],[-21,-21]])o(x,y,1.4,i===6?'#ad4132':paper,null)
-    }else if(i===8||i===2||i===11){
+    }else if(i===16){
+      p('M-22 -91L-13 -93L-6 -76L14 -93L23 -86L8 -63L-6 -72Z','#e9d8b4');
+      p('M-17 -90L-6 -73L14 -90M-13 -67L9 -65',null,dye,2);
+      p('M-19 -91L-11 -79L-6 -60L1 -80L19 -93',null,'#efaf42',2);
+    }else if(i===17){
+      p('M-23 -78L9 -66L16 -33L2 -27L-5 -56L-26 -72Z',dark);
+      p('M-16 -76Q11 -63 2 -39T-2 -32',null,belt,1);
+      p('M-14 -56H9V-33H-14Z','#251d34',gold);
+      o(-3,-46,7,'#856947');o(-3,-46,4,'#ebbf66');
+      p('M-8 -36H5',null,belt,2);
+    }else if(i===8||i===2||i===11||i===18||i===20){
       p('M-21 -83L-7 -70L17 -88L14 -62L-19 -62Z',dark);
       p('M-20 -93L-12 -64L-3 -64L16 -91L-3 -84L-9 -72Z',lit);
       p('M-16 -85L-6 -78L-8 -63L-19 -66Z',belt);
@@ -244,11 +498,12 @@
     c.restore()
  }
  function passenger(c,i,t,wave=0,poster=false){
-    const mood=i===0||i===10;
+    if(costumesReady)return traveller(c,i,t,wave,false,0,poster);
+    const mood=i===0||i===10||i===20;
     const [dye,lit,dark,belt,hair,hat]=coats[i];
     c.save();
-    c.scale(i===13?.73:i===5||i===7?1.11:i===9||i===4||i===3?.9:1,
-        i===13?.72:i===2||i===8?1.045:i===1||i===0||i===12?.94:1);
+    c.scale(i===13?.73:i===5||i===7||i===16?1.11:i===9||i===4||i===3||i===14||i===18?.9:1,
+        i===13?.72:i===2||i===8||i===19?1.045:i===1||i===0||i===12||i===15||i===20?.94:1);
     if(mood)c.transform(1,0,.06,1,0,0);
     c.lineJoin=c.lineCap='round';
     const p=(...a)=>shape(c,...a);
@@ -267,6 +522,11 @@
         if(i===7)p('M28 -86Q36 -116 10 -113',null,ink,5)
       }
     }
+    if(i===18){
+      p('M12 -86L25 -94L36 -85L35 -46L13 -42Z',dark);
+      p('M27 -82L34 -80L33 -55L25 -54Z',belt);
+      p('M27 -66H33',null,sea,2);
+    }
     painter(c,i,t,wave,poster);
     c.restore()
  }
@@ -278,7 +538,7 @@
     const v=min(1,max(0,(age-.13)*2.8));
     if(v<.001)return;
     const wave=min(1,max(0,(age-.68)*2.5))*min(1,max(0,(4.3-age)*1.3));
-    c.save();c.translate(x,y-3);
+    c.save();c.translate(x,s.index>=14?y:y-3);
     c.globalAlpha=v*.32;c.fillStyle=ink;c.beginPath();c.ellipse(0,0,31,5,0,0,PI*2);c.fill();
     glow(c,-4,-66,107,'#18b7cd');
     c.globalAlpha=v;
@@ -304,83 +564,6 @@
     c.fillStyle=g;c.fillRect(0,0,400,360);c.translate(246,i===13?355:420);c.scale(2.55,2.55);
     passenger(c,i,0,0,true);page.append(card);
  }
- // The chapter's closing shot happens *on* its quay, before stepping
- // through the signal. Never hold back a player who is ready to leave.
- function depart(c,s,cam,t,reduce){
-   if((s.index!==6&&s.index!==13)||!s.cleared||s.clearedAt==null)return;
-   const u=s.time-s.clearedAt,night=s.index===13,gate=s.level.exit;
-   if(u<.13||abs(gate.x-cam-640)>1300)return;
-   const ramp=k=>{k=min(1,max(0,k));return k*k*(3-2*k)};
-   const people=s.passengers||[],k=ramp((u-.15)/1.42);
-   c.save();c.lineJoin='round';c.lineCap='round';
-   if(night){
-     // The sky is fixed to the camera, while the figures stand in world space.
-     c.save();c.translate(cam+640,-(s.p.frameLift||0));
-     const z=1/(s.p.frameScale||1);c.scale(z,z);c.translate(-640,0);
-     const sx=603,sy=77;
-     c.globalAlpha=k;
-     const sky=c.createLinearGradient(0,0,0,474);
-     sky.addColorStop(0,'#351e5f85');sky.addColorStop(.37,'#ffa14f61');sky.addColorStop(.77,'#ffbc540e');sky.addColorStop(1,'#ffa14400');
-     c.fillStyle=sky;c.fillRect(0,0,1280,475);
-     c.globalAlpha=k*.66;glow(c,sx,sy,412,'#ff8144');
-     const sun=c.createLinearGradient(sx,-6,sx,165);
-     sun.addColorStop(0,'#fffac2');sun.addColorStop(.56,'#ffdd76');sun.addColorStop(1,'#f78428');
-     c.save();c.beginPath();c.arc(sx,sy,84,0,2*PI);c.clip();
-     c.globalAlpha=k;c.fillStyle=sun;c.fillRect(sx-88,sy-87,176,178);
-     c.fillStyle='#2c142a';c.beginPath();c.arc(sx+183*k,sy-26*k,84,0,2*PI);c.fill();
-     for(let l=0;l<13;l++){
-        c.fillStyle='#dd6a2259';c.fillRect(sx-90,sy+27+4.6*l,180,1+l*.13)
-     }
-     c.restore();
-     c.globalAlpha=.8*k;glow(c,sx+70,sy-4,147,'#ffef9b');
-     if(!reduce){
-       c.globalAlpha=k*.2;orb(c,sx,sy,89+1.6*sin(2*t),null,paper,2);
-       const g=c.createLinearGradient(125,0,1120,0);for(const [j,col] of [[0,'#fff4b000'],[.46,'#fff4b0'],[1,'#ff893000']])g.addColorStop(j,col);
-       c.globalAlpha=k*.83;c.fillStyle=g;c.fillRect(125,sy-1,995,1.7)
-     }
-     c.restore()
-   }
-   c.translate(gate.x-1185,gate.y);
-   const lights=s.manifestCount||0;
-   if(!reduce){
-     for(let i=0;i<47;i++){
-       const t0=(((u-.28)*.27+i*.618)%1+1)%1,x=42+i*241%1157+t0*54,y=-16-t0*(180+120*sin(4.1*i));
-       c.globalAlpha=sin(PI*t0)*k*.72;
-       orb(c,x,y,1+i%3*.45,i%3?gold:paper,null)
-     }
-   }
-   // Each separate red signal lights a lamp and sends up a paper wish.
-   for(let i=0;i<lights;i++){
-     const f=ramp((u-.21-i*.17)*1.06);
-     if(f<=0)continue;
-     const x=272+i*314+(reduce?0:sin(i*4+t)*7),y=-145-(139+(i===1?43:0))*f;
-     c.save();c.globalAlpha=f;c.translate(x,y);
-     glow(c,0,0,70,'#ff9434');c.rotate(reduce?0:.07*sin(t+i*3));
-     shape(c,'M-17 -21Q-1 -27 17 -21L14 14Q13 22 0 24Q-13 22 -14 14Z','#ec6224','#ae3721',1.4);
-     shape(c,'M-11 -21L-8 16L0 20L9 16L11 -21Z','#ffc66d',null);
-     shape(c,'M-14 -18H13M-12 11L0 16L12 11M-3 -16V13M5 -17V11',null,'#d6512a',1);
-     shape(c,'M0 7L-7 -4L-2 -1L0 -9L3 -1L7 -4Z','#ffefbe',null);
-     orb(c,0,21,3,paper,null);
-     c.restore()
-   }
-   if(people.length){
-     for(let j=0;j<people.length;j++){
-       const id=people[j],x=constantSpot(j),side=x<630?-1:1;
-       const f=ramp((u-.19-.099*j)*1.79);
-       if(!f)continue;
-       c.save();c.translate(x,-8);
-       const z=.69+cos(id*4.6)*.03;
-       c.globalAlpha=f*.81;glow(c,0,-47,94,night?'#ffc569':'#63e8e0');
-       c.globalAlpha=f*.53;orb(c,0,-24,24,'#071532',null);
-       c.globalAlpha=f;
-       if(f<1&&!reduce){c.beginPath();c.rect(-72,-119*f,144,140*f);c.clip()}
-       c.scale(side*z,z);passenger(c,id,reduce?0:t+.5*id,reduce?0:ramp((u-.58-.116*j)*2)*(1-.5*ramp(u-3)),false);
-       c.restore()
-     }
-   }
-   c.restore()
- }
- function constantSpot(j){return [262,988,362,887,162,1088,462][j]}
  // The chapter's closing shot happens *on* its quay, before stepping
  // through the signal. Never hold back a player who is ready to leave.
  function depart(c,s,cam,t,reduce){
@@ -458,5 +641,5 @@
    c.restore()
  }
  function constantSpot(j){return [255,1019,355,925,155,1118,455][j]}
- window.RainFolk={painter:passenger,home,stamp,depart};
+ window.RainFolk={ready,get painted(){return costumesReady},actor,keepsake,furniture,traveller,painter:passenger,home,stamp,depart};
 })();

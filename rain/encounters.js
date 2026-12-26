@@ -261,7 +261,13 @@
   }
   // After a fall: finished stretches stay open, the one he fell in starts clean.
   function restore(s,old){
-    for(const a of s.arenas)if(old?.arenas?.[a.n]?.state==='done'){a.state='done';a.wonAt=-9}
+    for(const a of s.arenas){
+      const prev=old?.arenas?.[a.n];
+      if(prev?.state==='done'){a.state='done';a.wonAt=-9}
+      // The rescued passenger already called off the last wave. Do not
+      // recreate it from the original plan if we died en route.
+      else if(prev?.plan?.length<a.plan.length)a.plan=prev.plan.slice();
+    }
     count(s);
   }
   const crewOf=s=>s.arena?s.arena.standing||[]:[];

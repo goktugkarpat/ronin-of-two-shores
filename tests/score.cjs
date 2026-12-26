@@ -40,16 +40,17 @@ const bench=files=>{
     const S=env.Sound;S.setVolume(1);S.setMix('music',music);S.setMix('effects',fx);S.setMix('rain',rain);
     const first=plan.find(e=>e[1]==='scene');if(first)S.setScene(first[2],first[3]);
     S.start();await Promise.all(ready);on=true;
-    let level=null,phase=1,at=0,drum=null;const off=[];const log=[],cost=[];let last='';
+    let level=null,phase=1,at=0,drum=null,final=null;const off=[];const log=[],cost=[];let last='';
     // The graph is fed while it renders, exactly as in play. Finished voices
     // leave it, so the time below is what the audio thread really pays.
     const beat=()=>{
       while(at<plan.length&&plan[at][0]<=now){const e=plan[at++];
-        if(e[1]==='scene'){if(e!==first)S.setScene(e[2],e[3])}else if(e[1]==='level')level=e[2];else if(e[1]==='beat')drum={t0:now+.17,T:e[2]};else if(e[1]==='phase'){phase=e[2];S.play('phase',{phase,kind:'emperor'})}else S.play(e[1],e[2]||{})}
-      if(level!==null)S.follow({p:{x:0,y:0},time:now,enemies:level?[{x:200,y:0,hp:1,awake:true,action:level===2?'windup':'idle'}]:[],boss:{phase,hp:1},b1:drum?{beat:drum}:undefined});
+        if(e[1]==='immortal')final=e[2];else if(e[1]==='scene'){if(e!==first)S.setScene(e[2],e[3])}else if(e[1]==='level')level=e[2];else if(e[1]==='beat')drum={t0:now+.17,T:e[2]};else if(e[1]==='phase'){phase=e[2];S.play('phase',{phase,kind:'emperor'})}else S.play(e[1],e[2]||{})}
+      if(final)S.follow({index:final.index,p:{x:0,y:0},time:now,enemies:[],boss:{hp:1,...final}});
+      else if(level!==null)S.follow({p:{x:0,y:0},time:now,enemies:level?[{x:200,y:0,hp:1,awake:true,action:level===2?'windup':'idle'}]:[],boss:{phase,hp:1},b1:drum?{beat:drum}:undefined});
       if(drum)off.push([+now.toFixed(1),+(S.score.drift/.3||0).toFixed(3),Math.round(S.score.bpm)]);
       const t0=performance.now();tick?.();cost.push(performance.now()-t0);
-      const q=S.score;if(q){const l=[q.song,q.prelude>0?'opening':q.section,'L'+q.level,'P'+q.phase].join(' ');if(l!==last){log.push([+now.toFixed(2),l,Math.round(q.bpm)]);last=l}}
+      const q=S.score;if(q){const l=[q.song,q.prelude>0?'opening':q.section,'L'+q.level,'P'+q.phase,...final?['Cut'+q.linksCut,'Bed'+q.damping]:[]].join(' ');if(l!==last){log.push([+now.toFixed(2),l,Math.round(q.bpm)]);last=l}}
     };
     beat();
     for(let i=1;i*.032<seconds;i++){const t=i*.032;ctx.suspend(t).then(()=>{now=ctx.currentTime;beat();ctx.resume()})}
@@ -90,6 +91,21 @@ function save(file,pcm){
     const page=await browser.newPage();page.on('pageerror',e=>console.error('page',e.message));
     await page.evaluate(bench,files);
     const take=async(name,o)=>{const q=await page.evaluate(o=>window.take(o),{...o,wav:!!wav});if(q.pcm){save(path.join(wav,name+'.wav'),q.pcm);delete q.pcm;fs.writeFileSync(path.join(wav,name+'.json'),JSON.stringify({log:q.log,notes:q.notes}))}delete q.notes;if(!q.off.length)delete q.off;return q};
+    if(has('mortal')){
+      const scene=(t,k,mode='play')=>[t,'scene',k,mode],boss=(t,index,kind,move,lost=0)=>[t,'immortal',{index,kind,move,lost,bare:lost===6}];
+      const plan=[scene(0,16),scene(4,16,'boss'),boss(4,16,'rauf','heel'),boss(6,16,'rauf','roll'),
+        scene(10,19),boss(12,19,'suna','listen'),boss(16,19,'suna','charge'),
+        scene(21,20),scene(26,20,'boss'),boss(26,20,'sinan','focus'),boss(32,20,'sinan','flash',2),
+        boss(36,20,'sinan','flash',5),boss(40.2,20,'sinan','retrieve',6),scene(46,20,'win')];
+      const q=await take('last', {plan,seconds:55});
+      const rows=q.log.map(l=>l[1]);
+      for(const key of ['winch','Bed0.085','canopy','Bed0.16','lens','Cut2','Cut5','Cut6','homebound'])
+        assert(rows.some(s=>s.includes(key)),key+' missing: '+JSON.stringify(rows));
+      assert.equal(rows.filter(r=>r.startsWith('lens opening')).length,1);
+      assert(q.curve.slice(42,46).every(d=>d< -65),'Final duel music still audible '+q.curve.slice(42,46));
+      assert(q.curve.slice(-3).every(d=>d>-47),'No music on the ferry');
+      console.log('Dynamic score passed. Last duel / ferry, LUFS',q.curve.slice(40));return;
+    }
     if(has('journey')){
       const plan=[[0,'scene',0,'title'],[14,'scene',0,'play'],[14,'level',0],[34,'level',1],[42,'level',2],[60,'level',0],[74,'scene',6,'play'],[92,'level',2],[108,'level',0],
         [116,'scene',2,'play'],[132,'scene',2,'boss'],[132,'level',2],[156,'phase',2],[176,'phase',3],[196,'bosskill',{kind:'collector'}],[196.05,'scene',2,'play'],[196.1,'level',0],[222,'scene',5,'win']];
@@ -101,7 +117,7 @@ function save(file,pcm){
       if(part!==null&&n%PARTS!==part)continue;
       if(only&&!only.includes(id))continue;
       const boss=Object.keys(rivals).find(k=>rivals[k]===id),track=streets.indexOf(id);
-      const scene=boss?[0,'scene',+boss,'boss']:track>=0?[0,'scene',track,'play']:[0,'scene',id==='crossing'?13:id==='title'?0:5,id==='title'?'title':'win'];
+      const scene=boss?[0,'scene',+boss,'boss']:track>=0?[0,'scene',track,'play']:[0,'scene',id==='homebound'?20:id==='crossing'?13:id==='title'?0:5,id==='title'?'title':'win'];
       const plan=[scene];if(id==='crossing')plan.unshift([0,'scene',13,'play']);
       for(const l of level?[+level]:track>=0?[0,2]:boss?[0,2]:[0]){
         const p=[...plan,[0,'level',l]];if(boss&&l)p.push([.1,'phase',l+1]);

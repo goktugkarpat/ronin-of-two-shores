@@ -1740,6 +1740,7 @@
     }
   }
   function slashes(ctx,s,p,t,spin,layer){
+    if(p.railSword && p.swingId!==p.plantSwing)return;
     const list=s.slashes;
     if(!list?.length)return;
     const face=s.visibleFace||p.face,wx=(p.x||0)+(p.travelOrigin||0);
@@ -1898,18 +1899,21 @@
         const {lead,back}=s.last;
         s.launchFeet=lead.x>=back.x?{lead,back}:{lead:back,back:lead};
       }else s.launchFeet=null;
-      s.bowOrigin=a==='bow'&&s.last?{fx:s.last.fx,fy:s.last.fy}:null;
+      // Save both palms in the aimed profile, even on a reverse shot.
+      const side=(s.visibleFace||p.face)*p.face;
+      s.bowOrigin=a==='bow'&&s.last?{fx:side*s.last.fx,fy:s.last.fy,gx:side*s.last.gx,gy:s.last.gy}:null;
       s.returnHand=s.last&&(a==='run'||a==='idle'||a==='jump'||a==='fall')&&
         (s.action==='dash'||s.action==='bow'||s.action==='grapple'||s.action==='hurt'||
           s.ground!==p.ground||a==='idle'&&s.action==='run'||a==='run'&&s.action==='idle')?
         {x:s.last.fx*(s.visibleFace||p.face),y:s.last.fy,from:s.last.elbow}:null;
       const cutting=a==='attack'||a==='parry';
-      const swivel=cutting&&s.visibleFace&&p.face!==s.visibleFace&&p.progress<.195;
+      const drawing=cutting||a==='bow';
+      const swivel=drawing&&s.visibleFace&&p.face!==s.visibleFace&&p.progress<.195;
       const remaining=s.turn>0&&s.turn<1?(swivel?max(s.turn,1-s.turn):min(s.turn,1-s.turn)):swivel?1:0;
       // A change of course on the first beat has to carry the scabbard
       // through the viewer's line of sight before showing the new profile.
-      s.pivot=cutting&&remaining>0?{old:s.visibleFace,sign:p.face,start:remaining,
-        end:(a==='attack'?.192:.176)*(.58+.42*remaining)}:null;
+      s.pivot=drawing&&remaining>0?{old:s.visibleFace,sign:p.face,start:remaining,
+        end:(a==='bow'?.227:a==='attack'?.192:.176)*(.58+.42*remaining)}:null;
       if(swivel&&s.from){
         const {lead,back}=s.from;
         s.from.lead=baseFoot(-back.x,back.y,back.rot);
@@ -2558,12 +2562,15 @@
       b.flex=.17;b.slope=2;
       const cat=p.petCat&&t-p.petCat.at<.15?p.petCat:null;
       s.petting=mix(s.petting||0,cat?1:0,1-Math.exp(-9*s.dt));
-      if(cat)s.petAt={x:(cat.x-p.x)*face,y:cat.y-p.y};
+      if(cat){
+        const stroke=.5+.44*sin(t*8.8);
+        s.petAt={x:(mix(cat.x,cat.backX??cat.x,stroke)-p.x)*face,y:mix(cat.y,cat.backY??cat.y,stroke)-p.y};
+      }
       if(s.petting>.02&&s.petAt){
-        // Knuckles first, then the flat of the hand along the back.
-        const z=s.petting,d=s.petAt.x;
-        b.handTo={x:max(24,min(74,d+17+6*sin(t*8.8))),y:min(-9,s.petAt.y-3+2.6*cos(t*8.8)),k:z};
-        b.head+=.3*z;b.lean+=.3*z;b.x+=5*z;b.y+=5*z;b.slope+=3*z;b.twist+=.3*z;
+        // Let the palm brush the fur, settling lower for a kitten or a roll.
+        const z=s.petting,lower=clamp((s.petAt.y+31)/17);
+        b.handTo={x:max(20,min(69,s.petAt.x)),y:min(-9,s.petAt.y-3.8+.6*cos(t*8.8)),k:z};
+        b.head+=.3*z;b.lean+=(.3+.08*lower)*z;b.x+=5*z;b.y+=(5+6*lower)*z;b.slope+=3*z;b.twist+=.3*z;
       }
     }else if(kind==='brace'){
       lower(b,3,-63+1.5*sin(t*11),.5,.05,foot(-41,0,.42),foot(29),1);
@@ -3891,7 +3898,7 @@
     // Keep the spin in world space as the shoulders cross underneath it.
     const spin=r<1?(p.rollFace||face)===face?s.spin:1-s.spin:0;
     s.visibleFace=face;
-    const aim=atan2(sin(p.aim||0),cos(p.aim||0)*face);
+    const aim=atan2(sin(p.aim||0),cos(p.aim||0)*(a==='bow'?p.face:face));
     const track=a==='attack'?moveFor(p):null;
     const contact=track&&p.contactSwing===p.swingId&&!!p.swingId;
     const metal=contact&&p.contactMetal;
@@ -3925,7 +3932,7 @@
       // Center the sternum in the actual rendered pose, including an
       // interrupted idle blend, so the half-turn has no lateral jump.
       b.lean*=1-b.yaw;b.x*=1-b.yaw;
-      b.fx=mix(b.fx,0,b.yaw);b.fy=mix(b.fy,-78,b.yaw);
+      if(!archer){b.fx=mix(b.fx,0,b.yaw);b.fy=mix(b.fy,-78,b.yaw)}
       if(!p.ground){
         // Foreshorten the reaching leg around the ball of the boot. On a
         // reversed somersault both knees stay folded until the turn clears.
@@ -3940,6 +3947,23 @@
       }
       b.turn*=1-.84*b.yaw;
       b.flex*=1-b.yaw;b.twist*=1-b.yaw;b.torque*=1-b.yaw;b.advance*=1-b.yaw;
+    }
+    if(archer&&s.pivot){
+      // Hands travel in street space as the chest turns. Show the bow
+      // only as it clears the shoulder, before the arrow reaches the string.
+      if(face!==p.face){b.fx=b.bow.fx=-b.fx;b.gx=b.bow.gx=-b.gx}
+      b.bow.visible*=smooth((u-.079)/.076);
+    }
+    // The ferry bench is at hip height. Lower the pelvis first and keep
+    // both soles on the planks, so the same leg IK can fold the knees.
+    if(p.bench){
+      const k=smooth(p.bench),lean=sin(k*PI);
+      b.x=mix(b.x,-9,k);b.y=mix(b.y,-50+.68*sin(time*2.2),k);
+      b.lean=mix(b.lean,.062+.01*sin(time),k)+lean*.36;
+      b.head-=.08*k;b.hipRoll*=1-k;b.torque*=1-k;b.flex*=1-k;
+      b.lead=baseFoot(mix(b.lead.x,37,k),mix(b.lead.y,0,k),b.lead.rot*(1-k));
+      b.back=baseFoot(mix(b.back.x,20,k),mix(b.back.y,0,k),b.back.rot*(1-k));
+      b.billow*=1-k;
     }
     const spine=spinePose(b,s,p,time);
     const {girdle:{x:chestX,y:chestY},neck:{x:neckX,y:neckY},chestAngle:upperSpine}=spine;
@@ -4126,7 +4150,7 @@
     }
     // Open the guard as he pivots. The hand uncurls from the sheathed
     // sword and catches the hilt on the other side before drawing the edge.
-    const release=turn?smooth((turn-.1)/.85):0;
+    const release=turn&&!archer?smooth((turn-.1)/.85):0;
     const unsheathing=track||parry;
     // A hand that has just let go comes home over an eighth of a second.
     const gone=b.gripTo?0:s.gripAt===undefined||track||parry||archer||hook?1:smooth((time-s.gripAt)/.13);
@@ -4367,7 +4391,7 @@
     // as the steel turns out of the picture plane on the way to the apex.
     slashes(ctx,s,p,time,r<1?spin:0,false);
     const answer=p.hp>0&&p.riposteUntil>time?clamp((p.riposteUntil-time)/.65):0;
-    katana(ctx,blade,parry,p.bladeBlood||0,p.bloodCoat||0,metal?1-smooth((u-.34)/.42):0,answer);
+    if(!p.railSword)katana(ctx,blade,parry,p.bladeBlood||0,p.bloodCoat||0,metal?1-smooth((u-.34)/.42):0,answer);
     const skullX=neckX+2.6*(1-b.yaw),skullY=neckY-1.3+1.4*b.yaw;
     {
       const knot=(1-b.yaw)*cos(PI*(b.glance||0)),c=cos(b.head),z=sin(b.head),kx=skullX-10.4*knot*c+10.3*z,ky=skullY-10.4*knot*z-10.3*c;

@@ -31,8 +31,14 @@
     rain:[-2.1,0.0],market:[-0.4,0.3],yard:[-1.2,-0.4],toll:[-1.8,0.6],glass:[-1.5,1.3],pier:[-1.2,1.2],
     gate:[-2.2,-0.5],harbour:[-2.2,1.2],palace:[-1.4,1.6],crown:[-1.6,0.6],cathedral:[-3.4,-1.1],line:[-1.1,0.0],
     arsenal:[-1.6,-0.6],tomb:[-3.0,-0.9],collector:[0.4,0.1],ferryman:[0.4,0.1],janissary:[1.2,0.6],crane:[1.1,0.3],
-    basilisk:[-1.0,-0.6],emperor:[-0.2,0.2],title:[-0.7,-0.7],dawn:[0.7,0.7],crossing:[-0.4,-0.4]};
+    basilisk:[-1.0,-0.6],emperor:[-0.2,0.2],title:[-0.7,-0.7],dawn:[0.7,0.7],crossing:[-0.4,-0.4],
+    walls:[-1.8,-.2],stitch:[-1.4,.4],winch:[-2.1,.1],ether:[-1.4,.1],
+    tape:[-1.5,.3],canopy:[-1.6,.9],lens:[-1.7,-.5],homebound:[-1.9,-1.9]};
 
+  // One visit per skyline per page, even if the audio device is reopened.
+  // Keys are level indices, not the soundtrack order (Market is track 6).
+  const callSites=new Map([[1,'market'],[9,'crown']]),heardSites=new Set();
+  let callRest=0;
   window.ShoreScore=function(ac,{gain,filter,panTo},master){
     const kitchen=window.RainInstruments,book=window.RainThemes;
     if(!kitchen||!book)return null;
@@ -181,22 +187,32 @@
 
     // ---------------------------------------------------------------- stage
     function raise(song){
-      const out=gain(master,0),tone=calm(filter(out,'lowpass',19000,.5)),body=gain(tone,.53);
+      const listen=song.id==='canopy'||song.id==='winch';
+      const out=gain(master,0),tone=calm(filter(out,'lowpass',19000,.5));
+      const hush=listen?gain(tone,1):null,body=gain(hush||tone,.53);
       const st={song,out,tone,body,phase:1,level:0,calm:0,form:0,bar:0,s:0,turn:0,prelude:null,quiet:false,fallen:false,started:false,
         bars:0,bus:{}};
-      st.reverb=gain(hall(song.hall),0);
+      st.hush=hush;
+      st.room=listen?gain(hall(song.hall),1):null;
+      st.reverb=gain(st.room||hall(song.hall),0);
+      if(song.id==='lens')st.links={};
       st.echo=gain(null,1);st.taps=[];
       for(const [n,level,pan] of [[3,.30,-.6],[6,.17,.6]]){
         const d=ac.createDelay(2);d.delayTime.value=n*15/song.bpm;st.echo.connect(d);d.connect(filter(gain(panTo(body,pan),level),'lowpass',2700,.5));st.taps.push([d,n]);
       }
       const bus=(name,level,{pan=0,wet=0,far=0,into=body}={})=>{
-        const b=gain(panTo(into,pan),level);if(wet)b.connect(gain(st.reverb,wet));if(far)b.connect(gain(st.echo,far));return st.bus[name]=b;
+        // Put each glass link after the musical dynamics and before ALL
+        // its sends. A cut voice must not reappear through the echo.
+        const dest=panTo(into,pan),link=st.links?(st.links[name]=gain(dest,1)):null;
+        const b=st.bus[name]=gain(link||dest,level),send=link||b;
+        if(wet)send.connect(gain(st.reverb,wet));if(far)send.connect(gain(st.echo,far));
+        return send;
       };
       st.pump=gain(body,1);
       bus('kit',.86,{wet:.05});bus('hand',.92,{wet:.15});bus('lead',.92,{pan:-.12,wet:.26,far:.36});bus('second',.80,{pan:.24,wet:.32,far:.26});
       bus('pad',.62,{into:st.pump,wet:.22});bus('hits',.8,{wet:.3});bus('bass',.66,{into:st.pump});
       st.sweep=calm(filter(st.pump,'lowpass',1200,1.1));
-      bus('arp',.5,{pan:.05,into:st.sweep});st.bus.arp.connect(gain(st.echo,.42));st.bus.arp.connect(gain(st.reverb,.14));
+      bus('arp',.5,{pan:.05,into:st.sweep,far:.42,wet:.14});
       st.low=analogue(st.bus.bass,{kinds:['sawtooth','square','sine'],detune:[-5,6,0],drop:0,res:5.5,drive:1.7});
       if(song.calm.includes('synth')||song.fight.includes('synth')||!song.boss)
         st.solo=analogue(st.bus.lead,{kinds:['sawtooth','sawtooth','square'],detune:[-8,8,0],drop:12,res:2.4});
@@ -221,7 +237,7 @@
        go() names the next piece. How it arrives depends on what is ending. */
     function go(track,mode){
       const boss=mode==='boss'?book.rivals[track]:null;
-      const id=mode==='title'||mode==='home'?'title':mode==='win'?(lastTrack===13?'crossing':'dawn'):boss||book.streets[track]||'rain';
+      const id=mode==='title'||mode==='home'?'title':mode==='win'?(track===20?'homebound':lastTrack===13?'crossing':'dawn'):boss||book.streets[track]||'rain';
       const song=book.songs[id],now=ac.currentTime;
       const won=now-slain<6&&mode==='play';
       for(const n of needs(song))stock(n);
@@ -232,7 +248,16 @@
       }
       const old=waiting?.song||stage?.song;
       let how='rise';
-      if(old===song&&!stage?.fallen)return;
+      if(old===song&&!stage?.fallen){
+        // III keeps the same clock through a duel. Let the bed return
+        // gradually after the last blow without retriggering an intro.
+        if(stage?.relief&&mode==='play'&&!stage.silent){
+          stage.relief=false;
+          stage.out.gain.setTargetAtTime(1,Math.max(now,still),.45);
+          hot=uneasy=-1;
+        }
+        return;
+      }
       if(boss)how='duel';else if(won)how='relief';else if(mode==='win')how='dawn';
       else if(mode==='play'&&stage&&!stage.fallen&&!stage.song.boss&&stage.song.id!=='title')how='bridge';
       waiting={song,how,at:now};lastTrack=track;slain=-9;lock=null;
@@ -249,19 +274,21 @@
       const gap=how==='bridge'?3.4:how==='duel'?.9:how==='relief'?1.5:1.1;
       if(old)lower(old,t,gap);
       st.out.gain.setValueAtTime(0,t);st.out.gain.setTargetAtTime(1,t,how==='bridge'?.55:how==='rise'?.3:.03);
+      if(song.id==='homebound')st.prelude=0;
       st.from=old?.song||song;st.startTempo=how==='bridge'?bpm:song.bpm;bpm=st.startTempo;
       stage=st;
     }
-    function quit(now){ // The recorded voice always leaves with its street.
+    function quit(now=ac.currentTime){ // The recorded voice always leaves with its street.
       skyline=0;visibleFor=0;heardUntil=-1;
       if(call.voice){call.voice.gain.cancelScheduledValues(now);call.voice.gain.setTargetAtTime(0,now,.11);call.voice=null}
     }
     function cue(name,d,t){
       if(name==='bosskill'){slain=t;return}
       if(name==='bossFall'){ // The last blow takes the band with it: a second of nothing, then relief.
+        if(stage)stage.relief=true;
         still=t+1.1;for(const st of [stage,...closing])if(st){st.out.gain.cancelScheduledValues?.(t);st.out.gain.setTargetAtTime(0,t,.05)}return;
       }
-      if(name==='die'){if(stage&&!stage.fallen){stage.fallen=true;stage.tone.frequency.setTargetAtTime(1500,t,.25)}return}
+      if(name==='die'){quit(t);if(stage&&!stage.fallen){stage.fallen=true;stage.tone.frequency.setTargetAtTime(1500,t,.25)}return}
       if(name==='bossCue'&&(d.name==='name'||d.card)&&stage?.song.boss){
         const B=stage.bus.hits,n=bassNote(stage,{root:0})+24;
         strike(B,'boom',t,.7,{rank:2});strike(B,'zil',t,.36,{rank:2});for(const q of [0,7,12])key(B,'boru',n+q,t,1.5,.34,{rank:2,fade:.3});
@@ -271,6 +298,38 @@
       if(name==='hit'||name==='parry'||name==='hurt'||name==='kill')hot=Math.max(hot,t+5.2);
       else if(name==='fire'||name==='slam'||name==='swipe'||name==='windup'||name==='peril')hot=Math.max(hot,t+3.6);
       else if(name==='slash'||name==='shoot'||name==='guard'||name==='notice')uneasy=Math.max(uneasy,t+2.4);
+    }
+    // One movement for each broken mechanism, including groups of two or
+    // three. The last strand takes the drone and the low bass with it.
+    const voicesByLink=[['arp'],['kit'],['second'],['hand','hits'],['lead'],['bass','pad']];
+    function mortalStage(st,s,now){
+      const e=s.boss;
+      if(e?.hp>0)hot=Math.max(hot,now+1.8);
+      if(st.hush){
+        const volume=e?.kind==='suna'&&e.move==='listen'?.16:
+          e?.kind==='rauf'&&e.move==='heel'?.085:1;
+        if(st.volume!==volume){
+          const ease=volume<1?.035:.18;
+          st.hush.gain.setTargetAtTime(volume,now,ease);
+          st.room.gain.setTargetAtTime(volume,now,ease);
+          st.volume=volume;
+        }
+      }
+      if(!st.links||!e||e.kind!=='sinan')return;
+      const lost=e.bare?6:clamp(e.lost|0,0,6);
+      if(lost<=(st.lost||0))return;
+      const start=st.lost||0;
+      for(let i=start;i<lost;i++)for(const name of voicesByLink[i]){
+        st.links[name].gain.setTargetAtTime(0,now+(i-start)*.075,.048);
+      }
+      st.lost=lost;
+      if(lost===6){
+        st.silent=true;
+        for(const output of [st.out,st.reverb]){
+          output.gain.cancelScheduledValues?.(now);
+          output.gain.setTargetAtTime(0,now,.09);
+        }
+      }
     }
     // Once a frame: how close is trouble, and does a drum in the street lead us?
     function follow(s){
@@ -282,6 +341,7 @@
         if(dx<760&&dy<420){near++;if(dx<430&&dy<260&&/windup|strike|attack|swing/.test(e.action||''))hot=Math.max(hot,now+3)}
       }
       if(near)uneasy=Math.max(uneasy,now+1.8);
+      if(s.index>=14&&stage&&stage.song.id===book.streets[s.index])mortalStage(stage,s,now);
       if(stage?.song.boss&&s.boss){
         const ph=clamp(s.boss.phase||1,1,3);if(ph>stage.phase)stage.phase=ph;stage.last=s.boss.phase>3;
         const duel=s.b1||s.b2,b=duel?.beat;stage.hold=!!duel?.intro;
@@ -291,7 +351,7 @@
 
     // ---------------------------------------------------------------- playing
     const wants=(st,t)=>{
-      if(st.fallen||t<heardUntil)return 0;
+      if(st.fallen||t<heardUntil||st.song.id==='homebound')return 0;
       if(st.song.boss)return st.phase===1?1:2;
       if(st.song.id==='title')return st.turn>=1||st.form>=6?1:0;
       if(st.song.id==='dawn')return 1;if(st.song.id==='crossing')return 2;
@@ -642,12 +702,12 @@
       if(waiting&&t>=still){
         const st=stage,w=waiting,need=needs(w.song),late=t-w.at>(st?2.5:1.6);
         if(loaded(need)||late){
-          const edge=!st||st.fallen||w.how==='rise'||(w.how==='bridge'?st.s===0:st.song.beats.includes(st.s));
+          const edge=!st||st.fallen||st.silent||w.how==='rise'||(w.how==='bridge'?st.s===0:st.song.beats.includes(st.s));
           if(edge)enter(t);
         }
       }
-      if(!stage)return;
-      if(!stage.prelude&&stage.s===0&&stage.bars>=4&&!stage.song.boss)call(t,dt);
+      if(!stage||stage.silent)return;
+      if(!stage.prelude&&stage.s===0&&stage.bars>=4&&!stage.song.boss)call(t);
       align(t,dt);
       const st=stage,song=st.song;
       if(st.s===0||!st.now){st.now=compose(st,t,dt);bars++}
@@ -662,15 +722,20 @@
     }
 
     // ---------------------------------------------------------------- the call
-    let visibleFor=0,skyline=0,heardUntil=-1,lastCall=-90,street=-1,played=false;
+    let visibleFor=0,skyline=0,heardUntil=-1,street=-1;
     function landmark(index,value,dt){
-      if(street!==index){street=index;skyline=0;visibleFor=0;played=false}
-      visibleFor=value>.53?visibleFor+Math.min(dt,.1):0;
-      skyline+=(value-skyline)*(1-Math.exp(-Math.min(.1,dt)*(value>skyline?2.5:1.5)));
+      // Only live street frames count. Time in menus and on pause is free.
+      const elapsed=clamp(dt,0,.1);
+      callRest=Math.max(0,callRest-elapsed);
+      if(street!==index){street=index;skyline=0;visibleFor=0}
+      if(!callSites.has(index)||heardSites.has(index))return;
+      visibleFor=value>.53?visibleFor+elapsed:0;
+      skyline+=(value-skyline)*(1-Math.exp(-elapsed*(value>skyline?2.5:1.5)));
     }
-    function call(t,dt){
-      if(!prayer||played||visibleFor<.72||skyline<.59||t-lastCall<64||street<0||t<hot)return;
-      played=true;lastCall=t;heardUntil=t+prayer.duration;
+    function call(t){
+      if(!prayer||callRest>0||heardSites.has(street)||callSites.get(street)!==stage.song.id)return;
+      if(waiting||stage.fallen||visibleFor<.72||skyline<.59||t<hot||t<uneasy)return;
+      heardSites.add(street);callRest=300+Math.max(0,t-ac.currentTime);heardUntil=t+prayer.duration;
       const src=ac.createBufferSource();src.buffer=prayer;
       const dry=gain(master,.001);call.voice=dry;
       dry.gain.linearRampToValueAtTime(.44,t+1.15);
@@ -680,16 +745,12 @@
       glass.frequency.setValueAtTime(1050,t);
       glass.frequency.linearRampToValueAtTime(3550,t+3.6);
       glass.frequency.linearRampToValueAtTime(1280,t+15.8);
+      // Keep the outdoor recording's own reflections, without delayed copies.
       src.connect(glass);
-      for(const [length,v,pan] of [[3,.155,.55],[6,.084,-.68],[9,.042,.62]]){
-        const tap=ac.createDelay(2);
-        tap.delayTime.value=Math.min(1.9,length*dt);src.connect(tap);
-        tap.connect(filter(gain(panTo(dry,pan),v),'lowpass',1720,.5));
-      }
       src.start(t);
     }
-    return {go,step,tempo,cue,follow,landmark,
-      get info(){return {song:stage?.song.id,section:stage?.now?.sec,bar:stage?.bar,level:stage?.level,phase:stage?.phase,prelude:stage?.prelude,voices:voices.length,waiting:waiting?.song.id,bpm,step:stage?.s,lock:!!lock,drift:stage?.drift}}};
+    return {go,step,tempo,cue,follow,landmark,quietLandmark:quit,
+      get info(){return {song:stage?.song.id,section:stage?.now?.sec,bar:stage?.bar,level:stage?.level,phase:stage?.phase,linksCut:stage?.lost||0,damping:stage?.volume??1,prelude:stage?.prelude,voices:voices.length,waiting:waiting?.song.id,bpm,step:stage?.s,lock:!!lock,drift:stage?.drift}}};
   };
   // Everything the first minutes need, ordered while the title still loads.
   window.ShoreScore.warm=()=>{

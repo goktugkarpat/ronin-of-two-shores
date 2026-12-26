@@ -96,7 +96,7 @@
   const canopyDive=p=>p.canopy&&p.plungeSwing>p.canopyStart;
   // Fixed vertical origin per street. Keep the lower decks above the prompt
   // strip and draw the ronin, his targets and the street at the same native size.
-  const streetOrigin=[144,112,134,144,116,108,72,96,112,110,96,116,106,72];
+  const streetOrigin=[144,112,134,144,116,108,72,96,112,110,96,116,106,72,94,108,80,96,82,108,88];
   // A common 6000-unit promenade. The incoming end overlaps the previous
   // street so the camera and the player can change origin in the same tick.
   const length=6000, handoff=1064;
@@ -104,9 +104,9 @@
     const base=actors[spot.kind];
     // Faster pursuits and shorter recovery in the later streets. Keep
     // the tells, active windows and damage identical for learned parries.
-    const pressure=spot.kind===level.bossKind?.075:[.095,.125,.155,.165,.18,.20,.215,.15,.155,.16,.165,.18,.19,.20][index];
+    const pressure=spot.kind===level.bossKind?.075:[.095,.125,.155,.165,.18,.20,.215,.15,.155,.16,.165,.18,.19,.20,.15,.16,.17,.18,.175,.19,.20][index];
     const stats={...base,speed:base.speed*(1+pressure),
-      wind:base.wind*(spot.kind===level.bossKind?.965:1-.042-.005*index),
+      wind:base.wind*(spot.kind===level.bossKind?.965:1-.042-.005*min(index,13)),
       wait:base.wait*(spot.elite?.81:1)*(1-pressure)};
     if(spot.elite){stats.hp+=9;stats.height+=14}
     return {...spot, role:roles[spot.kind]||spot.kind, stats, hp:stats.hp, maxHp:stats.hp, face:-1, phase:1, aim:PI, vx:0,vy:0,
@@ -125,7 +125,7 @@
       const apron=Array.from({length:5},(_,i)=>({...first,x:(i-5)*600,w:600}));
       level.platforms=source.platforms.concat(apron);
     }
-    if(index!==6&&index+1<levels.length){
+    if(index%7!==6&&index+1<levels.length){
       const last=source.platforms.at(-1),next=levels[index+1];
       const origin=source.width+length;
       const spans=Array.from({length:10},(_,i)=>({...last,x:source.width+i*600,w:600,kind:i>=6?next.platforms[0].kind:last.kind}));
@@ -174,6 +174,7 @@
       if(guard)guard.sentry=c;
     }
     window.RainParkour?.setup?.(s);
+    if(index>=14){s.level.hooks=source.hooks.slice();window.RainFoes3?.setup(s);window.RainMortal?.setup(s)}
     window.RainArena?.setup(s);
     return s;
   }
@@ -204,7 +205,7 @@
   function points(a) {return {x:a.x, y:a.y, face:a.face}}
   // One optional signature move per street. The normal token ledger also
   // remembers the street ID on retries, independently of patrol rewards.
-  const signatures=['chain','canopy','chain','seal','glass','skycut','echo','chain','canopy','slide','slide','chain','skycut','echo'];
+  const signatures=['chain','canopy','chain','seal','glass','skycut','echo','chain','canopy','slide','slide','chain','skycut','echo','ram','unpick','salvo','live','record','pipes','spare'];
   function flair(s,kind){
     if(s.flair||s.p.hp<=0||signatures[s.index]!==kind)return;
     s.flair=true;
@@ -628,6 +629,7 @@
     // A counter shatters a gold heart before it can restart. Other lethal
     // blows leave its bearer re-forming, defenceless and open to a finisher.
     const restart=e.kind==='immortal'&&!e.restarted&&amount>=e.hp&&!stagger;
+    if(brain?.limit&&!(amount=brain.limit(s,e,amount,dir,source)))return;
     amount=min(e.hp,amount);
     e.hpBefore=e.hp;
     e.hp-=amount;
@@ -931,8 +933,9 @@
     p.clicked=p.inputBow?p.queuedClick:clickedFixture(s,input);
     let aim=p.clicked?atan2(p.clicked.y-p.y+114,p.clicked.x-p.x):input.aim;
     const auto=!Number.isFinite(aim);
-    const fixture=auto&&((high&&window.RainLanterns?.aim(s))||fixtureAhead(s,true));
-    const e=auto&&(!fixture||s.enemiesFirst&&!high)?target(s):null;
+    const objective=auto&&s.boss&&brains[s.boss.kind]?.aim?.(s,s.boss);
+    const fixture=objective||auto&&((high&&(window.RainLanterns?.aim(s)||(s.index>=14&&window.RainFoes3?.aim(s))))||fixtureAhead(s,true));
+    const e=auto&&!objective&&(!fixture||s.enemiesFirst&&!high)?target(s):null;
     const goal=e?null:fixture;
     const postal=!!goal&&goal===s.post;
     p.knotAim=goal&&!postal?goal:null;
@@ -1073,6 +1076,10 @@
     const p=s.p, c=cutOf(p), through=p.passSwing===p.swingId;
     cutRite(s,p,c);
     if(s.wake)window.RainWake?.cut(s);
+    if(s.index>=14){
+      if(s.boss)brains[s.boss.kind]?.cut?.(s,s.boss,c);
+      else window.RainFoes3?.cut(s,p,c);
+    }
     if(s.arena)window.RainLanterns?.strike(s,c);
     const type=c.type||beats[p.combo-1],second=p.secondCut;
     const blow={type,power:c.power??force[p.combo-1],last:!!c.last||p.combo===3&&!c.type,charged:!!c.charged,finisher:!!c.finisher,
@@ -2349,7 +2356,8 @@
           const entry=max(0,min(x0,x1),min(y0,y1)),leave=min(span,max(x0,x1),max(y0,y1));
           if(entry<=leave&&span-leave<=near){near=span-leave;enemy=e}
         }
-        if(s.arena&&window.RainLanterns?.arrow(s,q,span,near)){q.life=0;enemy=null}
+        if(s.index>=14&&(s.boss?brains[s.boss.kind]?.arrow?.(s,s.boss,q,span,near):window.RainFoes3?.arrow(s,q,span,near))){q.life=0;enemy=null}
+        if(q.life>0&&s.arena&&window.RainLanterns?.arrow(s,q,span,near)){q.life=0;enemy=null}
         if(q.life>0)for(const k of s.knots){
           if(k.load.openAt!=null||(q.fixture&&q.fixture!==k))continue;
           const dx=k.x-q.x,dy=k.y-q.y;
@@ -2403,6 +2411,12 @@
           break;
         }
       } else if(abs(q.x-p.x)<30+q.r && q.y>p.y-130-q.r && q.y<p.y+q.r){
+        if(q.mortal==='needle'||q.mortal==='rivet'){
+          if(p.action==='dash'||p.hook)q.slipped=true;
+          if(q.slipped)continue;
+        }
+        // A dodged pin must carry on to the wall. It becomes a grapple
+        // point or a step, rather than evaporating on contact with a dash.
         // Reflect every half caught by the same guard. A later contact
         // with the already guarded wave can neither hurt nor pay twice.
         if(p.action==='parry'&&(!q.echo?.guarded||p.deflected)){
@@ -2465,7 +2479,7 @@
     }
     if(s.bossLinger){
       s.bossLinger=tick(s.bossLinger,dt);
-      if(!s.bossLinger){s.boss=null;if(s.index!==6&&s.index!==13)s.lockX=null}
+      if(!s.bossLinger){s.boss=null;if(s.index%7!==6)s.lockX=null}
     }
     transitStep(s,dt);
     if(s.index===5||s.index===7||s.index===10)for(const item of s.level.pickups){
@@ -2497,6 +2511,7 @@
       enemyStep(s,e,dt);
       if(e.removed)s.enemies.splice(i,1);
     }
+    if(s.index>=14){window.RainFoes3?.step(s,dt);window.RainMortal?.step(s,dt,input)}
     window.RainArena?.step(s,dt);
     if(s.arena)window.RainLanterns?.step(s);
     if(s.wake||s.wakes?.length)window.RainWake?.step(s,dt);
@@ -2569,4 +2584,4 @@
   window.RainSim={levels,trick,create,cross,update,camera,wound,opening,enlist,weakPoint,hurt,action,launch,fallBack,stunPatrol,foe,
     kit:{castRite,flair,parryWave,heal,combos,actors,roles,minds,action,advance,points,hurt,counter,shot,trick,take,opening,disrupt,discharge,stunPatrol,crowded,approach,tick,clamp,unit}};
 })();
-if(typeof module!=='undefined'&&module.exports)for(const part of ['encounters','lanterns','wake','parkour','newfoes','patrol','boss1','boss2','acts-d','scenes-b','scenes-c'])require('./'+part+'.js');
+if(typeof module!=='undefined'&&module.exports)for(const part of ['encounters','lanterns','wake','parkour','newfoes','mortal-art','mortal','foes3','wallguns','patrol','boss1','boss2','boss3','acts-d','scenes-b','scenes-c'])require('./'+part+'.js');

@@ -2,21 +2,27 @@
 
 A rain-soaked cyberpunk action platformer set in Istanbul, for PC and Mac. A retired swordsman follows a brass ticket across New Bosphorus to open the city's last ferry gate.
 
-Two chapters, fourteen streets, six bosses. The streets run into each other without a break: a covered passage joins one to the next, and a piece of the story waits inside it. Read it there or later from Pause → Story so far.
+[**Play Ronin of Two Shores**](https://goktugkarpat.github.io/ronin-of-two-shores/) · [Controls](#controls) · [Street guide](#the-streets)
 
-**Play:** https://goktugkarpat.github.io/ronin-of-two-shores/
+**Three chapters · 21 streets · 13 boss encounters**
+
+Play with a keyboard, a mouse and keyboard, or an Xbox controller. You can remap both keyboard and controller buttons.
 
 ![Title screen](ekran/title.jpg)
 
+## Chapter III · The Last Mortal
+
+Mina holds the ferry register up to the light. On the back, six seals are still warm. Follow their trail from the old city walls to Rumeli Feneri. A moving tram hides the real broadcaster, and a captain has turned his ship into a body.
+
+The seven new streets each hide a passenger to rescue and a trick to master. Try any street from **The Last Mortal** on the title screen. Practice leaves your campaign intact. To follow the story in order, keep playing after Yedikule. Read missed passages from **Pause → Story so far**.
+
 ## How it moves
 
-Nothing carries you and nothing locks you in. A good runner never has to stop.
-
-- **Light tether.** Throw a line at a lit anchor: a neon arm, a minaret lamp, a drone. It flings you on with all your speed, and anchors chain.
+- **Light tether.** Catch a lit anchor on a crane, a minaret or a drone. Swing to the next one without touching the boards.
 - **Wall runs, slides and domes.** Speed is kept. Leap off the end of a slope to fly further.
 - **Cut to keep flying.** Cutting a drone, a paper lantern or a foe in the air renews your jump and dash.
 - **Crumbling paths** fall behind you, so keep running.
-- **Fights are places, not gates.** Two or three spots on each street close for the length of a fight, with a scan curtain, a shutter or a wall of steam. Everywhere else, fight or run past.
+- **Street fights.** A scan curtain, a shutter or a wall of steam closes a stretch of street until the patrol falls. Outside the ambushes, run or fight.
 
 ## Stormlights and the wake cut
 
@@ -58,9 +64,26 @@ Each street has one optional trick worth an extra Ferry Token. The map shows it 
 | ![The Silent Palace, Topkapı](ekran/silent_palace.jpg) | ![Beneath the Crown, Sultanahmet](ekran/beneath_the_crown.jpg) |
 | ![The Drowned Cathedral, Basilica Cistern](ekran/drowned_cathedral.jpg) | ![The Emperor's Tomb, Yedikule](ekran/emperors_tomb.jpg) |
 
-The map follows the real city. The drowned tunnels, the arsenal and the imperial machines are fictional.
+| Chapter III · The Last Mortal | Place and opponent | Trick |
+| --- | --- | --- |
+| The Breach | Kara Surları · Siege Engine | Draw a single ram through two barricades. |
+| The Red Thread | Balat · Nermin | Sever two arms with one Wake Cut. |
+| Deadweight | Haliç Tersaneleri · Rauf | Shoot both gun ports in the first salvo. |
+| On Air | İstiklal · Leyla | Hit only the real Leyla on her first three broadcasts. |
+| The Man I Was | Levent · Kenji | Break two posts with a single recording. |
+| The Last Green | Belgrad Ormanı · Suna | Ring different pipes on two consecutive charges. |
+| The Last Mortal | Rumeli Feneri · Sinan | Cut the links without hitting a spare body. |
 
-If you die, quit or reload, you restart the current street at its entrance. Ferry Tokens buy six upgrades at the Night workshop and are kept after death. Blue tulips on the upper paths hold memories, and every street hides a small challenge with a lost name behind it. New game erases everything except settings and controls.
+| | |
+|---|---|
+| ![The Breach](ekran/the_breach.jpg) | ![The Red Thread](ekran/the_red_thread.jpg) |
+| ![On Air](ekran/on_air.jpg) | ![The Last Green](ekran/the_last_green.jpg) |
+
+The map follows the real city. The drowned tunnels, arsenal and transfer machines are fictional.
+
+Lanterns let you retry after a fall. Quit or reload to restart at the street entrance. Banked Ferry Tokens buy six arts across eleven ranks at the Night workshop. Find 19 blue tulips and inspect your memories in **Passenger book → Lost & found**. Each street has an optional rescue and a mastery challenge. You can finish the story without either.
+
+Visit a street in practice to try it without spending your campaign tokens. New game clears your progress and keeps your settings and controls.
 
 ## Controls
 
@@ -69,7 +92,7 @@ If you die, quit or reload, you restart the current street at its entrance. Ferr
 | Move | A / D or arrows | Left stick / D-pad |
 | Jump, then somersault in midair | Space, Space | A, A |
 | Drop from a thin walkway | S + Space | Down + A |
-| Light tether | E | RB / Y |
+| Light tether | E | RB |
 | Strike, three-cut combo | O or left click | X |
 | Rising cut | W or ↑ + strike | Up + X |
 | Diving cut | S or ↓ + strike in midair | Down + X in midair |
@@ -77,25 +100,43 @@ If you die, quit or reload, you restart the current street at its entrance. Ferr
 | Bow, hold for a heavy arrow | I to auto-aim, Mouse 4 toward the cursor | RT, right stick to aim |
 | Parry or reflect | P or right click | LB |
 | Dash | Shift | B |
-| District map | Tab | from Pause |
+| District map | Tab | Y |
 | Pause | Escape | Menu |
 | Controls and all techniques | C | View |
+| Mute | M | Right stick click |
+| Frame counter | Period | Assign in Settings |
 
-Parry a blow at the last moment and strike back for a deeper cut. Beside a reeling foe, one press finishes the fight. Land three different moves and the tulip opens: dash through a foe to spend it. Chapter II adds the lightning arrow and the blade storm.
+### Remap Xbox buttons
+
+1. Press a button on the connected controller and open **Settings → Xbox buttons** or **Controls → Xbox buttons**.
+2. Highlight an action and press **A**. Press the new button, or tilt the right stick to cancel.
+3. If the button is taken, the two actions swap. The diagram shows the new layout. **Reset buttons** restores only the controller defaults.
+
+The frame counter starts unassigned and uses a spare button for any action it displaces. Keyboard bindings have their own reset under **Key bindings**.
+
+<details>
+<summary>See the controller layout with Strike moved to B</summary>
+
+![In-game Xbox button editor showing Strike on B and Dash on X](ekran/xbox.jpg)
+
+</details>
+
+In menus the left stick and D-pad navigate, A selects and B goes back. The two sticks always support movement and aiming in play. If an active controller disconnects, the game pauses. Vibration depends on the browser and device.
+
+Parry at the last moment and strike back for a deeper cut. Beside a reeling foe, one press finishes the fight. Land three different moves to open the tulip, then dash through a foe to spend it. Chapter II adds the lightning arrow and the blade storm.
 
 **Settings** has three difficulties (Ronin, Passenger, Story), text size, camera shake, the short hit pause, the red flash, bow priority, music level, vibration, reflections and key bindings. Press M to mute or period to show the frame rate.
 
 ## Running it
 
-Open **index.html** in a modern desktop browser; no server is needed. When hosted on HTTPS, one visit also stores the game for offline play. Progress stays in this browser profile. To make a single-file copy run `node build.cjs`.
+Open **index.html** in a modern desktop browser. An HTTPS installation caches the game for offline play. Saves stay in that browser profile. Run `node build.cjs` to make a single HTML file.
 
-`python tests/hepsi.py` runs every check. `node tests/check.cjs` covers routes and combat, `node tests/boss2.cjs` the second chapter's bosses, and `node tests/gecis.cjs <street>` plays one street from end to end.
+`python tests/hepsi.py` runs the checks. Run `node tests/boss3.cjs` to test the seven new encounters, `node tests/gamepad-remap.cjs --routes` to run all streets with a remapped virtual controller, or `node tests/score.cjs --mortal` to verify the final chapter’s audio transitions offline.
 
-The game uses local Three.js r170 under the [MIT license](THREE-LICENSE.txt). Sound effects and music are synthesised in the browser with Web Audio. When a mosque comes into view, a filtered excerpt of [a field recording](https://commons.wikimedia.org/wiki/File:Adhan_in_Istanbul.webm) by Viceskeeni2 joins the music. The recording is available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The game uses local Three.js r170 under the [MIT license](THREE-LICENSE.txt). Sound effects and music are synthesised in the browser with Web Audio. In Lantern Market and Beneath the Crown, a filtered excerpt of [a field recording](https://commons.wikimedia.org/wiki/File:Adhan_in_Istanbul.webm) by Viceskeeni2 joins the music. The recording is available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 ## Credits
 
 Made by Göktuğ Karpat (@goktugkarpat) together with the AI assistants **Claude Code** (Anthropic) and **Codex** (OpenAI).
-On GitHub both assistants appear as commit co-authors: [Claude](https://github.com/claude) and [Codex](https://github.com/codex).
 
-New painted art (floors, landmarks, foes and stalls in `rain/art`, 2026) was generated locally with [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (Apache-2.0), then cut out and retouched for the game.
+The original painted floors, landmarks, foes and stalls were generated locally with [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (Apache-2.0) and retouched for the game. The Last Mortal adds new illustrations made with OpenAI image generation, articulated character artwork, hand-drawn props and original Web Audio arrangements.

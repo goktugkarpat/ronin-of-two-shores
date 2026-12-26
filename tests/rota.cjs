@@ -288,15 +288,21 @@ function fight(s,i,m,style){
   if(s.shots.some(q=>!q.friendly&&abs(q.x-p.x)<83&&(q.x-p.x)*q.vx<0)&&!p.parryCd)i.parry=true;
   // The blow to answer is the one arriving, not merely the nearest body.
   if(p.ground&&!i.noFight&&!p.parryCd&&s.enemies.some(e=>e.hp>0&&!e.boss&&!e.peril&&e.action==='windup'&&e.duration-e.actionTime<.09&&e.role!=='drone'&&e.move!=='shot'&&e.move!=='toss'&&e.move!=='fade'&&abs(e.x-p.x)<210&&abs(e.y-p.y)<90))i.parry=true;
+  // Read the charging shield, which can start well beyond sword reach.
+  if(s.index===14&&style!=='rush'&&!p.parryCd&&p.ground&&
+     s.enemies.some(e=>e.kind==='ram'&&e.hp>0&&e.action==='attack'&&!e.hit&&
+       (p.x-e.x)*e.face>=-10&&(p.x-e.x)*e.face<=188&&abs(p.y-e.y)<76)){
+    i.parry=true;i.attack=false;i.bow=false;
+  }
   // A red mark (patrol.js) cannot be parried: leave the ground instead.
   const red=s.enemies.find(e=>e.peril&&e.hp>0&&(e.action==='windup'&&e.duration-e.actionTime<.11||e.tech==='stomp'&&e.air?.u>.80)&&abs(e.x-p.x)<(e.tech==='charge'?330:235));
   if(red){i.parry=false;if(p.ground){i.attack=false;i.jump=true}}
   return i;
 }
 const minds=new WeakMap();
-const duel=require('./boss1.cjs'),duel2=require('./boss2bot.cjs');
+const duel=require('./boss1.cjs'),duel2=require('./boss2bot.cjs'),duel3=require('./boss3bot.cjs');
 function controller(s,style='any'){
-  if(style!=='rush'&&typeof duel==='function'){const own=duel(s)||duel2(s);if(own)return own}
+  if(style!=='rush'&&typeof duel==='function'){const own=duel(s)||duel2(s)||duel3(s,style);if(own)return own}
   let m=minds.get(s.p);
   if(!m)minds.set(s.p,m={taste:style==='high'||style==='low'?style:'any'});
   // Rehearsals must run at the caller's own frame rate.

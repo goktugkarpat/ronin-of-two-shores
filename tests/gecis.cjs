@@ -20,9 +20,9 @@ function layout(i,bad){
   const l=RainLevels[i],o=old[i],s=RainSim.create(i),ids=[...l.pickups,...l.encounters].map(p=>p.id);
   const twice=ids.filter((d,k)=>ids.indexOf(d)!==k);
   if(twice.length)bad('KİMLİK iki kez: '+[...new Set(twice)].join(', '));
-  for(const p of o.pickups)if((p.kind==='relic')&&!l.pickups.some(q=>q.id===p.id))bad('HATIRA kayboldu: '+p.id);
-  if(o.manifest&&l.manifest?.id!==o.manifest.id)bad('FENER (manifest) kayboldu: '+o.manifest.id);
-  if(o.bossKind!==l.bossKind)bad('BOSS değişti: '+o.bossKind+' → '+l.bossKind);
+  for(const p of o?.pickups||[])if((p.kind==='relic')&&!l.pickups.some(q=>q.id===p.id))bad('HATIRA kayboldu: '+p.id);
+  if(o?.manifest&&l.manifest?.id!==o.manifest.id)bad('FENER (manifest) kayboldu: '+o.manifest.id);
+  if(o&&o.bossKind!==l.bossKind)bad('BOSS değişti: '+o.bossKind+' → '+l.bossKind);
   for(const p of l.pickups)if(!Number.isFinite(p.x+p.y))bad('NaN eşya '+p.id);
   // AKIS.md 3: two to four street fights, each on real ground, none overlapping.
   const fights=l.arenas||[],n=fights.length;
@@ -46,7 +46,7 @@ function layout(i,bad){
   const q=rota.reach(s);
   const lost=q.lost.filter(t=>!t.startsWith('bridge ')); // the bridge only lands once its knot is cut
   if(lost.length)bad(`ULAŞILAMAYAN ${lost.length} parça: `+lost.slice(0,6).join(' | '));
-  const ys=s.surfaces.filter(b=>b.x>=0&&b.x<o.width+4e4).map(b=>b.y),kinds=new Set(s.surfaces.map(b=>b.kind));
+  const ys=s.surfaces.filter(b=>b.x>=0&&b.x<l.width+4e4).map(b=>b.y),kinds=new Set(s.surfaces.map(b=>b.kind));
   return {parca:s.surfaces.length,tur:kinds.size,dikey:round(max(...ys)-min(...ys)),dusman:s.enemies.length};
 }
 function play(i,hz,style,mercy=true){

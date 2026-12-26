@@ -782,7 +782,7 @@
     const lift=s.p.frameLift||0,left=cam-60,right=cam+1340,top=-lift-60,foot=780-lift;
     const seen=(x0,x1,y0=-1e9,y1=1e9)=>x1>left&&x0<right&&y1>top&&y0<foot;
     c.save();c.lineCap='round';c.lineJoin='round';
-    for(const q of L.wallrun||[])if(seen(q.x,q.x+q.w,q.y,q.y+q.h))wallrun(c,q,s,t);
+    for(const q of L.wallrun||[])if(!q.boss&&seen(q.x,q.x+q.w,q.y,q.y+q.h))wallrun(c,q,s,t);
     for(const q of L.door||[])if(seen(min(q.x1,q.x2)-70,max(q.x1,q.x2)+70))door(c,q,s,t);
     for(const b of s.rides){
       const m=b.move;if(!m)continue;
@@ -795,7 +795,7 @@
     for(const q of L.vent||[])if(seen(q.x-60,q.x+q.w+60,q.yTop-90,q.yBottom+40))vent(c,q,s,t,false);
     for(const q of L.climb||[])if(seen(q.x-40,q.x+40,q.yTop-60,q.yBottom))climb(c,q,s,t,cam,top,foot);
     for(const q of L.swing||[])if(seen(q.x-q.len-60,q.x+q.len+60,q.y-20,q.y+q.len+40))swing(c,q,s,t);
-    for(const h of s.level.hooks)if(seen(h.x-150,h.x+150,h.y-160))anchor(c,s,h,t);
+    for(const h of s.level.hooks)if(!h.mortal&&seen(h.x-150,h.x+150,h.y-160))anchor(c,s,h,t);
     for(const q of L.paper||[])if(seen(q.x-90,q.x+90,q.y-90,q.y+90))paper(c,s,q,t);
     for(const q of L.balloon||[])if(seen(q.x-130,q.x+130,q.y-120,q.y+260))balloon(c,q,s,t);
     for(const q of L.wall||[])if(seen(q.x-300,q.x+q.w+300,q.y,q.y+q.h+400))wall(c,q,s,t);

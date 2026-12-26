@@ -17,7 +17,14 @@
     ['Ren','Canal keeper','The bronze fish gives a final flick. Ren opens the sluice.'],
     ['Bora','Night driver','Three quick taps on the glass. The empty train has a driver again.'],
     ['Aslı','Foundry hand','A copper face drops from the mould. The one behind it is blank.'],
-    ['Ekin','Signal child','The youngest voice on the line asks if the sun is always this bright.']
+    ['Ekin','Signal child','The youngest voice on the line asks if the sun is always this bright.'],
+    ['Azra','Garden clerk','Azra put a line through each empty space. Nobody can add a name to the evacuation roll.'],
+    ['Tuna','Pattern cutter','Tuna turns the paper tulip over. On its back are the measurements of every man who wore your coat.'],
+    ['Cem','Sailor','Cem pumps the last water out of the cabin and hangs a page of the old log up to dry.'],
+    ['Derya','Sound engineer','Derya kept the discarded end of every broadcast on a spool above the arcade.'],
+    ['Emi','Courier','There was no childhood in the file they gave her. Emi starts her own with a photograph of the morning sky.'],
+    ['Can','Forester','Can lifts a sword from the roots. Even after the rust is gone he leaves the two words on the blade.'],
+    ['Selim','Ticket inspector','The old man finds a paper ticket in his cuff. He has been keeping a seat for you.']
   ];
   // Older saves also hold 'machine' stamps. They stay in the file, unshown.
   const kinds=['rescue','machine','flair'],pages=['rescue','flair'];

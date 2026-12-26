@@ -18,7 +18,7 @@
   const blend = { music:1, effects:1, rain:1 };
   let grainSeed = 5221;
   let mode = 'title', zone = 0, track = 0, volume = 0.62, muted = false, paused = false;
-  let step = 0, next = 0;
+  let step = 0, next = 0, lastStep = null;
   const scenes = ['title','play','home','boss','win'];
   // District IDs are stable even though the campaign visits the core last.
   // Rates are BPM. Tonics are lead MIDI pitches, not sub-bass octaves.
@@ -140,9 +140,11 @@
     echoIn=gain(null,1);
     room=gain(fx,1);
     room.connect(gain(echoIn,.55));
-    distant=gain(gain(ambience,.62),1);
+    // The ambience fader also controls the distant send into the room.
+    distant=gain(gain(airDuck,.62),blend.rain);
     distant.connect(gain(echoIn,1.25));
     hall=null;hallAt=-1;bedNodes=null;heard=null;live=[];coil=null;
+    nearby=null;bedStreet=-1;lastStep=null;slowAt=-1;
     for(const id in held)held[id]=null;
     furnish(street());
     shore=W.ShoreScore?.(ac,{gain,filter,panTo},mix);
@@ -173,8 +175,12 @@
     if (!silent()) timer = W.setInterval(schedule, 32);
     ac.onstatechange = () => { if (ac.state==='running') schedule(); };
   }
+  // In the last chapter it rains in Balat, at the shipyards and on
+  // İstiklal. The aqueduct and the headland have running water but dry air.
+  const showers=[.022,.009,.015,.028,.004,.12,.019,0,.052,.037,.067,0,0,0];
+  const rainfall=()=>track<7?palette[zone].rain:showers[track-7];
   function setWeather() {
-    if (weather) smooth(weather.gain, (mode === 'home' ? 0.04 : track>=7?[.022,.009,.015,.028,.004,.12,.019][track-7]:palette[zone].rain), 0.6);
+    if (weather) smooth(weather.gain, mode==='home'?.04:rainfall(),.6);
   }
   function start() {
     if(capture)return;
@@ -195,6 +201,7 @@
     if (!out) return;
     smooth(out.gain, silent() ? 0 : volume);
     if (silent()) {
+      shore?.quietLandmark?.();
       if (timer) W.clearInterval(timer);
       timer = null;
     } else {
@@ -206,16 +213,23 @@
     if (!Object.prototype.hasOwnProperty.call(blend,part) || !Number.isFinite(value)) return;
     blend[part] = clamp(value,0,1);
     if (!out) return;
-    if (part==='music') smooth(mix.gain,SCORE_LEVEL*blend.music);
+    if (part==='music') {
+      if (!blend.music) shore?.quietLandmark?.();
+      smooth(mix.gain,SCORE_LEVEL*blend.music);
+    }
     if (part==='effects') smooth(fx.gain,FX_LEVEL*blend.effects);
-    if (part==='rain') smooth(ambience.gain,blend.rain);
+    if (part==='rain') {
+      smooth(ambience.gain,blend.rain);
+      smooth(distant.gain,blend.rain);
+    }
   }
   function setScene(z, m) {
-    z = clamp(z | 0, 0, 13);
+    z = clamp(z | 0, 0, 20);
     m = scenes.includes(m) ? m : 'play';
     if (z === track && m === mode) { shore?.go(track,mode); return; }
     // Lantern Market shares the alley's rain and ambience, but has its own score.
-    track = z; zone = [0,1,2,3,4,5,3,4,3,0,4,1,2,5][track]; mode = m;
+    track = z; zone = [0,1,2,3,4,5,3,4,3,0,4,1,2,5,4,3,4,1,2,3,5][track]; mode = m;
+    nearby=null;slowAt=-1;lastStep=null;
     if(ac){if(m!=='play'&&m!=='boss'){release();rest()}furnish(street())}
     setWeather();
     step = 0;
@@ -287,8 +301,81 @@
         break;
     }
   }
+  // A gust, moving machinery and the intake of breath all need an attack
+  // slower than a combat hiss. The noise is already stereo and local.
+  function passBy(t,bus,from,to,seconds,level,pan,finish=pan,q=.8,rise=.25){
+    const walk=panTo(bus,pan);
+    if(walk.pan&&pan!==finish){
+      walk.pan.setValueAtTime(pan,t);
+      walk.pan.linearRampToValueAtTime(finish,t+seconds*.72);
+    }
+    const v=env(walk,t,seconds,level,seconds*rise,0);
+    const band=filter(v,'bandpass',from,q);
+    band.frequency.setValueAtTime(from,t);
+    band.frequency.exponentialRampToValueAtTime(to,t+seconds*.81);
+    const src=noiseSource();
+    src.connect(band);src.start(t,random()*noise.duration);src.stop(t+seconds+.015);
+  }
+  // The districts above water. Keep the click of a reel, a wheel joint or
+  // a stitch below the foreground warnings, on the ambience fader only.
+  function mortalAir(t,bar,s){
+    if(s||bar%4!==1)return;
+    const side=(bar%8===1?-1:1)*(.52+random()*.27),speed=.88+random()*.24;
+    const drift=random()*.22;
+    const tap=(after,from,to,len,g,pan=side,q=1.4)=>
+      hiss(ambience,t+after,from*speed,to*speed,len/speed,g,q,pan);
+    switch(track){
+      case 14:{ // Grit on the dry stones, falling into the gap between walls.
+        passBy(t,ambience,1310,310,1.97,.057,side,side*.3,1.26);
+        for(let i=0;i<4;i++)tap(.25+drift+i*(.19-.024*i),1570-i*190,451,.16,.083-i*.012,side*(1-.14*i));
+        break;
+      }
+      case 15:{ // A foot-powered sewing machine changing speed upstairs.
+        const count=4+Math.floor(random()*4);
+        let u=.035;
+        for(let j=0;j<count;j++){
+          tap(u,j%2?2350:1460,690,.061,.065,side,2.1);
+          u+=(.077+.013*Math.abs(j-2))/speed;
+        }
+        passBy(t+u,ambience,3180,502,.74,.041,side,side*.78,.63,.17);
+        break;
+      }
+      case 16:{ // A wave lifting the hull and a steel plate ringing back.
+        passBy(t,ambience,214,1130,2.68,.09,-side,side,.76,.37);
+        const at=t+.76+drift;
+        note(ambience,at,'sine',327*speed,319*speed,1.9,.018,.012,side);
+        note(ambience,at+.014,'sine',935*speed,924*speed,1.04,.009,.02,side);
+        tap(.76+drift,2540,419,.28,.071);
+        break;
+      }
+      case 17:{ // A tram bends round the corner. Its two bogies cross a seam.
+        passBy(t,ambience,350,172,2.87,.091,-side,side,.61,.42);
+        passBy(t+.21,ambience,1453,947,1.54,.042,-side,side,7.6,.36);
+        for(const u of [0,.097,.494,.578])tap(.55+u,793,224,.136,.093,side*(u*2.6-.8));
+        break;
+      }
+      case 18:{ // Elevator pressure in a glass well and the relay dropping out.
+        passBy(t,ambience,164,710,1.82,.062,side,-side*.3,2.1,.32);
+        tap(.59+drift,3550,780,.087,.055,-side*.32);
+        tap(.658+drift,2410,603,.094,.049,-side*.32);
+        break;
+      }
+      case 19:{ // Wind runs through the canopy in patches.
+        passBy(t,ambience,1360,3120,2.51,.049,-side,side,.76,.38);
+        for(let i=0;i<3;i++)passBy(t+.48+random()*1.47,ambience,3300,1320,.83,.032,
+          side*(1-i*.75),side*(.57-i*.75),.58,.18);
+        break;
+      }
+      case 20:{ // Foam climbs the rocks then recedes beneath the lighthouse.
+        passBy(t,ambience,260,1260,3.42,.107,side,-side*.76,.63,.37);
+        passBy(t+1.14,ambience,2860,454,2.51,.054,-side*.74,side*.4,.95,.16);
+        break;
+      }
+    }
+  }
   function citySounds(t,bar,s,dt) {
     if (mode==='boss' || !blend.rain) return;
+    if (track>=14)return mode==='play'&&mortalAir(t,bar,s);
     if (mode==='play' && track>=7 && track!==11)return empireAir(t,bar,s,dt);
     if (zone===1 && bar%6===1 && !s) {
       // A train heard through the rain, crossing the stereo field.
@@ -498,7 +585,10 @@
     [.62,.20,3600,.115],[.55,.24,2700,.041],[.95,.24,4200,.083],[.80,.22,3000,.071],
     [.70,.26,5200,.034],[.42,.15,2100,.232],[1.0,.24,3100,.127],[1.25,.24,1700,.308],
     [1.5,.27,2900,.062],[1.15,.26,2500,.049],[3.2,.44,2300,.097],[1.8,.32,2700,.058],
-    [1.4,.31,3500,.066],[2.5,.37,2000,.088]
+    [1.4,.31,3500,.066],[2.5,.37,2000,.088],
+    // Broken stone, balconies, steel hull, tram canyon, glass, forest, cape.
+    [.68,.22,2280,.165],[.94,.28,3280,.043],[1.72,.29,4610,.138],
+    [1.30,.26,3460,.074],[.58,.18,5430,.036],[.49,.14,1820,.157],[.83,.16,2400,.247]
   ];
   let hall=null,hallAt=-1;
   function impulse([seconds,,bright,slap]){
@@ -748,7 +838,9 @@
     switch(name) {
       case 'step': {
         const pace=clamp((d.speed||310)/430,.19,1),foot=d.foot>0?1:-1;
-        S(ground(d.surface),0,.17+.13*pace,.88+pace*.1+foot*.03,{pan:pan+foot*.07});
+        const key=take(ground(d.surface)),rate=.88+pace*.1+foot*.03;
+        if(track===18)lastStep={key,rate:rate*drift,pan:pan+foot*.07};
+        S(key,0,.17+.13*pace,rate,{pan:pan+foot*.07});
         if(pace>.65&&random()<.34)S('coat',.012,.055,1.25,{rank:0});
         break;
       }
@@ -1044,6 +1136,7 @@
     paws:[['metalLand',0,.5,.9],['mach',.01,.34,1.1]],
     snap:[['loose',0,.62,1.5],['ting',0,.26,.7]],
     snare:[['zap',0,.6,1],['gear',.06,.4,1.6]],
+    wallGun:[['gear',0,.49,.75],['metalLand',.09,.45,1.43]],
     flap:[['spring',0,.6,.9],['coat',.05,.4,.7],['coat',.2,.3,.8]],
     dive:[['gale',0,.6,1.5,{glide:.8}],['tellQuick',0,.2,.6]],
     pop:[['gun',0,.6,1.2],['crack1',.02,.34,1]],
@@ -1128,7 +1221,14 @@
     {wind:.06,hum:.30,sea:.26,cues:[['drip',1.1],['drip',1.7],['splash',19],['creak',23]]},
     {wind:.20,hum:.52,sea:0,cues:[['drip',3.4],['gear',15],['steam',14],['metalLand',13]]},
     {wind:.10,hum:.54,sea:0,cues:[['shield',3.2],['gear',7],['steam',6],['slam',16]]},
-    {wind:.36,hum:.24,sea:0,cues:[['drip',3.2],['stone',9],['debris3',24]]}
+    {wind:.36,hum:.24,sea:0,cues:[['drip',3.2],['stone',9],['debris3',24]]},
+    {wind:.44,hum:.19,sea:0,cues:[['stone',8],['debris3',26],['coat',19]]},
+    {wind:.13,hum:.24,sea:.06,cues:[['drip',6],['creak',15],['meow',31],['wood',14]]},
+    {wind:.28,hum:.43,sea:.64,cues:[['gear',14],['metalLand',12],['splash',10],['gull',28]]},
+    {wind:.16,hum:.48,sea:0,cues:[['trambell',28],['drip',9],['creak',22],['simit',36]]},
+    {wind:.23,hum:.50,sea:0,cues:[['glass',18],['gear',27],['zap',32]]},
+    {wind:.31,hum:.04,sea:.19,cues:[['wood',19],['drip',12],['creak',25]]},
+    {wind:.49,hum:.15,sea:.80,cues:[['gull',17],['splash',10],['horn',43],['creak',14]]}
   ];
   const cueLevel={gull:.20,horn:.26,trambell:.13,simit:.18,meow:.12,gear:.13,steam:.12,shield:.15,glass:.10,zap:.07,creak:.17,drip:.17,metalLand:.15,coat:.11,wood:.11,splash:.15,slam:.20,stone:.12,debris3:.13,thunder:.34};
   let bedNodes=null,due=[],bedStreet=-1,slowAt=-1,wasDown=false,feet=new WeakMap();
@@ -1171,12 +1271,62 @@
     if(tea&&tea.d<480&&random()<.004)sample('glass',t,.16*(1-tea.d/480),{rate:1.5+random()*.3,rank:0});
   }
   const rainOn={tile:'rainTile',stone:'rainTile',glass:'rainTin',metal:'rainTin',cloth:'rainCloth',wood:'rainCloth',water:'rainSea'};
+  // Nearby projections, the beacon drive, and finally two people breathing.
+  // Cooldowns belong to the current player object, so a retry inherits no
+  // positioned source from the last fight and never edits the simulation.
+  let nearby=null;
+  function mortalDetails(s,t,at){
+    if(!blend.rain)return;
+    const p=s.p,e=s.boss;
+    if(nearby?.player!==p||nearby.at!==at||nearby.boss!==e)
+      nearby={player:p,at,boss:e,static:t+.17,lens:t+.47,inhale:t,side:0};
+    const d=nearby;
+    if(at===17&&t>=d.static){
+      let image,wire;
+      if(e?.kind==='leyla'&&e.move==='onair'){
+        const cars=e.cars.filter(q=>q.id!==e.real&&!q.broken);
+        image=cars[d.side++%cars.length]?.x;wire=e.cars[e.real]?.x;
+      }else if(!e){
+        let nearest=585;
+        for(const o of s.enemies){
+          if(o.hp<=0||(o.kind!=='projector'&&o.kind!=='ticket'))continue;
+          const dx=Math.abs(o.x-p.x);
+          if(dx>=nearest)continue;
+          nearest=dx;image=o.x+o.face*(o.kind==='projector'?159:131);
+        }
+      }
+      d.static=t+.3;
+      if(image!=null){
+        const pan=clamp((image-heard.mid)/760,-.81,.81);
+        hiss(ambience,t,5400,2820,.13,.057,.67,pan);
+        hiss(ambience,t+.073,3220,5610,.074,.044,1.1,pan);
+        if(wire!=null)sample('gear',t+.13,.21,{rate:1.23,pan:clamp((wire-heard.mid)/710,-.9,.9),lp:3680,bus:ambience,hold:.23});
+        d.static=t+.78+random()*.78;
+      }
+    }
+    if(at!==20)return;
+    if(!e?.bare&&t>=d.lens){
+      // The six transfers go in groups of two, three, then one. First
+      // the ratchet stops, then the motor. Last to go is the surf below.
+      const lost=e?.lost||0,pan=e?clamp((e.x-heard.mid)/850,-.78,.78):.64;
+      if(lost<2)sample('gear',t,.19,{rate:.57,pan,bus:ambience,lp:1870});
+      if(lost<5)passBy(t+.09,ambience,239,792,1.4,.048,pan,-pan*.73,2.51,.35);
+      d.lens=t+3.21;
+    }
+    if(e?.bare&&e.hp>0&&p.hp>0&&t>=d.inhale){
+      const q=d.side++%2?p:e,pan=clamp((q.x-heard.mid)/780,-.69,.69);
+      const pressure=q===p?1:.78,rate=.93+random()*.15;
+      passBy(t,ambience,711,1390,.43*rate,.046*pressure,pan,pan,1.63,.34);
+      passBy(t+.44,ambience,1245,419,.89*rate,.066*pressure,pan,pan,.82,.16);
+      d.inhale=t+1.31+random()*.47;
+    }
+  }
   // Called once per drawn frame with the live simulation. Reads, never writes.
   function hear(s,cam,dt=.016){
     if(!ac||ac.state!=='running'||silent()||!s?.p)return;
     const p=s.p,t=ac.currentTime+.002;
     heard={x:p.x,y:p.y,mid:cam+640};
-    if(!atlas||!blend.effects&&!blend.rain)return;
+    if(!atlas&&track<14||!blend.effects&&!blend.rain)return;
     furnish(street());
     const pan=clamp((p.x-heard.mid)/900,-.8,.8),alive=p.hp>0;
     // Hands and boots against a surface.
@@ -1210,22 +1360,29 @@
         sample('mach',t+.012,.10*q.near,{rate:.7,pan:q.pan,rank:0});
       }else sample(g,t,.13*q.near,{rate:.92+random()*.1,pan:q.pan,rank:0,lp:q.far?1400:0});
     }
-    neighbours(p,t);
+    if(track<14)neighbours(p,t);
+    else if(held.fry)hold('fry','rainTile',0);
     if(t<slowAt)return;
     slowAt=t+.12;
     const at=street(),a=airs[at],b=bedding();
     if(bedStreet!==at){bedStreet=at;due=a.cues.map(c=>t+c[1]*(.25+random()*.8))}
-    const boss=mode==='boss'?.45:1,high=clamp(-(p.y-500)/900,0,1);
+    if(at===17||at===20)mortalDetails(s,t,at);
+    const sinan=s.boss?.kind==='sinan'?s.boss:null;
+    const listen=s.boss?.kind==='suna'&&s.boss.move==='listen';
+    const boss=listen?.13:sinan?.bare?.77:mode==='boss'?.45:1;
+    const high=clamp(-(p.y-500)/900,0,1);
+    const water=sinan?.bare?0:at===19?(p.surface?.kind==='cistern'?1.67:.66):1;
     const blown=s.windAt!=null&&s.time-s.windAt<.1||p.floatAt!=null&&s.time-p.floatAt<.1;
     const gust=blown?2:.5+.5*Math.sin(t*.37)*Math.sin(t*.113+1.3);
     smooth(b.wind.amp.gain,(a.wind*(.45+.75*gust)+.26*high)*.20*boss,.5);
     smooth(b.wind.flt.frequency,310+420*gust+260*high,.6);
-    smooth(b.sea.amp.gain,a.sea*(.42+.58*(.5+.5*Math.sin(t*.72))**1.6)*.20*(1-.5*high)*boss,.4);
+    smooth(b.sea.amp.gain,a.sea*(.42+.58*(.5+.5*Math.sin(t*.72))**1.6)*.20*(1-.5*high)*boss*water,.4);
     smooth(b.sea.flt.frequency,420+520*(.5+.5*Math.sin(t*.72+.5)),.4);
-    smooth(b.hum.amp.gain,a.hum*.34*boss,.6);
-    const wetness=clamp((track>=7?[.022,.009,.015,.028,.004,.12,.019][track-7]:palette[zone].rain)/.095,0,1.2);
+    smooth(b.hum.amp.gain,sinan?.bare||sinan?.lost>=5?0:a.hum*.34*boss,.6);
+    const wetness=clamp(rainfall()/.095,0,1.2);
     const over=s.surfaces?.length?ground(p.surface?.kind??p.safe?.surface?.kind):'tile';
-    hold('rain',rainOn[over]||'rainTile',at===10?0:.11*Math.sqrt(wetness)*boss,1,ambience,0,0);
+    const covered=at>=15&&at<=17&&s.surfaces?.some(o=>p.y-o.y>130&&p.y-o.y<414&&p.x>=o.x&&p.x<=o.x+o.w);
+    hold('rain',rainOn[over]||'rainTile',at===10?0:.11*Math.sqrt(wetness)*boss*(covered?.42:1),1,ambience,0,0);
     if(a.sea>.3)hold('rainSea','rainSea',.05*Math.sqrt(wetness)*boss,.92,ambience,0,.3);else if(held.rainSea)hold('rainSea','rainSea',0);
     if(mode==='boss')return;
     for(let i=0;i<a.cues.length;i++)if(t>due[i]){
@@ -1242,7 +1399,7 @@
     heard=null;slowAt=-1;bedStreet=-1;
     if(bedNodes?.ac===ac)for(const k of ['wind','sea','hum'])smooth(bedNodes[k].amp.gain,0,.3);
   }
-  const street=()=>[0,2,3,4,5,6,1,7,8,9,10,11,12,13][track]??0;
+  const street=()=>track<7?[0,2,3,4,5,6,1][track]:track;
 
   // Contraptions: one short contact, one resonator, one movement sound. A
   // success beat should leave the next hoop and guard window clear.
@@ -1250,7 +1407,7 @@
     swing:['creak',302,1.2],reflect:['shield',425,1.4],
     prism:['glass',522,1.1],signal:['metal',307,1.4],street:['wood',214,1.07]
   };
-  const keys=[52,45,50,49,50,45,43,50,53,54,48,50,47,52];
+  const keys=[52,45,50,49,50,45,43,50,53,54,48,50,47,52,50,57,51,60,54,55,50];
   function detail(name,d,t){
     const side=d.face<0?-.23:.23;
     const contact=name==='bell'||name==='guard'&&!d.kind;
@@ -1294,7 +1451,7 @@
   for(const k of ('latch crack shatter nock bell spring arrival tethergrab tetherpull tetherdrop tether arenastart arenaenter arenawave arenaclear arenaedge sheathe dash land step parry guard heal hurt boss slam phase fire swipe windup '+
     'crash quake stomp charge charged unleash through finisher evade notice lost radio flee peril foeJump foeLand vanish appear bash whirr ray mineSet mineTick mineBlast turretUp turretFire turretBreak rage yank chat lighter '+
     'trainaway trainbrake gantry gantrypass gantryhit parkgrab parkjump swinggrab balloon crumble crumbled stall vent wallbreak shutter ledge mantle slide wallrun zip doorin pressdown pressup semazen ladderdrop skylight '+
-    'splash blast boom explode meow purr hiss gull horn trambell simit steam gear zap clang thud whoosh roar debris bark growl bossDrum bossCue bossImpact bossOpen bossFall').split(' '))events[k]=k;
+    'splash blast boom explode meow purr hiss gull horn trambell simit steam gear zap clang thud whoosh roar debris bark growl bossDrum bossCue bossImpact bossOpen bossFall wallGun snap pop bound paws snare').split(' '))events[k]=k;
   for(const k in sheet)events[k]=k;
   const gaps={coin:.055,warn:.14,step:.09,parry:.095,fire:.05,hit:.022,kill:.03,windup:.05,bell:.105,phase:.23,machine:.27,journey:.15,
     stall:.3,vent:.35,shutter:.2,slide:.25,chat:1,crumble:.12,pressdown:.12,pressup:.2,semazen:.6,purr:.9,foeLand:.05,whirr:.2,
@@ -1306,10 +1463,21 @@
     shore?.cue(name,data,t);
     if(!blend.effects)return;
     // A foe's shield and the ronin's own guard share a name, not a throat.
-    const lane=name==='guard'&&data.blocked?'block':name;
+    // A scrapper can load while a riveter takes aim on the same frame.
+    // Suppress duplicate sounds per mechanism without swallowing its partner.
+    const separate=track>=14&&(name==='windup'||name==='fire')&&data.kind;
+    const lane=separate?name+'.'+data.kind:name==='guard'&&data.blocked?'block':name;
     if(t-(voices[lane]??-1)<(gaps[name]??.038))return;
     if(name==='coin')coinStep=t-voices.coin<.62?(coinStep+1)%5:0;
     voices[lane]=t;
+    if(track===18&&name==='windup'&&lastStep&&
+        (data.move==='repeat'||data.kind==='kenji'&&data.move==='record')){
+      // The copy uses the exact boot, surface and speed on the far side.
+      const side=lastStep.pan>0?-1:1;
+      sample(lastStep.key,t,.36,{rate:lastStep.rate,pan:side*.68,rank:3});
+    }
+    if(name==='die')lastStep=null;
+    if(window.RainMortalFoley?.play(name,data,t,{place,sample,note,hiss,fx,room,duck}))return;
     if(detail(name,data,t))return;
     if(name==='trick'){
       const pan=data.face<0?-.23:.23;
@@ -7180,7 +7348,8 @@
     follow(state) { if(shore&&blend.music&&!silent()&&state)shore.follow(state); },
     get score() { return shore?.info; },
     landmark(index,value,dt) {
-      if(shore&&mode==='play'&&blend.music&&!silent())shore.landmark(index,value,dt);
+      if(shore&&ac.state==='running'&&mode==='play'&&index===street()&&blend.music&&!silent())
+        shore.landmark(index,value,dt);
     },
     setVolume(v) { if (Number.isFinite(v) && volume!==v) { volume = clamp(v,0,1); adjust(); } },
     mute(value) { if (muted!==!!value) { muted = !!value; adjust(); } },

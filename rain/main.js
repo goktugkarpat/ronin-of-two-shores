@@ -19,9 +19,19 @@
     ['The drowned cathedral','Below the city, a bronze serpent winds between the columns, and the water is rising. A voice breaks through its cracked speaker. “I am on the last train. Follow the blue lights.” Mina is alive.'],
     ['The forgotten line','A station no map remembers has switched on its lights. The westbound train is loading hollow suits, each waiting for a passenger’s name. Mina has jammed the signals. You have one chance to catch up.'],
     ['An army of echoes','The foundry is casting soldiers from the ferry register. Mina is inside the relay, holding back her own name. Break it before the Emperor can borrow her voice and command every ship on the strait.'],
-    ['The last body','Seven towers. One signal. Mina is holding the channel open from inside the throne. Break the machine, then watch the blade. The Emperor has kept one body for himself.']
+    ['The last body','Seven towers. One signal. Mina is holding the channel open from inside the throne. Break the machine, then watch the blade. The Emperor has kept one body for himself.'],
+    ['The watermark','Mina holds the ledger to the dawn. Behind every name is a second line, the body allowed to use it. Six seals are still warm. At the walls, the guns turn to face the city.'],
+    ['A delivery in Balat','Mina finds your death recorded three times. Three dates, one delivery address. Under a balcony in Balat, a woman is hemming a red cloak exactly like yours.'],
+    ['The ship that counts','The tailor turns your cloak inside out. A dozen numbers have been unpicked. Across the Horn, a captain with a voice like a ship’s horn asks Mina how much you weigh.'],
+    ['Seventeen seats','At the moment you shut the gate, the ferry had room for seventeen more. In the last tram on İstiklal, a hundred screens are about to play the order in your voice.'],
+    ['Four seconds','Mina finds a cut in the tape. You ordered the gate shut. Then you called them back. Someone bought the last four seconds. He is waiting in Levent, wearing your face.'],
+    ['One more life','You signed for one more life to take back the order. Someone scratched out the word “one”. In the forest beyond the last train, a blind stag listens for your steps.'],
+    ['A paper ticket','An old sword lies in the roots. Two words on the blade. “Mina lived.” One of you broke the order. Beyond the rocks the last light is still counting passengers.']
   ];
-  const district=i=>i>=7?'The Sunken Empire':'Rain District';
+  const district=i=>i>=14?'The Last Mortal':i>=7?'The Sunken Empire':'Rain District';
+  const section=i=>Math.floor((i||0)/7)*7;
+  const around=(first,d=1)=>(first+21+d*7)%21;
+  const faces=['I','II','III'];
   const number=i=>'0'+(i%7+1);
   const memories=[
     'A paper boat, folded from a cancelled ticket.',
@@ -32,7 +42,14 @@
     'A photograph of the shore before the wall.',null,
     'A station clock stopped at dawn.','A leaf pierced by the brass stylus.',
     'A red silk knot tied in haste.','A scale from the bronze serpent.',
-    'A blue lamp from the last train.','A face cast in unfinished gold.'
+    'A blue lamp from the last train.','A face cast in unfinished gold.',null,
+    'Three death certificates bearing your name.',
+    'A paper tulip with the serial number unpicked.',
+    'A logbook with seventeen empty berths.',
+    'Four seconds of tape. “Bring them back.”',
+    'A carbon copy. “One more life” is still legible.',
+    'A rusty blade engraved with two words. “Mina lived.”',
+    'A ticket for the morning ferry. The destination is blank.'
   ];
   // The stored skill keys and wallet remain compatible with earlier saves.
   const arts=[
@@ -74,7 +91,7 @@
   if(!Array.isArray(profile.book))profile.book=[];
   if(!Array.isArray(profile.album))profile.album=[];
   if(profile.run){
-    for(let i=profile.run.index<7?0:7;i<profile.run.index;i++){
+    for(let i=section(profile.run.index);i<profile.run.index;i++){
       const ids=profile.run.ids;
       RainBook.collect({book:profile.book,run:{ids,index:i}})
     }
@@ -87,11 +104,21 @@
     if(window.RainFeel)RainFeel.noStop=!!profile.noStop;
     dirty=true;
   }
-  function persist(){
-    if(rehearsal)return;
-    // Preferences and earned rewards may change without advancing the route.
-    try{localStorage.setItem(secret,JSON.stringify({...profile,...streetStart}));storage=true}
-    catch(_){storage=false}
+  function persist(preferencesOnly=false){
+    if(bench?.hold||(rehearsal&&!preferencesOnly))return;
+    try{
+      // A player can set up the pad in practice. Keep the actual journey
+      // and its receipts untouched, even when another tab has moved ahead.
+      let snapshot;
+      if(rehearsal){
+        snapshot=JSON.parse(localStorage.getItem(secret))||freshProgress();
+        for(const key of ['assist','hints','textSize','redFlash','steady','noStop','enemiesFirst','muted',
+          'music','noRumble','simpleLight','bindings','padBindings']){
+          if(Object.hasOwn(profile,key))snapshot[key]=profile[key];
+        }
+      }else snapshot={...profile,...streetStart};
+      localStorage.setItem(secret,JSON.stringify(snapshot));storage=true;
+    }catch(_){storage=false}
   }
   function saveProgress(){
     streetStart=copyProgress(profile);
@@ -112,8 +139,9 @@
   let canvasSize=[1280,720],elapsed=0,prev=0,count=0,rate=0,fps=0,stats=false,resolution=1,dirty=true;
   const scene=RainScene,sim=RainSim,input=RainInput;
   input.configure(profile.bindings);
+  input.configurePad?.(profile.padBindings);
   RainHud.bind(profile,()=>persist());
-  const zones=[0,6,1,2,3,4,5,7,8,9,10,11,12,13];
+  const zones=[0,6,1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,19,20];
   const dark=document.querySelector('#fade');
   const crossing=document.createElement('aside');
   crossing.className='crossing';crossing.hidden=true;
@@ -138,6 +166,10 @@
   function storyIndex(){return inPassage()?state.index+1:state.index}
   function updateCrossing(){
     const visible=!!inPassage();
+    if(state.index>=14&&state.level.link&&state.cleared&&!state.preparedNext){
+      state.preparedNext=true;
+      RainMortalCity.prime(state.index+1);
+    }
     if(visible && crossing.dataset.street!==String(state.index+1)){
       const i=state.index+1,[title,copy]=stories[i];
       crossing.dataset.street=String(i);
@@ -189,13 +221,13 @@
     });
     if(best<0&&!flat)best=far;
     if(best>=0)choose(best);
-    else if(flat)ui.querySelector('.flip')?.click();
+    else if(flat)ui.querySelector('.flip')?.turn?.(way);
   }
   function foot(){
     const el=ui.querySelector('.footer');
     if(!el)return;
     const pad=input.device==='pad',turns=!!ui.querySelector('.flip')||!!menu[selection]?.[3];
-    el.innerHTML='<span><b class="kbd">'+(pad?'D-PAD':'↑ ↓')+'</b> Navigate</span>'+(turns?'<span><b class="kbd">'+(pad?'◀ ▶':'← →')+'</b> '+(ui.querySelector('.flip')?'Other shore':'Change')+'</span>':'')+
+    el.innerHTML='<span><b class="kbd">'+(pad?'D-PAD':'↑ ↓')+'</b> Navigate</span>'+(turns?'<span><b class="kbd">'+(pad?'◀ ▶':'← →')+'</b> '+(ui.querySelector('.flip')?'Chapter':'Change')+'</span>':'')+
       '<span><b class="kbd">'+(pad?'A':'Enter')+'</b> Select</span>'+
       (back?'<span class="leave"><b class="kbd">'+(pad?'B':'Esc')+'</b> Back</span>':'')+
       (storage?'':'<span>Session only · storage unavailable</span>');
@@ -203,7 +235,7 @@
   }
   const left={};
   function panel(id,html,items,prevPage=null,css='',selected=0,inspect=null){
-    input.listen(null);
+    input.listen(null);input.listenPad?.(null);
     crossing.hidden=true;
     stage.classList.toggle("epilogue",id==="win");
     stage.classList.toggle("dawn",id==="win"&&state?.index===13);
@@ -220,7 +252,7 @@
     items.forEach(([label,action,price],i)=>{
       const b=document.createElement('button');b.type='button';b.textContent=label;
       if(price){const value=document.createElement('span');value.className='price'+(items[i][3]?' dial':'');value.textContent=price;b.append(value)}
-      b.addEventListener('pointermove',()=>{if(selection!==i)choose(i)});
+      b.addEventListener('pointermove',()=>{if(selection!==i&&!b.disabled)choose(i)});
       b.addEventListener('click',()=>{if(menu===items){choose(i,false);activate()}});
       b.style.setProperty('--i',i);nav.append(b);
     });
@@ -237,10 +269,21 @@
     if(trial)rehearsal=copyProgress(streetStart);
     profile.run={...emptyRun(),index};saveProgress();enter(true);
   }
+  function flipper(first){
+    const page=d=>faces[around(first,d)/7]+' · '+district(around(first,d));
+    return '<div class="flip"><span>← '+page(-1)+'</span><span>'+page(1)+' →</span></div>';
+  }
+  function bindFlipper(turn){
+    const link=ui.querySelector('.flip');
+    link.turn=turn;
+    link.onclick=e=>turn(e.target===link.firstElementChild?-1:1);
+  }
+  const skin=i=>i===14?' mortal':i?' empire':'';
   function empireMenu(startAt=7,at=0){
-    const trial=!startAt||!!profile.run||!profile.clears;
+    // A direct visit is a rehearsal unless this chapter has been reached.
+    const trial=!startAt||!!profile.run||!profile.clears||startAt===14&&!profile.book.includes('rain-13-crossed');
     const places=RainLevels.slice(startAt,startAt+7);
-    const turn=()=>empireMenu(7-startAt,selection);
+    const turn=dir=>empireMenu(around(startAt,dir),selection);
     const preview=slot=>{
       const i=startAt+slot, info=RainAtlas.info(i);
       const gallery=ui.querySelector('.print');
@@ -250,13 +293,14 @@
         '<div class="slot"><b><small>Lost name</small>'+RainSignal.stages[i][2]+'</b><i><small>Trick</small>'+info.hint+'</i></div>';
       ui.querySelector('.modeNote').textContent=(trial||slot)?'Practice   /   Your campaign stays safe':'Continue   /   Keep your upgrades'
     };
-    panel('chapter',heading('Chapter '+(startAt?'II':'I'),district(startAt))+
+    panel('chapter',heading('Chapter '+faces[startAt/7],district(startAt))+
       '<aside class="print"></aside><div class="modeNote"></div>'+
-      '<div class="flip">←  '+district(7-startAt)+'  →</div>',
-      places.map((l,i)=>[l.name,()=>empireStart(i+startAt,trial||i!==0),number(i)]),title,'reading routes'+(startAt?' empire':''),at,preview);
-    ui.querySelector('.flip').onclick=turn;
+      flipper(startAt),
+      places.map((l,i)=>[l.name,()=>empireStart(i+startAt,trial||i!==0),number(i)]),title,'reading routes'+skin(startAt),at,preview);
+    bindFlipper(turn);
   }
   function title(){
+    clearFerry();
     if(rehearsal){Object.assign(profile,rehearsal);streetStart=copyProgress(profile);rehearsal=null;}
     if(state)Object.assign(profile,copyProgress(streetStart));
     stage.className='title';state=null;
@@ -265,9 +309,9 @@
     const list=[];
     if(profile.run)list.push(['Continue',()=>enter(false),number(profile.run.index)]);
     list.push(['New game',start]);
-    list.push(['Rain District',()=>empireMenu(0),'I'],['The Sunken Empire',()=>empireMenu(7),'II']);
+    list.push(['Rain District',()=>empireMenu(0),'I'],['The Sunken Empire',()=>empireMenu(7),'II'],['The Last Mortal',()=>empireMenu(14),'III']);
     if(profile.run)list.push(['Night workshop',()=>workshop(title),walletLabel()]);
-    if(profile.book.length)list.push(['Passenger book',()=>albumScreen(title,profile.run?.index>=7?7:0)]);
+    if(profile.book.length)list.push(['Passenger book',()=>albumScreen(title,section(profile.run?.index))]);
     list.push(['Controls',()=>controls(title)],['Settings',()=>settings(title)]);
     panel('title','<h1 class="wordmark"><span>RONIN</span> <span>OF TWO SHORES</span></h1>',list,null,'front');
   }
@@ -284,22 +328,85 @@
     const actions={attack:'Strike',parry:'Parry',bow:'Bow',jump:'Jump',dash:'Dash',grapple:'Light tether',
       left:'Move left',right:'Move right',up:'Aim up',down:'Aim down',controls:'Field guide',mute:'Mute',fps:'Frame counter',atlas:'District map'};
     const list=Object.keys(actions).map((action,i)=>[actions[action],()=>{
-      ui.querySelector('p').textContent='Press a new key for '+actions[action]+'. Esc cancels.';
+      ui.querySelector('p').textContent='Press a new key for '+actions[action]+'. Esc or Xbox B cancels.';
       ui.querySelectorAll('.price')[i].textContent='…';
       input.listen(code=>{
-        if(code){profile.bindings=input.bind(action,code);persist()}
+        if(code){profile.bindings=input.bind(action,code);persist(true)}
         keyLayout(from,i,code===false?'That key is reserved. Choose a letter, number, arrow, Shift or Space.':undefined);
       });
     },input.keyName(action)]);
-    list.push(['Reset keys',()=>{profile.bindings=input.configure();persist();keyLayout(from,Object.keys(actions).length,'Default keys restored.')}],['Back',from]);
+    list.push(['Reset keys',()=>{profile.bindings=input.configure();persist(true);keyLayout(from,Object.keys(actions).length,'Default keys restored.')}],['Back',from]);
     panel('keys',heading('Keyboard  /  Esc to pause','Key bindings')+'<p>'+tip+'</p>',list,from,'binds',slot);
+  }
+  function controllerLayout(from,slot=0,notice=''){
+    const map=input.padBindings(),showName=input.padName;
+    const hints={
+      attack:['Strike','Draw the katana. Tap again to chain attacks.'],
+      parry:['Parry / reflect','Meet a blow just before it lands. Return a shot to its sender.'],
+      bow:['Bow','Aim with the right stick. Hold to draw a heavy arrow.'],
+      jump:['Jump','Tap again in the air. Hold down and jump to drop through.'],
+      dash:['Dash','Slip through an incoming attack. Works in midair.'],
+      grapple:['Light tether','Catch a hook or pull a light enemy towards you.'],
+      atlas:['District map','Inspect the route, secrets and saved passengers.'],
+      controls:['Field guide','See your controls and practice moves.'],
+      mute:['Mute','Switch sound and music on or off.'],
+      fps:['Frame counter','Show the live frame rate.'],
+      pause:['Pause','Pause the game and open the menu.'],
+      left:['Left','Move left.'],right:['Right','Move right.'],up:['Up','Aim up or choose a route.'],down:['Down','Aim down or choose a route.']
+    };
+    const actions=['attack','left','parry','right','bow','up','jump','down','dash','atlas','grapple','controls','pause','mute','fps'];
+    let capture=-1;
+    const options=actions.map((k,i)=>[hints[k][0],()=>{
+      if(capture!==-1)return;
+      capture=i;
+      const box=ui.querySelector('.padbind'),note=box.querySelector('p');
+      box.classList.add('waiting');
+      // While polling for a physical button, accidental pointer motion
+      // must not change the highlighted action or its diagram.
+      for(const b of box.querySelectorAll('nav button'))b.disabled=true;
+      box.querySelector('h3').textContent='Press a button';
+      box.querySelectorAll('button .price')[i].textContent='…';
+      note.textContent='Choose a new button for '+hints[k][0]+'.';
+      box.querySelector('small').textContent='Tilt the right stick to cancel.';
+      const cancel=()=>controllerLayout(from,i,'Assignment cancelled.');
+      back=cancel;
+      const footer=box.querySelector('.footer');
+      footer.innerHTML='<span class="cancel"><b class="kbd">Esc</b> Cancel</span>';
+      footer.querySelector('.cancel').onclick=cancel;
+      input.listenPad(code=>{
+        if(capture!==i||mode!=='padkeys')return;
+        if(code==null)return cancel();
+        if(code===false)return controllerLayout(from,i,'That button is reserved. Choose another one.');
+        const other=actions.find(a=>a!==k&&map[a]===code);
+        profile.padBindings=input.bindPad(k,code);persist(true);
+        const summary=hints[k][0]+' · '+showName(k)+(other?'     /     '+hints[other][0]+' · '+showName(other):'');
+        controllerLayout(from,i,summary);
+      });
+    },showName(k)]);
+    options.push(['Reset buttons',()=>{
+      profile.padBindings=input.configurePad();persist(true);
+      controllerLayout(from,actions.length,'Default Xbox buttons restored.');
+    }],['Back',from]);
+    const preview=i=>{
+      const box=ui.querySelector('.diagram'),k=actions[i],a=hints[k];
+      for(const marker of box.querySelectorAll('[data-pad]')){
+        marker.classList.toggle('lit',!!k&&Number(marker.dataset.pad)===map[k]);
+      }
+      box.querySelector('h3').textContent=options[i][0]+(k?'   /   '+showName(k):'');
+      box.querySelector('p').textContent=i===slot&&notice?notice:
+        a?a[1]+' Select to reassign. Used buttons swap places.':
+        i===actions.length?'Restore Xbox buttons. Your keyboard layout stays as it is.':'Return to the previous screen.';
+    };
+    panel('padkeys',heading('Xbox controller  /  '+(input.padConnected?'Connected':'Press a button to connect'),'Button bindings')+
+      '<section class="diagram">'+RainPadDiagram.pad()+'<h3></h3><p aria-live="polite"></p><small>Menus &nbsp; · &nbsp; A selects &nbsp; / &nbsp; B goes back</small></section>',
+      options,from,'padbind',slot,preview);
   }
   // One key cap per press; a plus sign joins keys held together.
   function caps(combo){
     const pad=input.device==='pad',arrows={up:'↑',down:'↓',left:'←',right:'→'};
     return combo.split('+').map(part=>{
       const [action,more='']=part.split(' ');
-      const name=pad&&arrows[action]||(action==='down'||arrows[action]?input.keyName(action):null)||(input.keyName(action)==='undefined'?null:input.label(action));
+      const name=pad&&arrows[action]&&input.padName(action)||(action==='down'||arrows[action]?input.keyName(action):null)||(input.keyName(action)==='undefined'?null:input.label(action));
       return '<span class="kbd cap">'+(name||part)+(more?' '+more:'')+'</span>';
     }).join('<i>+</i>');
   }
@@ -316,24 +423,31 @@
     stage.className='';
     renderMenu=()=>moveList(from,selection);
   }
+  function giftKeys(){
+    const name=input.device==='pad'?input.padName:input.keyName;
+    return name('up')+' or '+name('down')+' between streets';
+  }
   function controls(from){
     const key=input.keyName,pad=input.device==='pad';
     const withMouse=action=>key(action)+' / '+input.mouseLabels[action];
     const rows=pad?
-      [['Move','Left stick / D-pad'],['Strike','X'],['Jump','A · again in the air'],['Parry / reflect','LB'],['Dash','B'],['Bow','RT · hold for a heavy arrow'],['Light tether','RB / Y'],['Aim bow','Right stick'],['Drop through','↓ + A'],['Pause','Menu']]:
+      [['Move','Stick / '+input.padName('left')+' '+input.padName('right')],['Strike',input.padName('attack')],['Jump',input.padName('jump')+' · again in the air'],
+       ['Parry / reflect',input.padName('parry')],['Dash',input.padName('dash')],['Bow',input.padName('bow')+' · hold for a heavy arrow'],
+       ['Light tether',input.padName('grapple')],['Aim bow','Right stick'],['Drop through',input.label('down')],['District map',input.padName('atlas')],
+       ['Field guide',input.padName('controls')],['Pause',input.padName('pause')]]:
       [['Move',key('left')+' / '+key('right')],['Strike',withMouse('attack')],['Jump',key('jump')+' · again in the air'],['Parry / reflect',withMouse('parry')],['Dash',key('dash')],['Bow',withMouse('bow')+' · hold: heavy'],
        ['Light tether',key('grapple')],['Aim bow','Mouse / by itself'],['Drop through',key('down')+' + '+key('jump')],['District map',key('atlas')],['Mute',key('mute')],['Pause','Esc']];
-    const up=pad?'↑':key('up'),down=pad?'↓':key('down');
+
     const table=list=>'<div class="keys">'+list.map(([a,b])=>'<div>'+a+'<span class="kbd">'+b+'</span></div>').join('')+'</div>';
     const tactics=()=>panel('tactics',heading('Field guide','Read the street')+
       table([['Gold ↓ over a foe','Falling edge'],['Gold ↑ over a foe','Strike in the air'],['Gold → over a foe','Dash, then strike'],['Marked ground','Get clear'],
         ['A light that brightens','In reach of the hook'],['Hook a light foe','He comes to you'],['Hook a heavy one','You go to him'],['Cut a drone in the air','Jump and dash return'],
-        ['Red curtain','Falls with the last foe'],['Hanging lantern','Aim up and shoot'],['Gold / red / blue','Guard / birds / stun'],['Choose a gift',up+' or '+down+' between streets']]),[['Back',()=>controls(from)]],()=>controls(from),'guide');
+        ['Red curtain','Falls with the last foe'],['Hanging lantern','Aim up and shoot'],['Gold / red / blue','Guard / birds / stun'],['Choose a gift',giftKeys()]]),[['Back',()=>controls(from)]],()=>controls(from),'guide');
     panel('controls',heading('Field guide',pad?'Xbox controller':'Keyboard & mouse')+table(rows),
-      [['Move list',()=>moveList(from)],['Read the street',tactics],['Key bindings',()=>keyLayout(()=>controls(from))],['Back',from]],from,'guide');
+      [['Move list',()=>moveList(from)],['Read the street',tactics],['Key bindings',()=>keyLayout(()=>controls(from))],['Xbox buttons',()=>controllerLayout(()=>controls(from))],['Back',from]],from,'guide');
     renderMenu=()=>controls(from);
   }
-  function mute(){profile.muted=!profile.muted;Sound.mute(silent||profile.muted);persist()}
+  function mute(){profile.muted=!profile.muted;Sound.mute(silent||profile.muted);persist(true)}
   const levels=[['Ronin','The intended fight.'],['Passenger','Two more hearts, and lost ones slowly mend.'],['Story','You cannot fall. For those here for the city.']];
   function settings(from,slot=0){
     const list=[],notes=[];
@@ -343,13 +457,13 @@
       const turn=way=>{
         const at=max(0,values.indexOf(read()));
         write(values[(at+way+values.length)%values.length]);
-        applyPreferences();persist();Sound.play('select');settings(from,i);
+        applyPreferences();persist(true);Sound.play('select');settings(from,i);
       };
       notes.push(note);list.push([label,()=>turn(1),names[max(0,values.indexOf(read()))],turn]);
     };
     const flag=(label,note,key,on='On',off='Off')=>dial(label,note,[false,true],()=>!!profile[key],v=>{profile[key]=v},[on,off]);
     dial('Difficulty',levels[profile.assist][1],[0,1,2],()=>profile.assist,v=>{profile.assist=v;aid(state)},levels.map(l=>l[0]));
-    dial('Prompts','Quiet introduces tethers and lanterns. Full also shows nearby moves.',['','always','off'],()=>profile.hints||'',v=>{profile.hints=v},['Quiet','Full','Never']);
+    dial('Prompts','Quiet introduces routes, tethers and lanterns. Full keeps nearby moves visible.',['','always','off'],()=>profile.hints||'',v=>{profile.hints=v},['Quiet','Full','Never']);
     dial('Text size','Larger prompts, notices and menu text.',[1,1.15,1.3],()=>profile.textSize,v=>{profile.textSize=v},['Normal','Large','Largest']);
     dial('Red flash','The red rim of the picture when you are hurt.',['','soft','off'],()=>profile.redFlash||'',v=>{profile.redFlash=v},['Full','Soft','Off']);
     flag('Camera shake','A short push of the picture on the heaviest blows.','steady');
@@ -361,8 +475,8 @@
     flag('Controller vibration','Rumble on hits and parries.','noRumble');
     flag('Wet reflections','Street reflections and lantern light.','simpleLight');
     dial('Frame counter','For the curious.',[false,true],()=>stats,v=>{stats=v},['Off','On']);
-    list.push(['Key bindings',()=>keyLayout(()=>settings(from,list.length-2))],['Back',from]);
-    notes.push('Give any action another key.','');
+    list.push(['Key bindings',()=>keyLayout(()=>settings(from,list.length-3))],['Xbox buttons',()=>controllerLayout(()=>settings(from,list.length-2))],['Back',from]);
+    notes.push('Give any action another key.','Change Xbox controller buttons. Menu navigation stays the same.','');
     panel('settings',heading('Preferences','Settings')+'<p class="aside"></p>',list,from,'preferences',slot,i=>{ui.querySelector('.aside').textContent=notes[i]});
     renderMenu=()=>settings(from,selection);
   }
@@ -426,7 +540,7 @@
       b.setAttribute('aria-label',name+', rank '+rank+' of '+costs.length+(cost?', '+cost+' Ferry Tokens':', mastered'));
     });
   }
-  function albumScreen(from=title,chapter=state?.index>=7?7:0,chosen=state?.index%7||0){
+  function albumScreen(from=title,chapter=section(state?.index),chosen=state?.index%7||0){
     const ids=Array.from(new Set([...profile.book,...(profile.run?.ids||[])]));
     const view={...profile,book:ids};
     const show=pos=>{
@@ -444,7 +558,7 @@
         '<div class="tallies">'+[signal[2],info.hint].map((t,n)=>'<span class="'+(RainBook.has(ids,i,['rescue','flair'][n])?'punched':'')+'">'+t+'</span>').join('')+'</div>';
       if(found)RainFolk.stamp(page,i);
     };
-    const turn=()=>albumScreen(from,7-chapter,Math.min(6,selection));
+    const turn=dir=>albumScreen(from,around(chapter,dir),Math.min(6,selection));
     const rows=RainLevels.slice(chapter,chapter+7).map((l,i)=>[l.name,()=>{
       const index=chapter+i,record=RainBook.people[index],m=RainSignal.stages[index],info=RainAtlas.info(index);
       const found=RainBook.has(ids,index,'rescue');
@@ -453,21 +567,52 @@
       panel('dispatch',heading(l.name+'   /   '+info.name,found?record[0]+' · '+record[1]:record[1])+'<p>'+body+'</p><p class="micro">Trick　·　'+info.hint+'</p>',[['Back to ledger',close]],close,'reading');
     }]);
     const backTo=()=>albumScreen(from,chapter,Math.min(6,selection));
-    rows.push(['Lost & found',()=>journal(backTo),profile.album.length+' / 12']);
+    rows.push(['Lost & found',()=>journal(backTo,chapter),profile.album.length+' / 19']);
     rows.push(['Back',from]);
     panel('ledger',heading(district(chapter),'Passenger book')+
-      RainBook.summary(ids,chapter)+'<aside class="reply"></aside><div class="flip">←  '+district(7-chapter)+'  →</div>',
-      rows,from,'reading ledger'+(chapter?' empire':''),chosen,show);
-    ui.querySelector('.flip').onclick=turn;
+      RainBook.summary(ids,chapter)+'<aside class="reply"></aside>'+flipper(chapter),
+      rows,from,'reading ledger'+skin(chapter),chosen,show);
+    bindFlipper(turn);
     [...ui.querySelectorAll('nav button')].slice(0,7).forEach((b,i)=>{
       b.innerHTML=RainBook.row(view,chapter+i);
       b.title=RainLevels[chapter+i].name;
     });
   }
-  function journal(from=pause){
-    const entries=memories.filter((m,i)=>m&&profile.album.includes('rain-'+i+'-relic'));
-    panel('journal',heading('Memories  ·  '+entries.length+' / 12','Lost & found')+
-      '<p>'+(entries.join('<br>')||'Look for blue tulips on the upper paths. Each holds a memory of the night the gate closed.')+'</p>',[['Back',from]],from,'reading memories');
+  // One shelf per chapter keeps all 19 objects accessible on a pad and
+  // at the largest text size. Uncollected memories never reveal story text.
+  function journal(from=pause,chapter=section(state?.index),slot){
+    const has=i=>profile.album.includes('rain-'+i+'-relic');
+    const total=memories.reduce((n,m,i)=>n+(m&&has(i)?1:0),0);
+    const items=memories.slice(chapter,chapter+7).map((m,i)=>chapter+i).filter(i=>memories[i]);
+    const count=items.filter(has).length;
+    const start=slot==null?Math.max(0,items.findIndex(has)):Math.min(slot,items.length-1);
+    const show=sel=>{
+      const i=items[sel]??items[start],k=has(i),info=RainAtlas.info(i),page=ui.querySelector('.archive');
+      if(page.dataset.slot===String(i))return;
+      page.dataset.slot=i;
+      page.innerHTML='<div class="keepsake"><img src="'+info.photo+'" alt=""><canvas width="520" height="520"></canvas></div>'+
+        '<small>'+number(i)+'　/　'+info.name.toLocaleUpperCase('tr-TR')+'</small>'+
+        '<h3>'+(k?RainRelics.names[i]:'Missing memory')+'</h3>'+
+        '<p>'+(k?memories[i]:'Look for a blue tulip on the upper paths of '+RainLevels[i].name+'.')+'</p>';
+      const c=page.querySelector('canvas').getContext('2d');
+      c.setTransform(7.5,0,0,7.5,260,260);
+      if(!k||!RainRelics.draw(c,i,0,true))RainRelics.seal(c);
+    };
+    const rows=items.map((i,pos)=>[RainLevels[i].name,()=>{
+      const found=has(i),backTo=()=>journal(from,chapter,pos);
+      const text=found?memories[i]:'Look for a blue tulip on the upper paths.';
+      panel('keepsake',heading(district(i)+'   /   '+number(i),found?RainRelics.names[i]:RainLevels[i].name)+
+          '<p>'+text+'</p><p class="micro">'+RainAtlas.info(i).name+'</p><canvas class="relicClose" width="680" height="680"></canvas>',
+          [['Back to memories',backTo]],backTo,'reading artifact'+skin(chapter));
+      const c=ui.querySelector('.relicClose').getContext('2d');
+      c.setTransform(9.7,0,0,9.7,340,340);
+      if(!found||!RainRelics.draw(c,i,0,true))RainRelics.seal(c);
+    },has(i)?'◆':'◇']);
+    rows.push(['Back',from]);
+    panel('journal',heading('Memories   ·   '+total+' / 19','Lost &amp; found')+
+      '<small class="shelf">'+district(chapter)+'　'+count+' / '+items.length+'</small>'+
+      '<aside class="archive"></aside>'+flipper(chapter),rows,from,'reading ledger collection'+skin(chapter),start,show);
+    bindFlipper(d=>journal(from,around(chapter,d),selection));
   }
   let streetIndex=0;
   function openChart(){
@@ -476,7 +621,7 @@
     inspectStreet(state.index);
   }
   function inspectStreet(index){
-    streetIndex=(state.index>=7?7:0)+(index+7)%7;
+    streetIndex=section(state.index)+(index+7)%7;
     RainAtlas.draw(ui,state,profile,streetIndex,input,inspectStreet,play);
   }
   function quitStreet(){
@@ -492,7 +637,8 @@
     const mono=(a,b)=>'<span>'+a+'<b>'+b+'</b></span>';
     const stamp=(d,word,on)=>'<div class="'+(on?'punched':'')+'">'+emblem(d)+'<span>'+word+'</span>'+(on?'<b>✓</b>':'')+'</div>';
     const saved=ids.includes(l.id+'-rescue'),a=s.arena,q=a?.lantern;
-    const progress=min(1,max(0,s.p.x/l.width));
+    const streetEnd=l.link?.start??l.width;
+    const progress=min(1,max(0,s.p.x/streetEnd));
     const guard=q||s.lastArena?.lantern;
     const tip=guard?.shield>s.time&&!s.boss?['Sun guard', 'The next hit is covered for '+Math.ceil(guard.shield-s.time)+'s. Keep moving.']:
       q&&!q.spent?[RainLanterns.names[q.kind],RainLanterns.prize[q.kind]+'. Jump and cut the lantern, or aim up and shoot.']:
@@ -500,8 +646,8 @@
       s.flair?[saved?'Street trick complete':RainSignal.stages[i][2],saved?'One extra Ferry Token earned.':RainSignal.stages[i][3]+'.']:
       ['Street trick',info.hint];
     const location=s.boss?'Boss':a?'Wave '+(a.wave+1)+' / '+a.plan.length:
-      s.cleared&&s.p.x>=l.width?'Crossing':(rehearsal?'Practice':'Journey');
-    const ticketRail=s.arenas.map(r=>'<i class="'+(r.state==='done'?'open':r===a?'current':'')+'" style="left:'+((r.x0+r.x1)*50/l.width)+'%"></i>').join('');
+      inPassage()?'Crossing':(rehearsal?'Practice':'Journey');
+    const ticketRail=s.arenas.map(r=>'<i class="'+(r.state==='done'?'open':r===a?'current':'')+'" style="left:'+((r.x0+r.x1)*50/streetEnd)+'%"></i>').join('');
     return '<aside class="logbook"><div class="ticketSky"><img src="'+info.photo+'" alt=""><b>'+location+'</b><strong>'+info.name+'</strong>'+
       '<div class="ticketRail"><u style="width:'+(progress*100)+'%"></u>'+ticketRail+'<em style="left:'+(progress*100)+'%"></em></div></div>'+
       '<div class="ticketStats">'+mono('Patrols',done+' / '+n)+mono('Best chain',RainHud.chain.best)+mono('Run parries',run.parries||0)+'</div>'+
@@ -516,7 +662,7 @@
     if(!state)return title();
     Sound.pause(true);
     panel('pause',heading(district(state.index)+'  /  '+number(state.index),state.level.name)+'<p>'+state.level.subtitle+'</p>'+streetTicket(),
-      [['Resume',play],['District map',openChart,input.device==='pad'?'':input.keyName('atlas')],['Night workshop',()=>workshop(pause),walletLabel()],['Story so far',()=>readStory(storyIndex())],['Passenger book',()=>albumScreen(pause)],['Controls',()=>controls(pause)],['Settings',()=>settings(pause)],['Restart street',()=>enter(false)],['Quit to title',quitStreet]],play,'rest');
+      [['Resume',play],['District map',openChart,input.mapShortcut()||' '],['Night workshop',()=>workshop(pause),walletLabel()],['Story so far',()=>readStory(storyIndex())],['Passenger book',()=>albumScreen(pause)],['Controls',()=>controls(pause)],['Settings',()=>settings(pause)],['Restart street',()=>enter(false)],['Quit to title',quitStreet]],play,'rest');
   }
   function play(){
     ui.replaceChildren();menu=[];back=null;mode='play';input.clear();Sound.pause(false);prev=performance.now();
@@ -525,6 +671,7 @@
   function enter(story,again=null){
     const run=profile.run;stage.className='';scene.clear();RainImpact.clear();paused=false;replay=null;
     Sound.pause(false);Sound.setScene(zones[run.index],'play');
+    if(run.index>=14)RainMortalCity.prime(run.index);
     state=sim.create(run.index,profile.skills,emit);
     restoreStreet(run);if(again)revive(again);aid(state);
     cam=sim.camera(state,state.p.x-390,0);
@@ -540,7 +687,7 @@
   function restoreStreet(run){
     RainJourney.restore(state,run);
     RainSignal.create(state,run);RainPatrol.setup(state);
-    const chapter=run.index<7?0:7;
+    const chapter=section(run.index);
     state.passengers=[];state.strays=profile.book;
     for(let j=chapter;j<=run.index;j++)if(RainBook.has(run.ids,j,'rescue'))state.passengers.push(j);
     window.RainFinale?.create(state);RainBloom.create(state);
@@ -587,11 +734,51 @@
   function revive({spot,alive,streak,old}){
     const s=state,p=s.p;s.streak=streak;
     for(let i=s.enemies.length-1;i>=0;i--)if(!s.enemies[i].boss&&!alive.has(s.enemies[i].id))s.enemies.splice(i,1);
-    RainArena.restore(s,old);
+    RainArena.restore(s,old);RainSignal.retry(s,old);
     if(!spot)return;
     const b=s.level.platforms.filter(b=>!b.thin&&b.x<=spot.x&&b.x+b.w>=spot.x).sort((a,b)=>abs(a.y-spot.y)-abs(b.y-spot.y))[0];
     if(!b||abs(b.y-spot.y)>90)return;
     Object.assign(p,{x:spot.x,y:b.y,surface:b,ground:true,invulnerable:1.4,safe:{x:spot.x,y:b.y,surface:b}});s.lantern=spot;
+  }
+  // The last ferry is a playable coda. The victory is banked first, and
+  // none of its steps or passengers count as another street / purchase.
+  let ferry=null;
+  function clearFerry(){
+    if(ferry){ferry.canvas.remove();ferry=null}
+    stage.classList.remove('aboard');
+  }
+  function sail(){
+    clearFerry();state=null;
+    const canvas=document.createElement('canvas');
+    canvas.setAttribute('aria-label','First light aboard the last ferry');
+    stage.insertBefore(canvas,ui);stage.className='aboard';
+    ferry={story:RainHome.create(profile.book),canvas,c:canvas.getContext('2d',{alpha:false})};
+    Sound.setScene(20,'win');
+    return resumeFerry();
+  }
+  function resumeFerry(){
+    ui.replaceChildren();menu=[];back=null;crossing.hidden=true;focusItem=null;
+    input.clear();mode='aboard';Sound.pause(false);prev=performance.now();
+    drawFerry();
+  }
+  function pauseFerry(){
+    Sound.pause(true);
+    panel('ferryPause',heading('First light','The last ferry'),
+      [['Resume',resumeFerry],['Return to title',title]],resumeFerry,'rest');
+  }
+  function drawFerry(){
+    const {story,canvas,c}=ferry,[w,h]=canvasSize;
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+    RainHome.draw(story,c,w,h,!!profile.steady,input.device==='pad'?'Stick →  /  '+input.padName('right'):input.keyName('right'));
+  }
+  function walkFerry(dt,keys){
+    const s=ferry.story;
+    RainHome.step(s,dt,keys);
+    if(s.done){
+      clearFerry();stage.className='title';
+      Sound.setScene(0,'title');
+      albumScreen(title,14,6);
+    }
   }
   function next(){
     const run=profile.run;
@@ -606,11 +793,15 @@
       placeCard();
       return;
     }
-    const finale=run.index===13;profile.run=null;if(!finale)profile.clears++;saveProgress();Sound.setScene(5,'win');Sound.play('win');
+    if(run.index===20){
+      profile.run=null;
+      saveProgress();return sail();
+    }
+    const finale=run.index===13;profile.run=null;if(run.index===6)profile.clears++;saveProgress();Sound.setScene(5,'win');Sound.play('win');
     const duration=Math.floor(run.time/60)+':'+String(Math.floor(run.time%60)).padStart(2,'0');
     const names=run.ids.filter(id=>id.endsWith('-manifest')).length;
     if(finale)return panel('win',heading('The Sunken Empire','First light')+
-      '<p>The last blade falls. Mina pulls the register from the throne. Across the water, the hollow soldiers kneel. '+(names===3?'Three horns answer her signal. A fleet of empty ferries comes to carry the survivors home.':'A single ferry answers her signal. The way home is open.')+'</p><p class="micro">'+duration+'  ·  '+run.kills+' defeated  ·  '+run.parries+' parries</p>'+RainBook.epilogue(run.ids,7)+RainAtlas.ticket(run.ids,7),[['Return to title',title]],title,'reading');
+      '<p>Mina pulls the register from the throne. The hollow soldiers kneel. '+(names===3?'Three horns answer her signal. A fleet of empty ferries comes to carry the survivors home.':'A single ferry answers her signal. The way home is open.')+'</p><p class="micro">'+duration+'  ·  '+run.kills+' defeated  ·  '+run.parries+' parries</p>'+RainBook.epilogue(run.ids,7)+RainAtlas.ticket(run.ids,7),[['The Last Mortal',()=>empireStart(14)],['Return to title',title]],title,'reading');
     panel('win',heading('Rain District  /  Crossing '+profile.clears,'Both shores')+
       (names===3?'<p>One by one, the three pier lights turn green. A hundred passengers pour out of the dark. Mina hands you the last ticket. This time, you go with them.</p>':'<p>The harbour lights come on. Mina sounds the horn twice. For the first time in thirty years, you step aboard without asking anyone for a ticket.</p>')+
       '<p class="micro">'+duration+'  ·  '+run.kills+' defeated  ·  '+run.parries+(run.parries===1?' parry':' parries')+
@@ -642,7 +833,7 @@
       if(profile.book.includes(d.id))return;
       profile.book.push(d.id);streetStart.book.push(d.id);
       profile.cash+=d.amount;bankRewards();
-      scene.toast('STREET CAT   ·   '+d.name,'+'+d.amount+' FERRY TOKENS     '+profile.book.filter(id=>id.startsWith('stray-')).length+' / 14 friends',2.6,'#ffb98a');
+      scene.toast('STREET CAT   ·   '+d.name,'+'+d.amount+(d.amount===1?' FERRY TOKEN     ':' FERRY TOKENS     ')+profile.book.filter(id=>id.startsWith('stray-')).length+' / 21 friends',2.6,'#ffb98a');
       Sound.play('nameSaved',d);return
     }
     if(type==='lastFerry'){
@@ -710,6 +901,11 @@
   }
   function command(action){
     if(mode==='boot')return;
+    if(mode==='aboard'){
+      if(action==='pause')pauseFerry();
+      if(action==='mute')mute();
+      return;
+    }
     if(action==='atlas'&&(mode==='play'||mode==='pause'))return openChart();
     if(mode==='atlas'){
       if(action==='left'||action==='up')return inspectStreet(streetIndex-1);
@@ -720,7 +916,21 @@
       if(action==='mute')mute();
       return;
     }
-    if(action==='device'){if(mode==='controls'||mode==='moves')renderMenu();else foot();return}
+    if(action==='device'){
+      if(mode==='controls'||mode==='moves')renderMenu();
+      else if(mode==='pause'){
+        const price=ui.querySelector('nav button:nth-child(2) .price');
+        if(price)price.textContent=input.mapShortcut();
+        foot();
+      }else if(mode==='tactics'){
+        ui.querySelector('.keys > div:last-child .kbd').textContent=giftKeys();
+        foot();
+      }else if(mode==='padkeys'){
+        ui.querySelector('.eyebrow').textContent='Xbox controller  /  '+(input.padConnected?'Connected':'Press a button to connect');
+        if(!ui.querySelector('.waiting'))foot();
+      }else foot();
+      return;
+    }
     if(action==='mute'){mute();if(mode==='settings')renderMenu();return}
     if(action==='fps'){stats=!stats;dirty=true;if(mode==='settings')renderMenu();return}
     if(mode==='play'){
@@ -752,9 +962,10 @@
   let weatherTime=0;
   // ?dene: test bench for captures. Steps the live game by hand, one input at a time.
   const bench=!new URLSearchParams(location.search).has('dene')?null:window.Dene={hold:false,
-    get state(){return state},get mode(){return mode},get cam(){return cam},set cam(v){cam=v},
-    open(i){this.hold=true;profile.run={...emptyRun(),index:i};saveProgress();enter(true);mode='play';ui.innerHTML='';return state},
+    get ferry(){return ferry?.story},get state(){return state},get mode(){return mode},get cam(){return cam},set cam(v){cam=v},
+    open(i){clearFerry();this.hold=true;profile.run={...emptyRun(),index:i};saveProgress();enter(true);mode='play';ui.innerHTML='';return state},
     step(dt,read){
+      if(mode==='aboard')return walkFerry(dt,read?.(ferry.story)||{});
       const n=max(1,ceil(dt*120));elapsed+=dt;
       for(let i=0;i<n&&mode==='play';i++){
         scene.advance(dt/n);RainImpact.advance(dt/n);
@@ -766,7 +977,7 @@
       }
       if(state)cam=sim.camera(state,cam,dt);weatherTime=elapsed;
     },
-    draw(){scene.draw(state,cam,weatherTime,profile,0,true)}};
+    draw(){if(ferry)drawFerry();else if(state)scene.draw(state,cam,weatherTime,profile,0,true)}};
   function frame(now){
     const raw=max(0,(now-prev)/1000),dt=min(raw,.067);prev=now;elapsed+=dt;
     rate+=raw;count++;if(rate>=.5){fps=round(count/rate);count=0;rate=0}
@@ -774,6 +985,12 @@
     requestAnimationFrame(frame);
     input.poll();
     if(bench?.hold)return;
+    if(mode==='aboard'){
+      walkFerry(dt,input.read(ferry.story.p,0));
+      if(ferry)drawFerry();
+      return;
+    }
+    if(mode==='ferryPause')return;
     if(mode==='play'){
       RainFeel.noStop=!!profile.noStop;
       const n=max(1,ceil(dt*120));
@@ -804,15 +1021,16 @@
     else if(mode==='win'||!state){scene.weather(elapsed,0,true);if(!state)RainTitle.draw(elapsed,mode,...canvasSize)}
     else if(dirty){scene.draw(state,cam,weatherTime,profile,stats?fps:0,mode==='play');dirty=false}
   }
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')pause()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')pause();else if(document.hidden&&mode==='aboard')pauseFerry()});
   window.addEventListener('resize',resize);
-  input.init(stage,()=>mode==='play',command);
+  input.init(stage,()=>mode==='play'||mode==='aboard',command);
   resize();
-  Promise.all([RainCity.ready,RainFoes.ready,Ronin.ready,RainPassage.ready,window.RainGround?.ready]).then(async()=>{
+  Promise.all([RainCity.ready,RainFoes.ready,Ronin.ready,RainPassage.ready,window.RainGround?.ready,window.RainMortalSkins?.ready,window.RainMortalBeasts?.ready,window.RainFolk?.ready,window.RainPier?.ready,window.RainHome?.ready]).then(async()=>{
     Sound.setMix('music',profile.music/100);Sound.mute(silent||profile.muted);applyPreferences();
     // Submit the entire opening stack under the loading cover, including
     // the actor reflection, HUD and first patrol. No live event handler.
     const opening=sim.create(profile.run?.index??0,profile.skills);
+    if(opening.index>=14)await RainMortalCity.prime(opening.index);
     sim.update(opening,{},.0001);
     const firstCam=sim.camera(opening,opening.p.x-390,0);
     const paintFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
@@ -827,7 +1045,10 @@
         const p=trial.p;
         Object.assign(p,{x:e.x-115,y:e.surface.y,surface:e.surface,ground:true,face:1,action:'attack',combo:1+seen.size%3,progress:.36,duration:.4});
         Object.assign(e,{awake:true,action:'windup',move:e.boss?'slam':'slash',progress:.61,duration:.6});
-        if(e.boss)trial.boss=e;
+        if(e.boss){
+          trial.boss=e;
+          if(trial.index>=14){trial.lockX=trial.level.arenaX;RainBoss[e.kind].wake(trial,e)}
+        }
         const d={x:e.x,y:e.y-74,kind:e.kind,source:'blade',face:1,combo:p.combo,lethal:true};
         RainImpact.trigger('hit',d,trial);
         scene.effect('break',d);

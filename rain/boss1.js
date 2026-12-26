@@ -22,7 +22,14 @@
     return b;
   }
   const at=(b,k)=>b.x+b.w*k;
-  function add(b,type,h){h={type,at:h.at??b.now,hit:false,...h};b.haz.push(h);return h}
+  function add(b,type,h){
+    h={type,at:h.at??b.now,hit:false,...h};
+    // Attack scripts run after this tick's hazard pass. The very first
+    // paint can therefore see a projectile before its first flight step.
+    if(type==='shell'){h.x=h.x0;h.y=h.y0}
+    if(type==='hand')h.a=-h.dir*.98;
+    b.haz.push(h);return h;
+  }
   function fx(b,type,h){if(b.fx.length>70)b.fx.shift();b.fx.push({type,at:b.now,span:.6,...h})}
   function thump(s,b,x,y,what,power=.35){
     s.emit('bossImpact',{x,y,face:b.e.face,kind:b.kind,what,power});

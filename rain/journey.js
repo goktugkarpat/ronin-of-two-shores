@@ -13,7 +13,8 @@
    pearl:['Pearl','First hit costs no heart']
  };
  const offerings=[['cinder','tide'],['echo','reed'],['spark','pearl'],['volley','dawn'],['echo','tide'],['cinder','pearl'],null,
-  ['volley','tide'],['spark','reed'],['echo','pearl'],['volley','dawn'],['cinder','reed'],['spark','tide'],null];
+  ['volley','tide'],['spark','reed'],['echo','pearl'],['volley','dawn'],['cinder','reed'],['spark','tide'],null,
+  ['echo','dawn'],['volley','tide'],['spark','pearl'],['cinder','reed'],['echo','tide'],['volley','pearl'],null];
  const warm='#ff9e64',cold='#72f4e5',paper='#fff1d0',ink='#071520';
  function restore(s,run){
    const gift=Object.hasOwn(gifts,run.gift)?run.gift:null;
@@ -199,7 +200,7 @@
      c.translate(914,656);
      offerings[s.index].forEach((gift,i)=>{
        const color=i?cold:warm, on=j.choice===(i?'tide':'ember');
-       const key=RainInput.device==='pad'?(i?'↓':'↑'):RainInput.keyName(i?'down':'up');
+       const key=RainInput.device==='pad'?RainInput.padName(i?'down':'up'):RainInput.keyName(i?'down':'up');
        c.save();c.translate(i?8:-312,on?-4:0);
        // Painted light instead of a box: a soft band, brighter under the choice.
        c.drawImage(on?(i?bandTide:bandEmber):bandNight,-14,-42,332,84);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bütün testler tek komutta, ~1 dakikada. Görünmez ve sessiz.
-  python tests/hepsi.py              hepsi: sözdizimi + bütün .cjs + tarayıcıda 14 sokak
+"""Bütün testler tek komutta. Görünmez ve sessiz.
+  python tests/hepsi.py              hepsi: sözdizimi + bütün .cjs + tarayıcıda 21 sokak
   python tests/hepsi.py --node       yalnız sözdizimi + .cjs
   python tests/hepsi.py --duman      yalnız tarayıcı   [--sokak 0,3,8]  [--sn 10]
   python tests/hepsi.py --yalniz check,streets   seçili .cjs
@@ -12,6 +12,10 @@ a = argparse.ArgumentParser(); a.add_argument("--node", action="store_true"); a.
 a.add_argument("--sn", type=float, default=10); a.add_argument("--kok", default=str(pathlib.Path(__file__).resolve().parent.parent)); a.add_argument("--json", default=""); a.add_argument("--resim", default=""); a.add_argument("--sure", type=float, default=150); a = a.parse_args()
 KOK = pathlib.Path(a.kok).resolve(); GIZLI = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SINIR = {"cizim": 6.0, "adim": 1.0}
+if sys.platform == "darwin":
+    chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    if pathlib.Path(chrome).is_file():
+        os.environ.setdefault("CHROME_PATH", chrome)
 
 def node(ad, *arg):
     """Bir .cjs testi: geçti mi, süre, ilk hata satırı."""
@@ -33,16 +37,19 @@ def node_isleri():
         for f in sorted((KOK / "rain").glob("*.js")) + [KOK / "sw.js", KOK / "build.cjs"]:
             if f.name != "three.js": isler.append(("söz:" + f.name, "--check", str(f)))
     for f in sorted((KOK / "tests").glob("*.cjs")):
-        if f.stem in ("play", "rota", "sabit", "pilot", "boss1", "boss2bot", "sound-scenes", "parkur-lab") or f.stem.startswith("_") or secim and f.stem not in secim: continue
-        if f.stem in ("gecis", "akis"): isler += [(f"{f.stem} {i}", str(f), str(i)) for i in [*range(14), *(["kaynak"] if f.stem == "akis" else [])]]
-        elif f.stem == "score": isler += [(f"score {i}", str(f), str(i)) for i in range(4)]
+        if f.stem in ("play", "rota", "sabit", "pilot", "boss1", "boss2bot", "boss3bot", "sound-scenes", "parkur-lab") or f.stem.startswith("_") or secim and f.stem not in secim: continue
+        if f.stem in ("gecis", "akis"): isler += [(f"{f.stem} {i}", str(f), str(i)) for i in [*range(21), *(["kaynak"] if f.stem == "akis" else [])]]
+        elif f.stem == "score": isler += [(f"score {i}", str(f), str(i)) for i in [0, 1, 2, 3, "--mortal"]]
+        elif f.stem == "gamepad-remap": isler.append((f.stem, str(f), "--routes"))
         else: isler.append((f.stem, str(f)))
     isler.sort(key=lambda i: {"check": 0, "voyage": 1, "maymun": 2}.get(i[0], 5)); return isler
 
 # Tarayıcı: her sokağı aç, otomatik oyna, sonra baştan sona gez. Olayları say, sayıları denetle, süreleri ölç.
 DUMAN = r"""async([sokak,sn,src])=>{
- const o={sokak,sorun:[],olay:{},adim:[],cizim:[],yavas:[]};let s=Dene.open(sokak);
- const yukle=(kod,...dep)=>{const module={exports:{}},require=n=>/assert/.test(n)?Object.assign(()=>{},{ok(){},equal(){}}):/rota/.test(n)?dep[0]:/pilot/.test(n)?dep[1]:/boss1/.test(n)?dep[2]:/boss2/.test(n)?dep[3]:n==='module'?{_extensions:{}}:{};require.main=null;new Function('module','require','global','RainSim',kod)(module,require,{RainSim:window.RainSim},window.RainSim);return module.exports};
+ const o={sokak,sorun:[],olay:{},adim:[],cizim:[],yavas:[]};
+ if(sokak>=14&&!await RainMortalCity.prime(sokak))o.sorun.push('Arka plan eksik');
+ let s=Dene.open(sokak);
+ const yukle=(kod,...dep)=>{const module={exports:{}},require=n=>/assert/.test(n)?Object.assign(()=>{},{ok(){},equal(){}}):/rota/.test(n)?dep[0]:/pilot/.test(n)?dep[1]:/boss1/.test(n)?dep[2]:/boss2/.test(n)?dep[3]:/boss3/.test(n)?dep[4]:n==='module'?{_extensions:{}}:{};require.main=null;new Function('module','require','global','RainSim',kod)(module,require,{RainSim:window.RainSim},window.RainSim);return module.exports};
  let c=null;try{c=yukle(src[1],yukle(src[0],0,...src.slice(2).map(k=>yukle(k)))).controller}catch(e){o.sorun.push('play.cjs tarayıcıda yüklenmedi: '+e.message)}
  const sor=t=>{if(o.sorun.length<12&&!o.sorun.includes(t))o.sorun.push(t)};let sar=null;
  const kur=()=>{if(!s||sar===s)return;sar=s;const e=s.emit;s.emit=(t,d)=>{o.olay[t]=(o.olay[t]||0)+1;return e(t,d)}};kur();
@@ -78,9 +85,9 @@ def yuzde(v, q): v = sorted(v); return round(v[min(len(v) - 1, int(len(v) * q))]
 def duman(sokaklar):
     from playwright.sync_api import sync_playwright
     from PIL import Image, ImageStat
-    src = [(KOK / "tests" / f).read_text(encoding="utf-8") for f in ("rota.cjs", "play.cjs", "pilot.cjs", "boss1.cjs", "boss2bot.cjs")]; sonuc = []
+    src = [(KOK / "tests" / f).read_text(encoding="utf-8") for f in ("rota.cjs", "play.cjs", "pilot.cjs", "boss1.cjs", "boss2bot.cjs", "boss3bot.cjs")]; sonuc = []
     with sync_playwright() as p:
-        t = p.chromium.launch(channel="chrome", headless=True, args=["--mute-audio", "--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--force_high_performance_gpu"])
+        t = p.chromium.launch(channel="chrome", headless=True, args=["--mute-audio", *(["--use-angle=d3d11"] if sys.platform=="win32" else []), "--enable-gpu", "--ignore-gpu-blocklist", "--force_high_performance_gpu"])
         s = None; hata = []
         def sayfa():
             nonlocal s
@@ -118,7 +125,7 @@ def duman(sokaklar):
 
 if __name__ == "__main__":
     t0 = time.time(); N = []; D = []; hepsi = not (a.node or a.duman or a.yalniz)
-    sok = [int(x) for x in a.sokak.split(",") if x] or list(range(14)); th = []
+    sok = [int(x) for x in a.sokak.split(",") if x] or list(range(21)); th = []
     if a.duman or hepsi:
         for k in (sok,):   # one browser at a time: the machine is shared
             if k: x = threading.Thread(target=lambda k=k: D.extend(duman(k))); x.start(); th.append(x)

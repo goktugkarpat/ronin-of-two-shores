@@ -128,9 +128,11 @@
   // The best anchor lies ahead and above: an easy 45 degrees, not the nearest.
   function anchorFor(s,dir){
     const p=s.p;let best=null,score=1e9;
-    if(p.hook||p.hp<=0||s.lockX!==null&&s.level.bossKind)return null;
+    if(p.hook||p.hp<=0)return null;
+    const duel=s.lockX!==null&&s.level.bossKind;
     const pen=s.arena;
     for(const h of s.level.hooks){
+      if(duel?(!s.boss||s.boss.hp<=0||h.boss!==s.boss.kind):h.boss)continue;
       const dx=(h.x-p.x)*dir,up=p.y-h.y,d=hypot(dx,up-HANG);
       if(dx<-40||up<(p.ground?40:-96)||up<40&&dx<110||d>REACH||d<60)continue;
       if(pen&&(h.x<pen.x0||h.x>pen.x1))continue;
